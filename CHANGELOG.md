@@ -7,6 +7,29 @@ releases are in [changelog/](./changelog/), one file each.
 
 ### Added
 
+- **A state machine can have a name**: `useStateMachine('rest', states, { name: 'life' })`. A saved
+  scene writes it with the machine's state (`machine` in its `data` entry) and finds the state again
+  by it, so a `useData` added before the machine never takes it. A file from before names still opens
+  as it did. `parent` without `state` (or the other way round) is now a type error again.
+- **A state machine written as a file** (`.machine`): its states, the arrows between them and the
+  steps on the way, for a tool to draw as boxes and arrows. `useLoadMachine({ src })` loads it and
+  `useStateMachine(file, { walk: { onUpdate } }, { name: 'life' })` runs it, the code giving only what
+  happens each frame. An arrow waits for what a rule waits for (a report, an action, a click), for a
+  time in the state (`after`, or a range drawn from the game's random numbers) or, with neither, is
+  looked at every frame; it holds by a rule's `if`, goes to a state, to one of several by weight or
+  back, and does a rule's steps on the way, as `enter` and `exit` do. `any` arrows leave from every
+  state. The file names itself (`DOCUMENTS.MACHINE`); `parseMachineDoc` reads it, saying what it
+  refuses, and `serializeMachineDoc` (`nacatamalon/authoring`) writes it back. A behaviour's setting
+  can be `type: 'machine'`, so each copy of a box runs a file of its own. A file saved while the game
+  runs (an editor's `updateMachine`) is taken on the machine's next frame, in the same state if the
+  file still has it. A scene document or a pack lists one as `{ type: 'machine', key, src }`, loaded
+  with the rest, and a saved scene lists those its behaviours ran.
+- **A tool can see what the state machines are doing**, from `nacatamalon/extend`.
+  `stateMachinesOf(box)` lists an object's machines: name, the behaviour that made it, its states, the
+  one it is in and for how long, the machine it lives inside, the `.machine` it is made from (`file`),
+  and the machine itself, whose `go` sends
+  it elsewhere. `onStateMachineChange(store, listener)` is told every change as it happens, `from:
+  null` for a machine coming in and `to: null` for one going out or destroyed.
 - **The speech voice reads English.** `renderSpeech({ text: 'Hello, player!' })` is read by rules and
   a list of words of our own, in an American accent, with its soft t, its unstressed vowels and its
   questions. Words between `<emphasis>` tags stand out in it too.
@@ -100,6 +123,8 @@ releases are in [changelog/](./changelog/), one file each.
 
 ### Fixed
 
+- **A motion let go of while its file was on its way stays let go of**: the file arriving after
+  `releaseAsset` is thrown away, as a picture's is, rather than coming back as ready.
 - **The speech voice reads Spanish text better**: a colon, a dash and a parenthesis pause; marks that
   come together ("...", "!...") are one pause, and one before the first word is none; a c that ends a
   word is hard ("Isaac") and "sc" is one s ("discípulo"); accents written as a letter and a mark are

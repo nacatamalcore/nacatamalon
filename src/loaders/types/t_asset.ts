@@ -10,6 +10,7 @@ import type { TShader } from '../shader/types/t_shader';
 import type { TParticlesFile } from '../particles/types/t_particles_file';
 import type { TSongFile } from '../song/types/t_song_file';
 import type { TMotionFile } from '../motion/types/t_motion_file';
+import type { TMachineFile } from '../machine/types/t_machine_file';
 import type { TPalette } from '../palette/types/t_palette';
 import type { TLut } from '../lut/types/t_lut';
 import type { TLoadedPack } from '../pack/types/t_loaded_pack';
@@ -38,6 +39,7 @@ export type TAsset =
     | TParticlesFile
     | TSongFile
     | TMotionFile
+    | TMachineFile
     | TPalette
     | TLut
     | TLoadedPack

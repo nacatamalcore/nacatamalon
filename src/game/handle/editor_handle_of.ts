@@ -10,6 +10,7 @@ import { setCameraPreview } from '../preview';
 import { MAX_FRAME_DELTA } from '../../DEFAULTS';
 import { replaceSongDoc } from '../../loaders/song';
 import { replaceMotionDoc } from '../../loaders/motion';
+import { replaceMachineDoc } from '../../loaders/machine';
 import { endMotionPreview, previewMotion } from '../../motion/preview_motion';
 import { assetKey } from '../../loaders/asset_key';
 import { releaseLeftBehind, stopHolding, usersOf } from '../../loaders/release_asset';
@@ -207,6 +208,7 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         },
         updateSong: (src, doc) => replaceSongDoc(store, src, doc),
         updateMotion: (src, doc) => replaceMotionDoc(store, src, doc),
+        updateMachine: (src, doc) => replaceMachineDoc(store, src, doc),
         previewMotion: (doc, seconds) => previewMotion(store, doc, seconds),
         endMotionPreview: () => endMotionPreview(store),
         getFrameError: () => store.get('loop').failure,

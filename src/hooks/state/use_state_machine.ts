@@ -1,9 +1,12 @@
-import { getActiveBox, bumpVersion, markWatchable } from '../../store';
+import { getActiveBox, getActiveGame, bumpVersion, markWatchable } from '../../store';
+import type { TRuntimeStore } from '../../store';
 import { outsideSceneBody } from '../../utils/outside_scene_body';
 import { isGone } from '../../game/loop/runHookUpdates';
 import type { TBox } from '../../box/types/t_box';
-import { addDataRecord, takeSavedData } from './use_data';
+import { addDataRecord, dataOwnerOf, takeSavedMachine } from './use_data';
 import type { TDataRecord } from './use_data';
+import type { TMachineFile } from '../../loaders/machine/types/t_machine_file';
+import { useFileMachine } from './file_machine';
 
 /**
  * What one state of a `useStateMachine` does: on the way in, every frame it lasts, and on the way
@@ -116,19 +119,158 @@ export type TStateMachine<S extends string> = {
  * middle of the body making it; until then `go` only picks where it will come in. Made while the
  * other's scene is paused, that next frame is the first one after it resumes.
  *
+ * And what a machine is called, inside another or of its own (`{ name: 'life' }`).
+ *
  * @category State
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
 export type TStateMachineOptions<P extends string> = {
     /**
-     * The machine it lives inside.
+     * What it is called: how a tool shows it (`'life'`, `'combat'`), and how the scene finds its
+     * state again when it is saved and opened, whatever else the object asked for before it.
+     * Without one it is `''`, and machines with the same name (or none) are told apart by their
+     * order, as before names.
      */
-    parent: TStateMachine<P>;
+    name?: string;
+} & (
+    | {
+        /**
+         * The machine it lives inside.
+         */
+        parent: TStateMachine<P>;
+        /**
+         * The state of `parent` it lives in.
+         */
+        state: NoInfer<P>;
+    }
+    | { parent?: never; state?: never }
+);
+
+/**
+ * A machine as a tool sees it, from `stateMachinesOf`: what it is called, whose it is, the states
+ * it has and the one it is in.
+ *
+ * @category Extending
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStateMachineInspection = {
     /**
-     * The state of `parent` it lives in.
+     * Its name, `''` when it was given none.
      */
-    state: NoInfer<P>;
+    readonly name: string;
+    /**
+     * The behaviour that made it, by its attachment's `id`; `undefined` for the object's own body.
+     */
+    readonly by: string | undefined;
+    /**
+     * Every state it has, in the order it was given them.
+     */
+    readonly states: readonly string[];
+    /**
+     * The state it is in, as `machine.state` says it.
+     */
+    readonly state: string;
+    /**
+     * The state it was in before, or `null` while it has never changed.
+     */
+    readonly previous: string | null;
+    /**
+     * Seconds in that state; 0 while it is not running.
+     */
+    readonly time: number;
+    /**
+     * Whether it is running: always for a machine of its own (from the moment it is made, although
+     * its first state is entered on its first frame), and for one inside another only while the
+     * other is in its state.
+     */
+    readonly active: boolean;
+    /**
+     * The machine it lives inside: its object, its name and the state of it it lives in. `null` for
+     * one of its own.
+     */
+    readonly inside: { readonly box: TBox; readonly name: string; readonly state: string } | null;
+    /**
+     * Where the `.machine` file it is made from is (`machines/pig.machine`), as `useLoadMachine` was
+     * given it. `null` for a machine written in code.
+     */
+    readonly file: string | null;
+    /**
+     * The machine itself: `go` takes it to a state, as the game would.
+     */
+    readonly machine: TStateMachine<string>;
+};
+
+/**
+ * One change of a machine, as `onStateMachineChange` tells it: which machine of which object,
+ * from what and to what.
+ *
+ * @category Extending
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStateMachineChange = {
+    /**
+     * The object whose machine it is.
+     */
+    readonly box: TBox;
+    /**
+     * The machine's name, `''` when it was given none.
+     */
+    readonly name: string;
+    /**
+     * The behaviour that made it, by its attachment's `id`; `undefined` for the object's own body.
+     */
+    readonly by: string | undefined;
+    /**
+     * Where it came from; `null` when it came in: on its first frame, or as the machine it lives
+     * inside entered its state.
+     */
+    readonly from: string | null;
+    /**
+     * Where it went; `null` when it went out: as the machine it lives inside left its state, or as
+     * its object was destroyed.
+     */
+    readonly to: string | null;
+};
+
+/**
+ * The machines of each object, in the order they were made, for `stateMachinesOf`: what each looks
+ * like now, and whether it is gone (itself, or the machine it lives inside).
+ */
+const machinesByBox = new WeakMap<TBox, Array<{ inspect: () => TStateMachineInspection; gone: () => boolean }>>();
+
+/**
+ * Who listens to the changes of each game's machines. A game nobody listens to has no entry.
+ */
+const changeListeners = new WeakMap<TRuntimeStore, Set<(change: TStateMachineChange) => void>>();
+
+/**
+ * The machines an object has, as they are now: their names, states and the one each is in.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const inspectStateMachines = (box: TBox): TStateMachineInspection[] =>
+    // One whose parent machine is gone (it lived in a piece destroyed since) runs no more: not shown.
+    (machinesByBox.get(box) ?? []).filter((entry) => !entry.gone()).map((entry) => entry.inspect());
+
+/**
+ * Listens to every change of state of the machines of one game.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const listenStateMachineChanges = (store: TRuntimeStore, listener: (change: TStateMachineChange) => void): (() => void) => {
+    const listeners = changeListeners.get(store) ?? new Set();
+    changeListeners.set(store, listeners);
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
 };
 
 /**
@@ -157,6 +299,9 @@ type TFamily = {
  */
 type TNode = {
     box: TBox;
+    name: string;
+    // Made from a file: its states come when the file does.
+    late: boolean;
     family: TFamily;
     names: readonly string[];
     has: (state: unknown) => boolean;
@@ -331,32 +476,114 @@ const quoted = (names: readonly string[]): string => names.map((name) => `'${nam
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const useStateMachine = <S extends string, P extends string = never>(
+export function useStateMachine<S extends string, P extends string = never>(
     initial: NoInfer<S>,
     states: Record<S, TStateDef>,
     options?: TStateMachineOptions<P>,
-): TStateMachine<S> => {
+): TStateMachine<S>;
+/**
+ * A state machine written as a file (`.machine`, loaded with `useLoadMachine`): its states, the
+ * arrows between them and the steps on the way are the file's, and `states` gives each what the code
+ * does there (`onEnter`, `onUpdate`, `onExit`), for those that need it. The machine is the same one
+ * the other form makes: `state`, `time`, `go`, `is`, `onChange`, saved with the scene, seen by a
+ * tool.
+ *
+ * It starts on the first frame after its file has come: until then it is in no state (`state` is
+ * `''`, `is` is false), and `go` only picks where it will start. A file that cannot be loaded leaves it
+ * so, and says why. A state in `states` that the file does not have is left out, so one behaviour
+ * can run several files, each with some of its states; one that has none of them is said once.
+ *
+ * Every arrow is looked at while its state lasts: one that waits for a report hears its box and what
+ * is inside it (`box: ''`), or the box it names; one with `after` is taken once the state has lasted
+ * that long; one with neither is looked at every frame, after the state's `onUpdate`. An arrow to the
+ * state it is in comes in again (`restart`). It cannot live inside another machine yet, nor have one
+ * inside it.
+ *
+ * @param file The file, from `useLoadMachine`.
+ * @param states What the code does in each state, by its name in the file.
+ * @param options Its name (`{ name: 'life' }`).
+ *
+ * @example
+ * ```ts
+ * import { registerScript, useLoadMachine, useReport, useStateMachine } from 'nacatamalon';
+ *
+ * registerScript('walker', (self, props) => {
+ *     const arrived = useReport('arrived');
+ *     useStateMachine(useLoadMachine({ src: String(props.machine) }), {
+ *         walk: {
+ *             onUpdate: (delta) => {
+ *                 const place = self.transform;
+ *                 if (place === null) return;
+ *                 place.x += 60 * delta;
+ *                 if (place.x > 300) arrived();
+ *             },
+ *         },
+ *     }, { name: 'life' });
+ * }, {
+ *     fields: [{ key: 'machine', type: 'machine', default: 'machines/walker.machine' }],
+ *     reports: [{ name: 'arrived', label: 'Arrived' }],
+ * });
+ * ```
+ *
+ * @category State
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export function useStateMachine(
+    file: TMachineFile,
+    states?: Record<string, TStateDef>,
+    options?: { name?: string },
+): TStateMachine<string>;
+export function useStateMachine<S extends string, P extends string = never>(
+    first: NoInfer<S> | TMachineFile,
+    second?: Record<S, TStateDef>,
+    options?: TStateMachineOptions<P>,
+): TStateMachine<S> {
     const box = getActiveBox();
     if (box === null) {
         throw outsideSceneBody('useStateMachine');
     }
 
-    const names = Object.keys(states) as S[];
-    if (names.length === 0) {
+    const name = options?.name ?? '';
+    if (typeof name !== 'string') {
+        throw new Error(`[NacatamalOn] useStateMachine: its name is ${typeof name}, not a word. Give it one: { name: 'life' }.`);
+    }
+
+    // Written as a file: its states come with it, and it starts once they have.
+    const fromFile = typeof first === 'object' && first !== null && (first as { type?: unknown }).type === 'machine-file';
+    if (fromFile && (options?.parent !== undefined || options?.state !== undefined)) {
+        throw new Error('[NacatamalOn] useStateMachine: a machine from a file cannot live inside another yet. Make it one of its own, or write it in code.');
+    }
+    const late = fromFile ? useFileMachine(box, first as TMachineFile, (second ?? {}) as Record<string, TStateDef>, name) : null;
+    const states = (late === null ? second ?? {} : late.states) as Record<S, TStateDef>;
+    let initial = (late === null ? first : '') as S;
+
+    const names = (late === null ? Object.keys(states) : late.names) as S[];
+    if (late === null && names.length === 0) {
         throw new Error("[NacatamalOn] useStateMachine: it was given no states. Give it at least the one it starts in: useStateMachine('idle', { idle: {} }).");
     }
     const known = (name: unknown): name is S => typeof name === 'string' && Object.prototype.hasOwnProperty.call(states, name);
-    if (!known(initial)) {
+    if (late === null && !known(initial)) {
         throw new Error(`[NacatamalOn] useStateMachine: it starts in '${String(initial)}', which is not one of its states: ${quoted(names)}.`);
     }
 
     // Where it lives, if inside another's state.
     let parent: TNode | null = null;
     let home = '';
-    if (options !== undefined) {
+    // The types ask for both or neither; a game in plain JavaScript is told which one is missing.
+    if (options?.parent !== undefined && options.state === undefined) {
+        throw new Error("[NacatamalOn] useStateMachine: it was given a parent but not the state of it it lives in. Give both: { parent: guard, state: 'combat' }.");
+    }
+    if (options?.parent === undefined && options?.state !== undefined) {
+        throw new Error(`[NacatamalOn] useStateMachine: it was told to live in '${String(options.state)}' but given no parent machine. Give both: { parent: guard, state: 'combat' }.`);
+    }
+    if (options?.parent !== undefined && options.state !== undefined) {
         const found = nodes.get(options.parent as object);
         if (found === undefined) {
             throw new Error('[NacatamalOn] useStateMachine: its parent is not a state machine. Give it what another useStateMachine returned: { parent: guard, state: \'combat\' }.');
+        }
+        if (found.late) {
+            throw new Error('[NacatamalOn] useStateMachine: its parent is a machine from a file, which cannot have machines inside it yet. Make this one of its own.');
         }
         if (!found.has(options.state)) {
             throw new Error(`[NacatamalOn] useStateMachine: it lives in '${String(options.state)}', which is not one of its parent's states: ${quoted(found.names)}.`);
@@ -383,9 +610,32 @@ export const useStateMachine = <S extends string, P extends string = never>(
     const listeners: Array<(to: S, from: S) => void> = [];
     const children = new Map<string, TNode[]>();
 
-    // Rebuilt from a document: it starts where it was saved, with the time it had been there.
-    const restored = takeSavedData(box);
-    if (restored !== null) {
+    // Rebuilt from a document: it starts where it was saved, with the time it had been there. Found
+    // by its name; in a file from before machines were named, as the first thing a machine wrote.
+    const restored = takeSavedMachine(box, name, () => {
+        // What it took was an unnamed machine's, which has asked for it back: it starts afresh,
+        // unless `go` has picked where since.
+        if (late !== null) {
+            restoreLater = null;
+        } else if (parent === null) {
+            if (current === takenState) {
+                current = initial;
+                time = 0;
+            }
+        } else if (entry === takenState) {
+            entry = null;
+            entryTime = 0;
+        }
+    });
+    // Where what it took would put it: a `go` since moves it elsewhere, and giving back leaves that.
+    const takenState = (restored?.value as { state?: unknown } | null | undefined)?.state;
+    // From a file: what it was saved in is only known to be one of its states once the file is here.
+    let restoreLater: unknown = null;
+    // Taken from a machine saved with no name: not told when it is not one of its states.
+    const restoreLent = restored?.lent === true;
+    if (restored !== null && late !== null) {
+        restoreLater = restored.value;
+    } else if (restored !== null) {
         const saved = restored.value as { state?: unknown; time?: unknown } | null;
         if (saved !== null && typeof saved === 'object' && known(saved.state)) {
             const savedTime = typeof saved.time === 'number' && Number.isFinite(saved.time) && saved.time > 0 ? saved.time : 0;
@@ -396,7 +646,9 @@ export const useStateMachine = <S extends string, P extends string = never>(
                 entry = saved.state;
                 entryTime = savedTime;
             }
-        } else {
+        } else if (restored.lent !== true) {
+            // One saved with no name and not in its states was most likely another machine's: that
+            // one is not told.
             const said = saved !== null && typeof saved === 'object' && typeof saved.state === 'string' ? `'${saved.state}'` : 'something that is not a state';
             console.warn(`[NacatamalOn] useStateMachine: it was saved in ${said}, which is not one of its states (${quoted(names)}), so it starts in '${initial}'.`);
         }
@@ -404,6 +656,25 @@ export const useStateMachine = <S extends string, P extends string = never>(
 
     // Gone, itself or the machine it lives in.
     const gone = (): boolean => isGone(box) || (parent !== null && parent.gone());
+
+    // Tells whoever listens to the game's machines (a tool) where it went. Set once its record says
+    // whose it is, below.
+    const store = getActiveGame();
+    let by: string | undefined;
+    const tellChange = (from: S | null, to: S | null): void => {
+        const listeners = store === null ? undefined : changeListeners.get(store);
+        if (listeners === undefined || listeners.size === 0) {
+            return;
+        }
+        const change: TStateMachineChange = { box, name, by, from, to };
+        for (const listener of [...listeners]) {
+            try {
+                listener(change);
+            } catch (error) {
+                console.error('[NacatamalOn] onStateMachineChange: a listener threw. The others were still told.', error);
+            }
+        }
+    };
 
     const childrenOf = (state: S): TNode[] => [...(children.get(state) ?? [])].filter((child) => !child.gone());
 
@@ -466,6 +737,9 @@ export const useStateMachine = <S extends string, P extends string = never>(
         time = 0;
         turns += 1;
         bumpVersion(machine);
+        // Told as it arrives, before its onEnter: what that does (another machine sent somewhere, the
+        // object destroyed) comes after it, as it happened.
+        tellChange(from, to);
         states[to].onEnter?.();
         if (gone()) {
             return;
@@ -553,6 +827,7 @@ export const useStateMachine = <S extends string, P extends string = never>(
         entry = null;
         entryTime = 0;
         bumpVersion(machine);
+        tellChange(null, current);
         states[current].onEnter?.();
         if (gone()) {
             return;
@@ -572,12 +847,16 @@ export const useStateMachine = <S extends string, P extends string = never>(
             return;
         }
         states[current].onExit?.();
+        const left = current;
         active = false;
         previous = current;
         current = initial;
         time = 0;
         turns += 1;
         bumpVersion(machine);
+        if (!gone()) {
+            tellChange(left, null);
+        }
     };
 
     // A frame: its own update, then, if it is still in the same state, the machines inside it.
@@ -625,7 +904,17 @@ export const useStateMachine = <S extends string, P extends string = never>(
         }
     };
 
+    // Asked for before its file came: where it starts, once the file says it has that state.
+    let pickedEarly: string | null = null;
+
     const go = (to: S, goOptions?: TStateGoOptions): void => {
+        if (late !== null && !late.built()) {
+            if (typeof to !== 'string') {
+                throw new Error(`[NacatamalOn] useStateMachine: go(${String(to)}), but a state is a word.`);
+            }
+            pickedEarly = to;
+            return;
+        }
         if (!known(to)) {
             throw new Error(`[NacatamalOn] useStateMachine: go('${String(to)}'), but it has no state by that name. Its states are ${quoted(names)}.`);
         }
@@ -672,6 +961,37 @@ export const useStateMachine = <S extends string, P extends string = never>(
         settle(() => goNow(to, restart));
     };
 
+    // Its file has come and its states are there: where it starts, as a machine written in code
+    // starts from its first frame. What it was saved in, if it is one of them, and then what `go`
+    // picked meanwhile.
+    const startFromFile = (start: string): void => {
+        initial = start as S;
+        current = initial;
+        time = 0;
+        if (restoreLater !== null) {
+            const saved = restoreLater as { state?: unknown; time?: unknown } | null;
+            restoreLater = null;
+            if (saved !== null && typeof saved === 'object' && known(saved.state)) {
+                current = saved.state;
+                time = typeof saved.time === 'number' && Number.isFinite(saved.time) && saved.time > 0 ? saved.time : 0;
+            } else if (!restoreLent) {
+                const said = saved !== null && typeof saved === 'object' && typeof saved.state === 'string' ? `'${saved.state}'` : 'something that is not a state';
+                console.warn(`[NacatamalOn] useStateMachine: it was saved in ${said}, which is not one of its states (${quoted(names)}), so it starts in '${initial}'.`);
+            }
+        }
+        if (pickedEarly !== null) {
+            const picked = pickedEarly;
+            pickedEarly = null;
+            if (known(picked)) {
+                current = picked;
+                time = 0;
+            } else {
+                console.warn(`[NacatamalOn] useStateMachine: go('${picked}') before its file came, but the file has no state by that name, so it starts in '${current}'. Its states are ${quoted(names)}.`);
+            }
+        }
+        bumpVersion(machine);
+    };
+
     const machine: TStateMachine<S> = {
         get state() {
             return !active && entry !== null ? entry : current;
@@ -699,8 +1019,12 @@ export const useStateMachine = <S extends string, P extends string = never>(
     };
     markWatchable(machine);
 
+    late?.attach(machine as TStateMachine<string>);
+
     const node: TNode = {
         box,
+        name,
+        late: late !== null,
         family,
         names,
         has: (state) => known(state),
@@ -745,10 +1069,25 @@ export const useStateMachine = <S extends string, P extends string = never>(
     // object the game keeps changing. Written to (a tool setting it), it goes there like `go`.
     const record = {
         get value(): unknown {
+            // Its file not here yet: where it will start is what it is saved with. Where `go` sent it,
+            // else what it was saved with, else nothing (it starts where the file says).
+            if (late !== null && !late.built()) {
+                if (pickedEarly !== null) return { state: pickedEarly, time: 0 };
+                return restoreLater;
+            }
             return { state: machine.state, time: machine.time };
         },
         set value(next: unknown) {
             const asked = next as { state?: unknown; time?: unknown } | null;
+            // Its file not here yet: which states it has is not known, so it is where it will start,
+            // as what it was saved with is.
+            if (late !== null && !late.built()) {
+                if (asked !== null && typeof asked === 'object' && typeof asked.state === 'string') {
+                    restoreLater = { state: asked.state, time: asked.time };
+                    pickedEarly = null;
+                }
+                return;
+            }
             if (asked !== null && typeof asked === 'object' && known(asked.state)) {
                 go(asked.state);
                 // Only once it is there, or will come in there: a change still waiting, or an object
@@ -763,7 +1102,27 @@ export const useStateMachine = <S extends string, P extends string = never>(
             }
         },
     } as TDataRecord<unknown>;
-    addDataRecord(box, record);
+    // Marked as a machine's, by its name, so the scene finds it again by name and a tool knows it.
+    addDataRecord(box, record, name);
+    by = dataOwnerOf(record);
+
+    // What a tool sees of it (`stateMachinesOf`), read fresh each time it asks.
+    const inspect = (): TStateMachineInspection => ({
+        name,
+        by,
+        states: names,
+        state: machine.state,
+        previous: machine.previous,
+        time: machine.time,
+        active: machine.active,
+        inside: parent === null ? null : { box: parent.box, name: parent.name, state: home },
+        file: fromFile ? (first as TMachineFile).src || null : null,
+        machine: machine as TStateMachine<string>,
+    });
+    const listed = { inspect, gone };
+    const onBox = machinesByBox.get(box) ?? [];
+    onBox.push(listed);
+    machinesByBox.set(box, onBox);
 
     // Only a machine of its own is driven by the frame: one inside another is driven by it.
     if (parent === null) {
@@ -771,6 +1130,14 @@ export const useStateMachine = <S extends string, P extends string = never>(
             // Destroyed earlier this frame (a useUpdate before this one): not a frame for it.
             if (isGone(box)) {
                 return;
+            }
+            // From a file that has not come: no state to be in yet. Once it has, where it starts.
+            if (late !== null && !family.started) {
+                const start = late.ready();
+                if (start === null) {
+                    return;
+                }
+                startFromFile(start);
             }
             family.frame += 1;
             // What machines made in the last frame asked for, now that their bodies have ended.
@@ -785,9 +1152,48 @@ export const useStateMachine = <S extends string, P extends string = never>(
                     return;
                 }
             }
+            // Its file saved again while it runs: the new states and arrows, and, when the state it
+            // was in is gone from it, the file's start, come into as it starts (its way out is done).
+            if (late !== null && family.started && active) {
+                const moved = late.refresh(current);
+                if (moved !== null) {
+                    // A change of its own: the way out of the state that is gone (what it sets off
+                    // waits), then into the new start, told as any change is. The state it left is not
+                    // one it has any more, so it is no `previous`.
+                    settle(() => {
+                        const from = current;
+                        late.quietly(moved.leave);
+                        if (gone()) {
+                            return;
+                        }
+                        const to = moved.to as S;
+                        previous = null;
+                        current = to;
+                        time = 0;
+                        turns += 1;
+                        bumpVersion(machine);
+                        tellChange(from, to);
+                        states[to].onEnter?.();
+                        for (const listener of [...listeners]) {
+                            if (gone()) {
+                                return;
+                            }
+                            listener(to, from);
+                        }
+                    });
+                    if (isGone(box)) {
+                        return;
+                    }
+                    late.drain();
+                    if (isGone(box)) {
+                        return;
+                    }
+                }
+            }
             if (!family.started) {
                 family.started = true;
                 settle(() => {
+                    tellChange(null, current);
                     states[current].onEnter?.();
                     if (!isGone(box)) {
                         enterChildren(current);
@@ -798,13 +1204,27 @@ export const useStateMachine = <S extends string, P extends string = never>(
                 }
             }
             step(delta);
+            // A file's arrows that wait for the player, after the state's frame: a change is seen
+            // from the next one, as one asked for in onUpdate.
+            if (!isGone(box)) {
+                late?.afterStep();
+            }
         });
     }
 
     box.cleanups.push(() => {
+        // Its object destroyed: no onExit (destroying is not leaving), but a tool is told it went.
+        if (active && family.started) {
+            tellChange(current, null);
+        }
         listeners.length = 0;
         parent?.drop(node);
+        const list = machinesByBox.get(box);
+        const at = list?.indexOf(listed) ?? -1;
+        if (list !== undefined && at !== -1) {
+            list.splice(at, 1);
+        }
     });
 
     return machine;
-};
+}

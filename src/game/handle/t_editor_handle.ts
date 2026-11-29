@@ -13,6 +13,7 @@ import type { TCanvasFit } from '../../DOM/types/t_canvas_fit';
 import type { TSongDoc } from '../../audio/synth';
 import type { TSoundLog } from '../../audio/sound_log';
 import type { TMotionDoc } from '../../motion/types/t_motion_doc';
+import type { TMachineDoc } from '../../machine/types/t_machine_doc';
 import type { TMotionPreview } from '../../motion/preview_motion';
 
 /**
@@ -164,6 +165,13 @@ export type TEditorHandle = TGameHandle & {
      * again and carries on from the same moment. Says how many it changed.
      */
     updateMotion(src: string, doc: TMotionDoc): number;
+    /**
+     * Puts a state machine's new states and arrows into the game as it plays: every loaded `.machine`
+     * from this `src` (or kept under this key) takes the new document, and every `useStateMachine`
+     * running it takes it on its next frame, in the same state if the file still has it, else in the
+     * file's `start`. Says how many it changed.
+     */
+    updateMachine(src: string, doc: TMachineDoc): number;
     /**
      * Puts the running scenes where a motion has them at `seconds`, without playing it: no events
      * happen and nothing moves on by itself. What an editor does while its time cursor is dragged.

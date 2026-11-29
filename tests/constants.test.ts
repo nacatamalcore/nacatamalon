@@ -65,7 +65,8 @@ describe('DOCUMENTS', () => {
         expect(DOCUMENTS.SCENE).toEqual({ FORMAT: 'nacatamalon-scene', VERSION: 1 });
         expect(DOCUMENTS.MOTION.FORMAT).toBe('nacatamalon-motion');
         expect(DOCUMENTS.STORE.FORMAT).toBe('nacatamalon-store');
-        expect(Object.keys(DOCUMENTS)).toEqual(['SCENE', 'MOTION', 'STORE', 'TILEMAP', 'PALETTE', 'ATLAS', 'PARTICLES', 'SONG', 'SHADER_GRAPH']);
+        expect(DOCUMENTS.MACHINE).toEqual({ FORMAT: 'nacatamalon-machine', VERSION: 1 });
+        expect(Object.keys(DOCUMENTS)).toEqual(['SCENE', 'MOTION', 'MACHINE', 'STORE', 'TILEMAP', 'PALETTE', 'ATLAS', 'PARTICLES', 'SONG', 'SHADER_GRAPH']);
     });
 
     it('is what a document written by hand with it is read as', () => {

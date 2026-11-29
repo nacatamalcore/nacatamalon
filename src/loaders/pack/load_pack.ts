@@ -56,6 +56,7 @@ const placeInPack = (pack: TLoadedPack, doc: TSceneDoc): TSceneDoc => {
             case 'tilemap':
             case 'song':
             case 'motion':
+            case 'machine':
             case 'plugin':
                 asset.src = inPack(pack, asset.src);
                 break;

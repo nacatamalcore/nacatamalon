@@ -28,7 +28,7 @@ export { useLight2d, useAmbientLight2d, useUnlit2d, useDirectionalLight, usePoin
 export type { TStudio, TStudioOptions } from './light';
 export { useParticleCollider2d, useParticleCollider3d } from './particles';
 export { useCubeGeometry, usePlaneGeometry, useCircleGeometry, useSphereGeometry, useIcoSphereGeometry, useCylinderGeometry, useConeGeometry, useTorusGeometry, useLatheGeometry, useExtrudeGeometry } from './geometry';
-export { useLoadTexture, useLoadAtlas, useLoadBitmapFont, useLoadFont, useLoadModel, useLoadShader, useLoadPalette, useLoadLut, useLoadParticles, useLoadPack, useLoadScene, useLoadAudio, useLoadProgress, useLoadPixels, useLoadSong, useLoadTrackerSong, useLoadMotion } from './loaders';
+export { useLoadTexture, useLoadAtlas, useLoadBitmapFont, useLoadFont, useLoadModel, useLoadShader, useLoadPalette, useLoadLut, useLoadParticles, useLoadPack, useLoadScene, useLoadAudio, useLoadProgress, useLoadPixels, useLoadSong, useLoadTrackerSong, useLoadMotion, useLoadMachine } from './loaders';
 export type { TUseLoadPackOptions, TUseLoadSceneOptions } from './loaders';
 export { usePostProcess } from './post/use_post_process';
 export { useOverlay } from './post/use_overlay';

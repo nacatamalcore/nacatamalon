@@ -54,6 +54,13 @@ export type TDataEntry = {
      * behaviour gets back its own entries and no other's, in the order it asks for them.
      */
     by?: string;
+    /**
+     * Present when the entry is a `useStateMachine`'s, and its name (`''` when it was given none).
+     * Such an entry is matched by that name and not by its place, so a `useData` added before the
+     * machine, or a second machine, never takes its state. Absent in a file written before machines
+     * were marked: then the machine takes the first entry of its owner that holds one of its states.
+     */
+    machine?: string;
 };
 
 /**

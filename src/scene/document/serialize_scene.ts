@@ -1,6 +1,7 @@
-import { dataOwnerOf } from '../../hooks/state/use_data';
+import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
 import { pluginEntriesOf } from '../../loaders/plugin/asset_types';
+import type { TMachineFile } from '../../loaders/machine/types/t_machine_file';
 import { isDebugDrawable } from '../../debug/draw_debug';
 import { SCENE_FORMAT, SCENE_VERSION } from './types/t_scene_doc';
 import { builtinKeyOf, entryExtrasOf } from '../../post/install_post_chain';
@@ -1079,7 +1080,13 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         // it back matches on.
         ...(box.data.length > 0 ? { data: box.data.map((record) => {
             const by = dataOwnerOf(record);
-            return by === undefined ? { value: record.value } : { value: record.value, by };
+            const machine = machineOfRecord(record);
+            return {
+                value: record.value,
+                ...(by === undefined ? {} : { by }),
+                // A state machine's, by its name, so it is found again by name and not by place.
+                ...(machine === undefined ? {} : { machine }),
+            };
         }) } : {}),
         ...unless('visible', box.visible, true),
         ...unless('screenSpace', box.screenSpace, false),
@@ -1146,6 +1153,14 @@ export const serializeScene = (root: TBox): TSceneDoc => {
     // kept from the document it was built from.
     for (const entry of pluginEntriesOf(root)) {
         if (!writing.assets.has(entry.key)) writing.assets.set(entry.key, entry);
+    }
+    // The state machines its behaviours run from files: listed, so the scene (or its pack) loads them
+    // with the rest. One made from a document in code has no file to name.
+    for (const load of root.loads) {
+        const file = load as Partial<TMachineFile>;
+        if (file.type === 'machine-file' && file.src !== undefined && file.src !== '' && file.key !== undefined && !writing.assets.has(file.key)) {
+            writing.assets.set(file.key, { type: 'machine', key: file.key, src: file.src });
+        }
     }
     return {
         format: SCENE_FORMAT,

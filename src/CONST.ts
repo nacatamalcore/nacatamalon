@@ -23,6 +23,7 @@ import { ATLAS_FORMAT } from './atlas/document/atlas_format';
 import { PARTICLES_FORMAT } from './loaders/particles/types/t_particles_doc';
 import { SONG_FORMAT } from './audio/synth/parse_song_doc';
 import { MOTION_FORMAT, MOTION_VERSION } from './motion/types/t_motion_doc';
+import { MACHINE_FORMAT, MACHINE_VERSION } from './machine/types/t_machine_doc';
 import { SHADER_GRAPH_FORMAT } from './shader_composer/document';
 import { STORE_FORMAT, STORE_VERSION } from './game_store/document/t_store_doc';
 import type { TRendererType } from './render';
@@ -296,6 +297,7 @@ export const BUILTIN = /* @__PURE__ */ frozen({
 export const DOCUMENTS = /* @__PURE__ */ frozen({
     SCENE: { FORMAT: SCENE_FORMAT, VERSION: SCENE_VERSION },
     MOTION: { FORMAT: MOTION_FORMAT, VERSION: MOTION_VERSION },
+    MACHINE: { FORMAT: MACHINE_FORMAT, VERSION: MACHINE_VERSION },
     STORE: { FORMAT: STORE_FORMAT, VERSION: STORE_VERSION },
     TILEMAP: { FORMAT: TILEMAP_FORMAT },
     PALETTE: { FORMAT: PALETTE_FORMAT },

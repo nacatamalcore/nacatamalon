@@ -1366,7 +1366,7 @@ const parseAsset = (value: unknown): TAssetEntry | null => {
     if (raw.type === 'plugin') {
         return typeof raw.kind === 'string' && raw.kind !== '' ? { type: 'plugin', kind: raw.kind, key, src: asString(raw.src, key) } : null;
     }
-    if (raw.type === 'atlas' || raw.type === 'shader' || raw.type === 'particles' || raw.type === 'tilemap' || raw.type === 'audio' || raw.type === 'song' || raw.type === 'motion') {
+    if (raw.type === 'atlas' || raw.type === 'shader' || raw.type === 'particles' || raw.type === 'tilemap' || raw.type === 'audio' || raw.type === 'song' || raw.type === 'motion' || raw.type === 'machine') {
         // `src` defaults to the key, because for most of these they are the same string and a file
         // that only said it once meant both.
         return { type: raw.type, key, src: asString(raw.src, key) };
@@ -1489,7 +1489,11 @@ const parseData = (raw: unknown): TDataEntry[] =>
     asArray(raw).map((entry) => {
         const record = asRecord(entry);
         const value = record === null ? null : record.value ?? null;
-        return typeof record?.by === 'string' && record.by.length > 0 ? { value, by: record.by } : { value };
+        const parsed: TDataEntry = typeof record?.by === 'string' && record.by.length > 0 ? { value, by: record.by } : { value };
+        if (typeof record?.machine === 'string') {
+            parsed.machine = record.machine;
+        }
+        return parsed;
     });
 
 /**

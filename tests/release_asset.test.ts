@@ -25,6 +25,8 @@ import { uploadGeometry } from '../src/geometry/upload_geometry';
 import { installPostChain } from '../src/post/install_post_chain';
 import { newGltfModel } from '../src/loaders/gltf/new_gltf_model';
 import { GAME, dropIdle, hold, holdersOf } from '../src/loaders/asset_holds';
+import { loadMotion, newMotionFile } from '../src/loaders/motion';
+import { loadMachine, newMachineFile } from '../src/loaders/machine';
 import type { TParticlesFile } from '../src/loaders/particles/types/t_particles_file';
 import { createGameHandle } from '../src/game/handle';
 import { editorHandleOf, openHost } from '../src/game/handle/editor_handle_of';
@@ -234,6 +236,35 @@ describe('releaseAsset', () => {
         expect(created).not.toHaveBeenCalled();
         expect(hero.status).toBe('released');
         expect(hero.gpu).toBeNull();
+    });
+
+    it('throws away a motion or a state machine whose file arrives after it was released', async () => {
+        const { store } = createTestGame();
+        const motion = newMotionFile('/intro.motion', 'intro');
+        const machine = newMachineFile('/pig.machine', 'pig');
+        store.get('assets').motions.set('intro', motion);
+        store.get('assets').machines.set('pig', machine);
+        let arrive!: () => void;
+        const gate = new Promise<void>((resolve) => { arrive = resolve; });
+        const fetched = spyOn(globalThis, 'fetch').mockImplementation((async (src: string) => {
+            await gate;
+            return { ok: true, json: async () => (src.endsWith('.motion')
+                ? { format: DOCUMENTS.MOTION.FORMAT, version: 1, duration: 1, tracks: [] }
+                : { format: DOCUMENTS.MACHINE.FORMAT, version: 1, start: 'a', states: { a: {} } }) };
+        }) as unknown as typeof fetch);
+        try {
+            const loading = [loadMotion(store, motion), loadMachine(store, machine)];
+            createGameHandle(store).releaseAsset(motion);
+            createGameHandle(store).releaseAsset(machine);
+            arrive();
+            await Promise.all(loading);
+        } finally {
+            fetched.mockRestore();
+        }
+        expect(motion.status).toBe('released');
+        expect(motion.doc).toBeNull();
+        expect(machine.status).toBe('released');
+        expect(machine.doc).toBeNull();
     });
 
     it('says how many drawings still show it', () => {

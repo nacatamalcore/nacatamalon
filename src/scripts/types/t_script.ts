@@ -76,8 +76,13 @@ export type TScriptField = {
      * or a `.song` (`/music/title.song`), for a form to offer the game's sounds or songs, and to
      * play one, rather than an address to type. Saved exactly like a string; the behaviour hands it
      * to `useSound({ src })` or `useLoadSong({ src })`. Empty is no sound.
+     *
+     * `'machine'` is a `'string'` that names a `.machine` file of the game (`/machines/pig.machine`),
+     * a state machine written as data, for a form to offer the game's machines (and a way into the
+     * one chosen) rather than an address to type. Saved exactly like a string; the behaviour hands it
+     * to `useLoadMachine({ src })`, so each copy of a box can run a machine of its own.
      */
-    type: 'number' | 'boolean' | 'string' | 'select' | 'key' | 'box' | 'sound' | 'song';
+    type: 'number' | 'boolean' | 'string' | 'select' | 'key' | 'box' | 'sound' | 'song' | 'machine';
     default: string | number | boolean;
     min?: number;
     max?: number;

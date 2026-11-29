@@ -53,6 +53,11 @@ export type TAssetEntry =
      * Values moved over time by keys, a `.motion` file.
      */
     | { type: 'motion'; key: string; src: string }
+    /**
+     * A state machine written as a file, a `.machine`: loaded with the scene (or its pack) so the
+     * machines its behaviours run from it start as soon as they can.
+     */
+    | { type: 'machine'; key: string; src: string }
     | { type: 'tilemap'; key: string; src: string }
     /**
      * A file of a kind a plugin taught the engine (`registerAssetType`), loaded with that kind. Without

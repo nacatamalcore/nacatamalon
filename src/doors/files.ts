@@ -25,6 +25,7 @@ export type {
 } from '../scene';
 export { parseSongDoc } from '../audio/synth';
 export { parseMotionDoc } from '../motion';
+export { parseMachineDoc } from '../machine';
 export type {
     TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue, TStorePersistDoc,
 } from '../game_store';

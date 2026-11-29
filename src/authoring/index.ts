@@ -75,6 +75,7 @@ export {
 // and measured by whoever cannot hear it. A game plays the tracks; it never writes a file.
 export { serializeSongDoc, mixSong, encodeWav, analyzeAudio } from '../audio/synth';
 export { serializeMotionDoc } from '../motion/serialize_motion_doc';
+export { serializeMachineDoc } from '../machine/serialize_machine_doc';
 // A voice's notes read, and written back as text, for a tool that changes them.
 export { parseSongNotes, writeSongNotes, songInstrumentErrors, songInstrumentNames } from '../audio/synth';
 // Songs from a tracker's text export, brought in as `.song` documents.

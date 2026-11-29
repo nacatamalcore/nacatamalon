@@ -48,7 +48,7 @@ export {
     useTouchAction, useDraggable, useDropZone, useSignal, useStore, useStoreLink, usePhysicsBody2d,
     usePhysicsBody3d, useCollisionShape2d, useCollisionShape3d, usePhysicsWorld2d, usePhysicsWorld3d, useRetroBody2d, useRetroWorld2d, useLoadBitmapFont, useLoadFont, useLoadModel,
     useLoadParticles, useLoadPack, useLoadScene, useLoadAudio, useSound, useAudio, useMusic, useSong,
-    useLoadSong, useLoadTrackerSong, useMotion, useLoadMotion, useAudioListener, useParticleCollider2d,
+    useLoadSong, useLoadTrackerSong, useMotion, useLoadMotion, useLoadMachine, useAudioListener, useParticleCollider2d,
     useParticleCollider3d,
 } from './hooks';
 export { createMaterial } from './gameobjects/material';
@@ -227,10 +227,12 @@ export type { TUseActionsOptions, TUseDraggableOptions, TDraggableHandle, TDragg
 export type {
     TUseLoadAudioOptions, TUseLoadBitmapFontOptions, TUseLoadFontOptions, TUseLoadParticlesOptions,
     TUseLoadPackOptions, TUseLoadSceneOptions, TUseLoadSongOptions, TUseLoadTrackerSongOptions,
-    TUseLoadMotionOptions,
+    TUseLoadMotionOptions, TUseLoadMachineOptions,
 } from './hooks/loaders';
 export type { TSongFile } from './loaders/song';
 export type { TMotionFile } from './loaders/motion';
+export type { TMachineFile } from './loaders/machine';
+export type { TMachineDoc, TMachineState, TMachineArrow, TMachineAnyArrow, TMachineChoice, TMachineWhen } from './machine';
 export type { TLoadedPack } from './loaders/pack';
 export type { TLoadedScene } from './loaders/scene';
 export type { TPhysicsBody2dOptions, TPhysicsBody3dOptions } from './hooks/physics/use_physics_body';

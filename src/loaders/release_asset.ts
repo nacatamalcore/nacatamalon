@@ -331,6 +331,7 @@ const releaseOne = (store: TRuntimeStore, asset: TAsset): void => {
         // Plain data, and nothing of the card's or the sound's: out of the cache is all there is.
         case 'shader':
         case 'motion-file':
+        case 'machine-file':
         case 'pack':
             break;
         // The scene stays one the game can start: a scene is code once it is added, and loading its

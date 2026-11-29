@@ -114,7 +114,7 @@ describe('the front door', () => {
         // game's autocomplete: `TPreviewHarness` names WebGPU's own types, which TypeScript 5 does
         // not have, and every game stopped compiling on it.
         const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-        for (const name of ['TEditorHandle', 'TCameraPreview', 'TPreviewHarness', 'TNodeDef', 'TRuntimeStore', 'TPhysicsProvider', 'TBox', 'IBuffer', 'ITexture']) {
+        for (const name of ['TEditorHandle', 'TCameraPreview', 'TPreviewHarness', 'TNodeDef', 'TRuntimeStore', 'TPhysicsProvider', 'TBox', 'IBuffer', 'ITexture', 'TStateMachineInspection', 'TStateMachineChange']) {
             expect(source).not.toMatch(new RegExp(`\\b${name}\\b`));
         }
     });
@@ -171,6 +171,8 @@ describe('the tools door', () => {
             'loadBuiltinSong',
             // A timeline's: saving a motion after a key was moved by hand.
             'serializeMotionDoc',
+            // A state machine's view: saving one after a state or an arrow was changed by hand.
+            'serializeMachineDoc',
         ].sort());
     });
 
@@ -205,6 +207,8 @@ describe('the extension door', () => {
             'DEBUG_COLORS',
             // What a running game has in it, for a tool that watches one, and when that changed.
             'inspectGame', 'onScenesChanged', 'onAssetsChanged',
+            // The state machines of an object, and every change of state of a game's.
+            'stateMachinesOf', 'onStateMachineChange',
         ].sort());
     });
 

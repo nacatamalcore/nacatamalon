@@ -21,13 +21,17 @@ export const loadMotion = async (store: TRuntimeStore, file: TMotionFile): Promi
             throw new Error(`HTTP ${response.status}`);
         }
         const doc = parseMotionDoc(await response.json(), file.src);
-        if (store.get('loop').destroyed) {
+        // The game ended, or let go of it, while it was on its way: it is thrown away.
+        if (store.get('loop').destroyed || file.status === 'released') {
             return;
         }
         file.doc = doc;
         file.status = 'ready';
         bumpVersion(file);
     } catch (error: unknown) {
+        if (file.status === 'released') {
+            return;
+        }
         file.status = 'error';
         bumpVersion(file);
         console.warn(`[NacatamalOn] useLoadMotion: '${file.src}' could not be loaded. What plays it stays still.`, error);

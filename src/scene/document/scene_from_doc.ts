@@ -36,7 +36,7 @@ import {
     useCircleGeometry, useConeGeometry, useCubeGeometry, useCylinderGeometry,
     useIcoSphereGeometry, useLatheGeometry, useExtrudeGeometry, usePlaneGeometry, useTorusGeometry, useSphereGeometry,
 } from '../../hooks/geometry';
-import { useLoadAtlas, useLoadAudio, useLoadBitmapFont, useLoadFont, useLoadModel, useLoadParticles, useLoadShader, useLoadSong, useLoadMotion, useLoadTexture } from '../../hooks/loaders';
+import { useLoadAtlas, useLoadAudio, useLoadBitmapFont, useLoadFont, useLoadModel, useLoadParticles, useLoadShader, useLoadSong, useLoadMotion, useLoadMachine, useLoadTexture } from '../../hooks/loaders';
 import { useMotion } from '../../hooks/motion';
 import { useScreenSpace } from '../../hooks/camera/use_screen_space';
 import { useOverlay } from '../../hooks/post/use_overlay';
@@ -92,6 +92,7 @@ export const loadAssets = (assets: readonly TAssetEntry[], src: string): void =>
             case 'audio': useLoadAudio({ src: asset.src, key: asset.key }); break;
             case 'song': useLoadSong({ src: asset.src, key: asset.key }); break;
             case 'motion': useLoadMotion({ src: asset.src, key: asset.key }); break;
+            case 'machine': useLoadMachine({ src: asset.src, key: asset.key }); break;
             case 'bitmap-font': useLoadBitmapFont({ json: asset.json, atlas: asset.atlas, key: asset.key }); break;
             case 'font': useLoadFont({ src: asset.src, key: asset.key, ...(asset.size !== undefined ? { size: asset.size } : {}) }); break;
             // A map is asked for by the thing that shows it, because `createTilemap` is what puts

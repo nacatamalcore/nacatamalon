@@ -20,6 +20,7 @@ import type { TCamera3d } from '../../camera/types/t_camera_3d';
 import type { TParticlesFile } from '../../loaders/particles/types/t_particles_file';
 import type { TSongFile } from '../../loaders/song/types/t_song_file';
 import type { TMotionFile } from '../../loaders/motion/types/t_motion_file';
+import type { TMachineFile } from '../../loaders/machine/types/t_machine_file';
 import type { TTilemap } from '../../gameobjects/tilemap';
 import type { TGeometry } from '../../geometry';
 import type { TDrawable } from '../../gameobjects/types';
@@ -328,6 +329,10 @@ export type TRuntimeState = {
          * Motions, so two scenes playing the same one read it once.
          */
         motions: Map<string, TMotionFile>;
+        /**
+         * State machines written as files, so the copies of a box running the same one read it once.
+         */
+        machines: Map<string, TMachineFile>;
         /**
          * Palettes, so two effects reducing to the same one fetch and upload it once.
          */

@@ -10,7 +10,12 @@ const text = (value: unknown): value is string => typeof value === 'string';
 const scalar = (value: unknown): value is string | number | boolean =>
     typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
 
-const parseWhen = (raw: unknown): TRuleWhen | null => {
+/**
+ * A rule's `when` as a file holds it, or `null` when it is none this engine knows.
+ *
+ * @internal
+ */
+export const parseWhen = (raw: unknown): TRuleWhen | null => {
     const when = record(raw);
     if (when === null) return null;
     if (when.on === 'start') return { on: 'start' };
@@ -47,8 +52,12 @@ const readCondition = (raw: unknown): TRuleCondition | null => {
  */
 export const conditionReadable = (condition: unknown): condition is TRuleCondition => readCondition(condition) !== null;
 
-/** A condition as written, or, when it cannot be read, kept as it was so the file loses nothing. */
-const parseCondition = (raw: unknown): TRuleCondition => readCondition(raw) ?? ({ ...(record(raw) ?? { value: raw }) } as unknown as TRuleCondition);
+/**
+ * A condition as written, or, when it cannot be read, kept as it was so the file loses nothing.
+ *
+ * @internal
+ */
+export const parseCondition = (raw: unknown): TRuleCondition => readCondition(raw) ?? ({ ...(record(raw) ?? { value: raw }) } as unknown as TRuleCondition);
 
 const parseParams = (raw: unknown): TScriptProps | undefined => {
     const params = record(raw);
@@ -58,7 +67,12 @@ const parseParams = (raw: unknown): TScriptProps | undefined => {
     return Object.keys(kept).length > 0 ? kept : undefined;
 };
 
-const parseStep = (raw: unknown): TRuleStep | null => {
+/**
+ * A step as a file holds it, or `null` when it is none this engine knows.
+ *
+ * @internal
+ */
+export const parseStep = (raw: unknown): TRuleStep | null => {
     const step = record(raw);
     if (step === null) return null;
     switch (step.do) {

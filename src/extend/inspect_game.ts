@@ -96,7 +96,7 @@ export type TAssetInspection = {
     /**
      * What kind of file it is: `'texture'`, `'atlas'`, `'bitmapFont'`, `'font'`, `'audio'`,
      * `'tilemap'`, `'geometry'`, `'model'`, `'shader'`, `'particles'`, `'song'`, `'motion'`,
-     * `'palette'`, `'lut'`, `'pack'`, `'scene'` or `'pixels'`, or the `kind` of a plugin's own
+     * `'machine'`, `'palette'`, `'lut'`, `'pack'`, `'scene'` or `'pixels'`, or the `kind` of a plugin's own
      * (`registerAssetType`). More may come.
      */
     readonly type: string;
@@ -158,6 +158,7 @@ const TYPES: Readonly<Record<string, string>> = {
     particles: 'particles',
     songs: 'song',
     motions: 'motion',
+    machines: 'machine',
     palettes: 'palette',
     luts: 'lut',
     packs: 'pack',

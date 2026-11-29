@@ -59,3 +59,8 @@ export type { TBox } from '../box';
 export { inspectGame } from './inspect_game';
 export type { TGameInspection, TSceneInspection, TSystemInspection, TAssetInspection, THolderInspection, TLoadsInspection } from './inspect_game';
 export { onScenesChanged, onAssetsChanged } from './game_changes';
+
+// The state machines of an object, and every change of state of a game's, for a tool that shows
+// what each object is doing and can put one in another state.
+export { stateMachinesOf, onStateMachineChange } from './state_machines';
+export type { TStateMachineInspection, TStateMachineChange } from '../hooks/state/use_state_machine';

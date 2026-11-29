@@ -15,13 +15,31 @@ let running: { box: TBox; id: string } | null = null;
 const owners = new WeakMap<object, string>();
 
 /**
+ * Which pieces of state are a state machine's, by their record, and its name (`''` when it has
+ * none). A `useData`'s is not here.
+ */
+const machines = new WeakMap<object, string>();
+
+/**
+ * One value a box was saved holding, and, for a state machine's, its name.
+ */
+type TWaiting = { value: unknown; machine?: string };
+
+/**
  * What a box was saved holding, by owner (`''` for the body), waiting for the calls that will ask
  * for it again.
  *
  * A side table and not a field of the box: it only exists while a box is being rebuilt from a
  * document, and nothing else ever reads it.
  */
-const saved = new WeakMap<TBox, Map<string, unknown[]>>();
+const saved = new WeakMap<TBox, Map<string, TWaiting[]>>();
+
+/**
+ * What a named machine took from one saved with no name (it was named since), by owner, until the
+ * box is built: an unnamed machine of the same owner asking after it takes it back, and the named
+ * one is told to start afresh.
+ */
+const lent = new WeakMap<TBox, Map<string, { value: unknown; giveBack: () => void }>>();
 
 const ownerFor = (box: TBox): string => (running !== null && running.box === box ? running.id : '');
 
@@ -50,13 +68,26 @@ export const withDataOwner = <T>(box: TBox, id: string, fn: () => T): T => {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const addDataRecord = (box: TBox, record: TDataRecord<unknown>): void => {
+export const addDataRecord = (box: TBox, record: TDataRecord<unknown>, machine?: string): void => {
     const owner = ownerFor(box);
     if (owner !== '') {
         owners.set(record, owner);
     }
+    if (machine !== undefined) {
+        machines.set(record, machine);
+    }
     box.data.push(record);
 };
+
+/**
+ * The name of the state machine a piece of state belongs to (`''` for one with no name), or
+ * `undefined` for a `useData`'s. What a saved scene writes as `machine`.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const machineOfRecord = (record: object): string | undefined => machines.get(record);
 
 /**
  * Which behaviour (its attachment id) a piece of state belongs to, or `undefined` for the box's
@@ -80,23 +111,24 @@ export const dataOwnerOf = (record: object): string | undefined => owners.get(re
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const offerSavedData = (box: TBox, entries: ReadonlyArray<{ value: unknown; by?: string }>): void => {
+export const offerSavedData = (box: TBox, entries: ReadonlyArray<{ value: unknown; by?: string; machine?: string }>): void => {
     if (entries.length === 0) {
         return;
     }
-    const byOwner = saved.get(box) ?? new Map<string, unknown[]>();
+    const byOwner = saved.get(box) ?? new Map<string, TWaiting[]>();
     for (const entry of entries) {
         const owner = entry.by ?? '';
         const list = byOwner.get(owner) ?? [];
-        list.push(entry.value);
+        list.push(entry.machine === undefined ? { value: entry.value } : { value: entry.value, machine: entry.machine });
         byOwner.set(owner, list);
     }
     saved.set(box, byOwner);
 };
 
 /**
- * The next value the one asking was saved with, for a hook that keeps its state in `box.data`
- * (`useData`, `useStateMachine`). `null` when there is none waiting.
+ * The next value the one asking was saved with, for `useData`, which keeps its state in `box.data`.
+ * `null` when there is none waiting. A state machine's entry is passed over: it is found by its
+ * name (`takeSavedMachine`), never by its place.
  *
  * A copy, never the document's own object: the game changes its state in place, and the document
  * has to stay what was saved, for the next time the scene is started from it and for a copy of
@@ -108,10 +140,67 @@ export const offerSavedData = (box: TBox, entries: ReadonlyArray<{ value: unknow
  */
 export const takeSavedData = (box: TBox): { value: unknown } | null => {
     const waiting = saved.get(box)?.get(ownerFor(box));
-    if (waiting === undefined || waiting.length === 0) {
+    const at = waiting?.findIndex((entry) => entry.machine === undefined) ?? -1;
+    if (waiting === undefined || at === -1) {
         return null;
     }
-    return { value: structuredClone(waiting.shift()) };
+    return { value: structuredClone(waiting.splice(at, 1)[0]!.value) };
+};
+
+/**
+ * Whether a saved value is what a state machine writes down: an object with a `state`.
+ */
+const isMachineValue = (value: unknown): boolean =>
+    value !== null && typeof value === 'object' && typeof (value as { state?: unknown }).state === 'string';
+
+/**
+ * What the state machine called `name`, of the one asking, was saved with. `null` when there is
+ * none waiting.
+ *
+ * By name, whatever its place: a `useData` added before it, or another machine, never takes it.
+ * Then, for a machine given a name since it was saved without one, the one saved with none, lent:
+ * if a machine with no name asks after it while the box is being built, that one was its owner,
+ * and it takes it back (`giveBack` tells the named one, which starts afresh). Then,
+ * for a file written before machines were marked, the first unmarked entry of its owner that is
+ * what a machine writes down (an object with a `state`), whether or not that state is still one of
+ * its own: it is its place, and the machine says so when the state is gone.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const takeSavedMachine = (box: TBox, name: string, giveBack?: () => void): { value: unknown; lent?: true } | null => {
+    const owner = ownerFor(box);
+    const waiting = saved.get(box)?.get(owner);
+    const borrowed = lent.get(box)?.get(owner);
+    // The first unnamed machine asking after a named one took the first state saved with no name:
+    // that state was its own, back to it (the next unnamed one takes the next).
+    if (name === '' && borrowed !== undefined) {
+        lent.get(box)!.delete(owner);
+        borrowed.giveBack();
+        return { value: structuredClone(borrowed.value) };
+    }
+    if (waiting === undefined) {
+        return null;
+    }
+    let at = waiting.findIndex((entry) => entry.machine === name);
+    if (at === -1 && name !== '') {
+        at = waiting.findIndex((entry) => entry.machine === '');
+        if (at !== -1 && giveBack !== undefined && borrowed === undefined) {
+            const value = waiting.splice(at, 1)[0]!.value;
+            const onBox = lent.get(box) ?? new Map();
+            onBox.set(owner, { value, giveBack });
+            lent.set(box, onBox);
+            return { value: structuredClone(value), lent: true };
+        }
+    }
+    if (at === -1) {
+        at = waiting.findIndex((entry) => entry.machine === undefined && isMachineValue(entry.value));
+    }
+    if (at === -1) {
+        return null;
+    }
+    return { value: structuredClone(waiting.splice(at, 1)[0]!.value) };
 };
 
 /**
@@ -128,11 +217,20 @@ export const takeSavedData = (box: TBox): { value: unknown } | null => {
  * @author Francisco Pereira Alvarado
  */
 export const keepUnclaimedData = (box: TBox): void => {
+    // Built: what a named machine took stays its own.
+    lent.delete(box);
     const left = saved.get(box);
     saved.delete(box);
     for (const [owner, values] of left ?? []) {
-        for (const value of values) {
-            const keep = (): void => { useData(structuredClone(value)); };
+        for (const { value, machine } of values) {
+            // A machine's stays one, with its name, so it is found again when the machine is back.
+            const keep = (): void => {
+                if (machine === undefined) {
+                    useData(structuredClone(value));
+                } else {
+                    addDataRecord(box, { value: structuredClone(value) }, machine);
+                }
+            };
             if (owner === '') {
                 keep();
             } else {
