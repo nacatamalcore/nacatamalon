@@ -417,10 +417,11 @@ import says which name it does not have, and `llms-full.txt` lists each door.
   `const spawn = useSpawn(Fish)`, then call `spawn(x, y)` from `useUpdate` or a timer: each call
   makes one, as many as you like. `useSpawn` itself is a hook too: never call it in `useUpdate`. Or
   create everything up front and change `visible`.
-- An object is built before the objects inside it: a body (or a script on a scene document's root)
-  that looks for a child with `findObject` finds `null`. Look it up inside
-  `useReady(() => { ... })`, which runs once everything being built with it exists, before the
-  first frame.
+- An object is built before the objects inside it: a body, or a behaviour on any box of a scene
+  document, that looks for a child (`findObject`, `self.children`) finds `null` or an empty list.
+  A box's behaviours run after its own components (its sprite is there) but before its children.
+  Look a child up inside `useReady(() => { ... })`, which runs once everything being built with it
+  exists, before the first frame.
 - A scene brought in with a transition (`change('Level', { transition: fade(0.6) })`) starts at once
   and waits behind the cover while it loads: its body and `useReady` have run, but it is not seen,
   and its clock is stopped, so a timer or tween started there waits too. A sound, music or song set

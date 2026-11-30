@@ -48,6 +48,11 @@ const reportedActions = new Set<string>();
  * it editable; a script may of course read keys it never declared, but nothing will ever offer to
  * fill them.
  *
+ * A behaviour runs once its box carries everything of its own (its sprite, its placement), but
+ * **before the boxes inside it are built**: `self.children` is empty while it is set up. A
+ * behaviour that drives a group (a bird and its scare zone, a door and its panels) looks for them
+ * in `useReady`, which runs once the whole scene exists.
+ *
  * It takes either the list of settings directly or an options object, for a script that also has
  * something to say about **when** it runs. Both shapes exist because settings are what almost
  * every script has and the rest is rare: making the ordinary case reach one level deeper to say
