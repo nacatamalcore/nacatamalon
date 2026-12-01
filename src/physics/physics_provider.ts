@@ -1,7 +1,7 @@
 import type { TBox } from '../box';
 import { getActiveGame } from '../store/active_game';
 import { firstTimeIn } from '../utils/first_time_in';
-import type { TCollisionShape, TPhysicsBody, TPhysicsWorld } from './types/t_physics';
+import type { TCharacter3d, TCollisionShape, TPhysicsBody, TPhysicsWorld } from './types/t_physics';
 import type { TCharacterBody2d, TCharacterShape2d } from './character/t_character_body_2d';
 import type { TDebugDraw } from '../debug/t_debug_draw';
 
@@ -37,6 +37,12 @@ export type TPhysicsProvider = {
      * other dimension, as it does a body. Optional: one without it simulates bodies' own shapes only.
      */
     addShape?: (owner: TBox, box: TBox, shape: TCollisionShape) => void;
+    /**
+     * Called for each object a scene says is a walking character (`character-body-3d`), after its
+     * own components: the provider of that dimension puts it in its world, where a behaviour finds
+     * it. Optional: a provider with no characters ignores it.
+     */
+    createCharacter3d?: (box: TBox, character: TCharacter3d) => void;
     /**
      * Tells `told` from now on whenever the body of `box` starts or stops touching another, with the
      * other's box: what collisions asked by component or by tag count. Answers whether it is the one

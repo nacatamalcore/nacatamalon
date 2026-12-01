@@ -84,14 +84,17 @@ export const writeLines = (lines: TLines, vertices: Float32Array, caller = 'setL
 
 /**
  * Replaces the corners of `lines` with those of `list`, a line at a time, into the same run the
- * numbers go to, so a few lines rewritten every frame cost no new run of numbers either.
+ * numbers go to, so a few lines rewritten every frame cost no new run of numbers either. `runs`,
+ * corners already written as numbers (`LINE_VERTEX_FLOATS` each), go after them as they are: what
+ * is thousands of lines is not made into thousands of lines first.
  *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const writeLineList = (lines: TLines, list: readonly TLine[]): void => {
-    const state = roomFor(lines, list.length * LINE_VERTEX_FLOATS * 2);
+export const writeLineList = (lines: TLines, list: readonly TLine[], runs: readonly Float32Array[] = []): void => {
+    const extra = runs.reduce((sum, run) => sum + run.length, 0);
+    const state = roomFor(lines, list.length * LINE_VERTEX_FLOATS * 2 + extra);
     const out = state.local;
     let at = 0;
     for (const line of list) {
@@ -99,7 +102,11 @@ export const writeLineList = (lines: TLines, list: readonly TLine[]): void => {
         at = writeCorner(out, at, line.from, color);
         at = writeCorner(out, at, line.to, color);
     }
-    state.count = list.length * 2;
+    for (const run of runs) {
+        out.set(run, at);
+        at += run.length;
+    }
+    state.count = at / LINE_VERTEX_FLOATS;
 };
 
 /**

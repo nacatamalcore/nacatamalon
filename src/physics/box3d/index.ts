@@ -11,10 +11,10 @@
  * one to push, ask and listen. Opening a second world would be a second gravity and a second set of
  * bodies, colliding with nothing.
  *
- * **The character is the exception, and says why it is one.** A walking character is a capsule
- * moved by asking the world what is in the way, never by the solver, so there is nothing for a
- * scene to write down about it and no component that could hold it. It lives here, reached through
- * the world, for the same reason an impulse does.
+ * **The character is a kind of its own.** A walking character is a capsule moved by asking the
+ * world what is in the way, never by the solver. The scene says its capsule and how it walks (a
+ * `character-body-3d`, seen and changed in an editor like any collider), this puts it in the world,
+ * and the behaviour that walks it takes it with `useCharacterBody3d()`.
  *
  * It is the door `nacatamalon/physics3d`, apart from the front one so that a game with no physics
  * never bundles what it runs on, `box3d.js`, which installs with the engine.

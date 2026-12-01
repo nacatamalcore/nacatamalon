@@ -34,6 +34,8 @@ export type TCollisionShape3dOptions = {
     name?: string;
     collider: TCollider3d;
     offset?: [number, number, number];
+    /** How it is turned inside its object, in radians, over the object's own turn. */
+    rotation?: [number, number, number];
 } & Partial<Omit<TPhysicsSurface, 'layer' | 'collidesWith'>> & TPhysicsLayerOptions;
 
 /** The names the game gave its physics layers, for a shape that says its layers by name. */
@@ -107,8 +109,9 @@ export const useCollisionShape2d = (options: TCollisionShape2dOptions): TCollisi
  * Gives the nearest body above this object one more shape in space, placed by this object. The
  * sibling of {@link useCollisionShape2d}; see it for how a shape and its body go together.
  *
- * The shape is turned with its object, which a body's own shape cannot be: a capsule lying across a
- * ring, a box tilted on a ramp.
+ * The shape is turned with its object, which a body's own shape cannot be: a capsule lying at a
+ * slant across a ring, a box tilted on a ramp. (A capsule that only lies along X or Z says so with
+ * its `axis`, on a body's own shape too.)
  *
  * @example
  * ```ts

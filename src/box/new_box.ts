@@ -28,6 +28,7 @@ export const newBox = (name: string): TBox => ({
     stores: [],
     physics: null,
     collisionShape: null,
+    character: null,
     physicsWorld: null,
     hitboxes: [],
     collisionCallbacks: [],

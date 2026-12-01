@@ -28,7 +28,7 @@ import type { TNineSliceBorders } from '../../gameobjects/nine_slice/types/t_nin
 import type { TTransform3d } from '../../gameobjects/types/t_transform_3d';
 import type { TUniformNumbers } from '../../materials/types/t_uniforms';
 import type { TScriptProps } from '../../scripts';
-import { createCollisionShape2d, createCollisionShape3d, createPhysicsBody2d, createPhysicsBody3d, createRetroBody2d } from '../../physics';
+import { createCharacter3d, createCollisionShape2d, createCollisionShape3d, createPhysicsBody2d, createPhysicsBody3d, createRetroBody2d } from '../../physics';
 import type { TCollider2d, TCollider3d, TPhysicsSurface, TRetroBody2d, TRetroCollider2d } from '../../physics';
 import type { TParticleColliderShape2d, TParticleColliderShape3d } from '../../gameobjects/particles/colliders/t_particle_collider';
 import type { TSoundCone, TSoundDuck, TSoundZone } from '../../audio';
@@ -576,6 +576,12 @@ const parseCollider2d = (value: unknown): TCollider2d | null => {
     return null;
 };
 
+/** A shape's own turn inside its object, as written: three angles, or nothing when there are not three. */
+const shapeTurn = (raw: Record<string, unknown>): { rotation?: [number, number, number] } => {
+    const turn = asArray(raw.rotation);
+    return turn.length === 3 ? { rotation: [asNumber(turn[0], 0), asNumber(turn[1], 0), asNumber(turn[2], 0)] } : {};
+};
+
 /**
  * A collider's shape in three dimensions, or `null` for one this version cannot make.
  */
@@ -592,7 +598,9 @@ const parseCollider3d = (value: unknown): TCollider3d | null => {
         return { shape: 'sphere', radius: asNumber(raw.radius, 0) };
     }
     if (raw.shape === 'capsule') {
-        return { shape: 'capsule', radius: asNumber(raw.radius, 0), height: asNumber(raw.height, 0) };
+        // Along X or Z when it says so; anything else stands on Y, and is written as it always was.
+        const axis = raw.axis === 'x' || raw.axis === 'z' ? { axis: raw.axis as 'x' | 'z' } : {};
+        return { shape: 'capsule', radius: asNumber(raw.radius, 0), height: asNumber(raw.height, 0), ...axis };
     }
     if (raw.shape === 'hull' || raw.shape === 'mesh') {
         const geometry = asString(raw.geometry, '');
@@ -1037,6 +1045,7 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...(raw.offset !== undefined
                     ? { offset: [asNumber(offset[0], 0), asNumber(offset[1], 0), asNumber(offset[2], 0)] as [number, number, number] }
                     : {}),
+                ...shapeTurn(raw),
                 ...parseSurface(raw),
             });
             return { type: 'physics-body-3d', ...rest };
@@ -1063,9 +1072,31 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...(raw.offset !== undefined
                     ? { offset: [asNumber(offset[0], 0), asNumber(offset[1], 0), asNumber(offset[2], 0)] as [number, number, number] }
                     : {}),
+                ...shapeTurn(raw),
                 ...parseSurface(raw),
             });
             return { type: 'collision-shape-3d', ...rest };
+        }
+        case 'character-body-3d': {
+            // Always a capsule: anything else is kept whole in the hole for what cannot be read.
+            const collider = parseCollider3d(raw.collider);
+            if (collider === null || collider.shape !== 'capsule') {
+                return null;
+            }
+            const offset = asArray(raw.offset);
+            const { _type, ...rest } = createCharacter3d({
+                id,
+                name: asString(raw.name, 'Character'),
+                collider,
+                ...(raw.offset !== undefined
+                    ? { offset: [asNumber(offset[0], 0), asNumber(offset[1], 0), asNumber(offset[2], 0)] as [number, number, number] }
+                    : {}),
+                ...optionalNumber(raw, 'slopeLimit'),
+                ...(typeof raw.gravity === 'number' && Number.isFinite(raw.gravity) ? { gravity: raw.gravity } : {}),
+                ...optionalNumber(raw, 'layer'),
+                ...optionalNumber(raw, 'collidesWith'),
+            });
+            return { type: 'character-body-3d', ...rest };
         }
         case 'retro-body-2d': {
             const collider = parseRetroCollider2d(raw.collider);

@@ -94,6 +94,37 @@ releases are in [changelog/](./changelog/), one file each.
   not break; a name written by hand works as before. A copy made while the game runs
   (`objectFromDoc`, `copyObject`) gives a behaviour's setting that names one of its pieces by id the
   copy's piece, as it already did a mask's shape.
+- **A walking character can be said in the scene**: a `character-body-3d` component (`TCharacter3d`,
+  made with `createCharacter3d`) keeps its capsule (`collider`, a capsule with its whole height),
+  where it sits (`offset`), the steepest ground it stands on (`slopeLimit`), how fast it falls
+  (`gravity`, `null` for the world's) and its layers. The 3D physics puts it in the world with the
+  scene, and the behaviour that walks it calls `useCharacterBody3d()` with nothing and gets that one.
+  Passing a capsule still works, and now writes the same component on the object, so a scene written
+  in code is saved with its character; on an object that has one in its scene, what is passed is not
+  used, and it says so once. The object keeps it (`box.character`) whether or not anything simulates,
+  so a tool shows the capsule of a scene it only opened. A physics provider is handed it through
+  `createCharacter3d`.
+- **The debug mode draws the walking characters in 3D**: `useGame().setDebugEnabled(true)` shows each
+  `useCharacterBody3d`'s capsule where the world solves it, in the colour of what the game drives
+  (`DEBUG_COLORS.driven`). A character keeps no collider on its object, so until now it was the one
+  thing in a world the debug mode left out. The one the game is seen from inside (a player in the
+  first person) is left out, as from inside its capsule is only a line across the screen.
+- **A shape can be turned inside its object** (`rotation`, three angles in radians read as an
+  object's own turn, on `physics-body-3d` and `collision-shape-3d` and on `usePhysicsBody3d` /
+  `useCollisionShape3d`): a ramp's box tilted under a model that is not, a capsule at a slant. It
+  turns about its middle (`offset`), under its object's turn, and grows with its object along its own
+  sides; the debug mode draws it so, and a scene writes it only when it is turned. A hull or a mesh
+  made of a collision shape is placed about its offset the same way, which is the same place as before.
+- **A capsule collider can lie along X or Z** (`axis: 'x' | 'z'` on `TCollider3d`'s capsule, `'y'`
+  left out): a bus, a barrel on its side or a pipe is one field, not a shape on a child turned a
+  quarter. Its height grows with its object's scale on that axis and its radius with the larger of
+  the other two; the debug mode draws it so, and a scene writes it only when it lies down. A
+  character's capsule always stands.
+- **The debug mode draws mesh colliders as their triangles** and hull colliders as the box about
+  their points, from a shape the game loaded or every piece of a model file once it is here (a level
+  made in a modelling program). A level is a wire over every face it collides with: the floor, the
+  ramps and the walls where they really are, each edge once, worked out once and placed again only
+  when its object moves. They were left out before.
 
 ### Changed
 

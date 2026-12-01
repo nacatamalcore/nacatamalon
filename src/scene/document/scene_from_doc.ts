@@ -29,6 +29,7 @@ import { offerSavedData, keepUnclaimedData } from '../../hooks/state/use_data';
 import { useScript } from '../../hooks/script';
 import { useAudioListener, useMusic, useSong, useSound } from '../../hooks/audio';
 import { useStoreLink } from '../../hooks/store';
+import { declareCharacter3d } from '../../hooks/physics/declare_character_3d';
 import { useCollisionShape2d, useCollisionShape3d, usePhysicsBody2d, usePhysicsBody3d, usePhysicsWorld2d, usePhysicsWorld3d, useRetroBody2d, useRetroWorld2d } from '../../hooks/physics';
 import { useCamera3d } from '../../hooks/camera/use_camera_3d';
 import { useFog } from '../../hooks/fog/use_fog';
@@ -853,6 +854,11 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             useCollisionShape3d(rest);
             break;
         }
+        case 'character-body-3d': {
+            const { type, ...rest } = component;
+            declareCharacter3d({ _type: 'character-body-3d', ...rest });
+            break;
+        }
         case 'particle-collider-2d':
             useParticleCollider2d({ shape: component.shape, ...(component.enabled !== undefined ? { enabled: component.enabled } : {}) }).id = component.id;
             break;
@@ -1112,8 +1118,9 @@ const buildBox = (node: TBoxNode, store: TRuntimeStore, src: string): void => {
     // also cost the box the state it was saved with.
     try {
         // A collision shape after the rest, so a body on the same box is there for it to join, in
-        // whatever order the file lists the two.
-        const isShape = (type: string): boolean => type === 'collision-shape-2d' || type === 'collision-shape-3d';
+        // whatever order the file lists the two; a character too, so a world on the same box (the
+        // root) is there for it to walk in.
+        const isShape = (type: string): boolean => type === 'collision-shape-2d' || type === 'collision-shape-3d' || type === 'character-body-3d';
         for (const component of node.components) {
             if (component.type !== 'script' && component.type !== 'rules' && !isShape(component.type)) buildComponent(component, store, src);
         }

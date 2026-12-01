@@ -977,6 +977,11 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         const { _type, ...rest } = box.collisionShape;
         components.push({ type: _type, ...rest } as TComponentDoc);
     }
+    // A walking character is what the object is too, and its behaviour finds it there.
+    if (box.character !== null) {
+        const { _type, ...rest } = box.character;
+        components.push({ type: _type, ...rest, offset: [...rest.offset], collider: { ...rest.collider } } as TComponentDoc);
+    }
 
     for (const sound of box.sounds) {
         if (sound.type === 'song') {

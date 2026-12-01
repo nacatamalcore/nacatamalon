@@ -1,7 +1,7 @@
 import { ALL_LAYERS } from './layers';
 import { nanoId } from '../utils';
 import type {
-    TCollider2d, TCollider3d, TCollisionShape2d, TCollisionShape3d, TPhysicsBody2d, TPhysicsBody3d, TPhysicsBodyType, TPhysicsSurface,
+    TCharacter3d, TCollider2d, TCollider3d, TCollisionShape2d, TCollisionShape3d, TPhysicsBody2d, TPhysicsBody3d, TPhysicsBodyType, TPhysicsSurface,
 } from './types/t_physics';
 
 /**
@@ -72,6 +72,7 @@ export const createPhysicsBody3d = (
         body: TPhysicsBodyType;
         collider: TCollider3d | null;
         offset?: [number, number, number];
+        rotation?: [number, number, number];
     } & Partial<TPhysicsSurface>,
 ): TPhysicsBody3d => ({
     _type: 'physics-body-3d',
@@ -80,8 +81,13 @@ export const createPhysicsBody3d = (
     body: options.body,
     collider: options.collider,
     offset: options.offset ?? [0, 0, 0],
+    ...turnedBy(options.rotation),
     ...surface(options),
 });
+
+/** A shape's own turn, said only when it is one: an unturned shape is written as it always was. */
+const turnedBy = (rotation: [number, number, number] | undefined): { rotation?: [number, number, number] } =>
+    rotation !== undefined && rotation.some((angle) => angle !== 0) ? { rotation: [...rotation] } : {};
 
 /**
  * The surface a collision shape says of its own: only what it was given, since what it leaves out is
@@ -119,12 +125,49 @@ export const createCollisionShape2d = (
  * @internal
  */
 export const createCollisionShape3d = (
-    options: { id?: string; name?: string; collider: TCollider3d; offset?: [number, number, number] } & Partial<TPhysicsSurface>,
+    options: { id?: string; name?: string; collider: TCollider3d; offset?: [number, number, number]; rotation?: [number, number, number] } & Partial<TPhysicsSurface>,
 ): TCollisionShape3d => ({
     _type: 'collision-shape-3d',
     id: options.id ?? nanoId(),
     name: options.name ?? 'Shape',
     collider: options.collider,
     offset: options.offset ?? [0, 0, 0],
+    ...turnedBy(options.rotation),
     ...ownSurface(options),
+});
+
+/** The steepest ground a character stands on unless it says otherwise: about 50°. */
+export const CHARACTER_SLOPE_LIMIT = (50 * Math.PI) / 180;
+
+/**
+ * A walking character as the scene keeps it, from what is known: its capsule at least. Everything left
+ * out takes its default, as a body's does.
+ * @param options - Its capsule, and whatever else is known.
+ * @returns A complete character.
+ *
+ * @category Physics
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const createCharacter3d = (
+    options: {
+        id?: string;
+        name?: string;
+        collider: Extract<TCollider3d, { shape: 'capsule' }>;
+        offset?: [number, number, number];
+        slopeLimit?: number;
+        gravity?: number | null;
+        layer?: number;
+        collidesWith?: number;
+    },
+): TCharacter3d => ({
+    _type: 'character-body-3d',
+    id: options.id ?? nanoId(),
+    name: options.name ?? 'Character',
+    collider: { shape: 'capsule', radius: options.collider.radius, height: options.collider.height },
+    offset: options.offset ?? [0, 0, 0],
+    slopeLimit: options.slopeLimit ?? CHARACTER_SLOPE_LIMIT,
+    gravity: options.gravity ?? null,
+    layer: options.layer ?? 0,
+    collidesWith: options.collidesWith ?? ALL_LAYERS,
 });

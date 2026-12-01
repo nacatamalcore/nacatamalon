@@ -97,10 +97,10 @@ export { createGameSignal } from './signal';
 // (`installPhysics2d()` from `nacatamalon/physics2d`, `installPhysics3d()` from `nacatamalon/physics3d`).
 // The retro half, bodies that never turn moved a pixel step at a time, is the same: its format here,
 // what moves it in `nacatamalon/retro-physics2d`.
-export { createPhysicsBody2d, createPhysicsBody3d, createRetroBody2d } from './physics';
+export { createCharacter3d, createPhysicsBody2d, createPhysicsBody3d, createRetroBody2d } from './physics';
 export type { TPhysicsLayer, TPhysicsLayerOptions } from './physics';
 export type {
-    TCollisionShape, TCollisionShape2d, TCollisionShape3d,
+    TCharacter3d, TCollisionShape, TCollisionShape2d, TCollisionShape3d,
     TPhysicsBody, TPhysicsBody2d, TPhysicsBody3d, TPhysicsBodyType,
     TPhysicsSurface, TPhysicsWorld, TPhysicsWorld2d, TPhysicsWorld3d, TCollider2d, TCollider3d,
     TRetroBody2d, TRetroCollider2d, TRetroMaxSpeed, TRetroWorld2d, TRetroBounce, TRetroSides, TRetroBounds,

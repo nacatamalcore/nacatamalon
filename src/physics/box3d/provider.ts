@@ -12,7 +12,12 @@ import type { TGameObject } from '../../hooks/spawn/use_spawn';
 import type { TCollisionShape, TCollisionShape3d, TPhysicsBody, TPhysicsBody3d, TPhysicsWorld } from '../types/t_physics';
 import type { TRuntimeStore } from '../../store';
 import type { TPhysicsProvider } from '../physics_provider';
-import { bodyOfObject3d, usePhysicsWorld } from './physics_world';
+import { bodyOfObject3d, characterOfObject3d, charactersOfWorld3d, usePhysicsWorld } from './physics_world';
+import type { TCharacter3d } from '../types/t_physics';
+import type { TCharacterOptions3d } from './character_body';
+import type { TCharacterShape3d } from './physics_world';
+import { DEBUG_COLORS } from '../../debug/t_debug_draw';
+import type { TDebugDraw } from '../../debug/t_debug_draw';
 import type { TPhysicsBodyHandle3d, TPhysicsWorldHandle3d, TColliderOptions3d } from './types';
 
 /**
@@ -240,6 +245,20 @@ export const physics3dProvider: TPhysicsProvider = {
         shapeIntoWorld(world, owner, box, shape);
     },
 
+    createCharacter3d: (box, record) => {
+        const world = getPhysicsWorld3d();
+        if (world === null) {
+            if (firstTimeIn(gameOfBox(box as TGameObject), 'useCharacterBody3d: no world')) {
+                console.warn(
+                    '[NacatamalOn] useCharacterBody3d: the scene has no 3D world, so the character never moves. ' +
+                    'Give the scene a Physics World 3D (usePhysicsWorld3d() in the scene\'s body, before what is in it).',
+                );
+            }
+            return;
+        }
+        characterOfObject3d.set(box as TGameObject, world.addCharacter(box as TGameObject, characterOptionsOf(record)));
+    },
+
     watchContacts: (box, told) => {
         const body = bodyOfObject3d.get(box as TGameObject);
         if (body === undefined) return false;
@@ -253,6 +272,86 @@ export const physics3dProvider: TPhysicsProvider = {
         const world = worldOfBody.get(box as TGameObject);
         return world === undefined ? undefined : bodyOfObject3d.has(box as TGameObject);
     },
+
+    // The engine draws the colliders each object keeps; a walking character keeps none, so its
+    // capsule is drawn from the world, where it is solved, in the colour of what the game drives.
+    drawDebug: (scene, draw) => {
+        if (current === null || owner !== gameOfBox(scene as TGameObject)) return;
+        const camera = (scene as TGameObject).camera3d;
+        for (const character of charactersOfWorld3d.get(current) ?? []) {
+            if (character.box.destroyed || rootOf(character.box) !== scene) continue;
+            // The one the game is seen through (a player in the first person) is not drawn: from
+            // inside, its capsule is a line across the screen and nothing else.
+            if (camera !== null && seesFromInside(character, camera.transform, camera.near)) continue;
+            drawCapsule(character, draw);
+        }
+    },
+};
+
+/**
+ * Whether a point (the camera's) is inside a character's capsule, or as near its skin as the camera
+ * sees: its distance from the capsule's spine is the radius at most.
+ */
+const seesFromInside = (
+    { centre, radius, halfSegment }: TCharacterShape3d,
+    at: { x: number; y: number; z: number },
+    near: number,
+): boolean => {
+    const y = Math.max(centre.y - halfSegment, Math.min(centre.y + halfSegment, at.y));
+    return Math.hypot(at.x - centre.x, at.y - y, at.z - centre.z) <= radius + near;
+};
+
+/**
+ * What the world's character is asked for, from the character a scene says: its capsule, where it
+ * sits, how it walks and its layers.
+ *
+ * @internal
+ */
+export const characterOptionsOf = (record: TCharacter3d): TCharacterOptions3d => ({
+    radius: record.collider.radius,
+    height: record.collider.height,
+    offset: record.offset,
+    slopeLimit: record.slopeLimit,
+    ...(record.gravity !== null ? { gravity: record.gravity } : {}),
+    layer: record.layer,
+    collidesWith: record.collidesWith,
+});
+
+/** Segments in one ring of a character's capsule, as the engine draws the others. */
+const CAPSULE_STEPS = 16;
+
+/**
+ * A character's capsule as lines, where the world has it: a ring at each end, the four sides and
+ * the arcs that close its domes, standing on Y.
+ */
+const drawCapsule = ({ centre, radius, halfSegment }: TCharacterShape3d, draw: TDebugDraw): void => {
+    const color = DEBUG_COLORS.driven;
+    const at = (x: number, y: number, z: number) => ({ x: centre.x + x, y: centre.y + y, z: centre.z + z });
+    for (const y of [halfSegment, -halfSegment]) {
+        for (let i = 0; i < CAPSULE_STEPS; i++) {
+            const a = (i / CAPSULE_STEPS) * Math.PI * 2;
+            const b = ((i + 1) / CAPSULE_STEPS) * Math.PI * 2;
+            draw.line3d(at(Math.cos(a) * radius, y, Math.sin(a) * radius), at(Math.cos(b) * radius, y, Math.sin(b) * radius), color);
+        }
+    }
+    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        draw.line3d(at(x * radius, -halfSegment, z * radius), at(x * radius, halfSegment, z * radius), color);
+    }
+    // The domes: half a turn over each end, across X and across Z.
+    const half = CAPSULE_STEPS / 2;
+    for (const [end, up] of [[halfSegment, 1], [-halfSegment, -1]] as const) {
+        for (const [ux, uz] of [[1, 0], [0, 1]] as const) {
+            for (let i = 0; i < half; i++) {
+                const a = (i / half) * Math.PI;
+                const b = ((i + 1) / half) * Math.PI;
+                draw.line3d(
+                    at(Math.cos(a) * radius * ux, end + Math.sin(a) * radius * up, Math.cos(a) * radius * uz),
+                    at(Math.cos(b) * radius * ux, end + Math.sin(b) * radius * up, Math.cos(b) * radius * uz),
+                    color,
+                );
+            }
+        }
+    }
 };
 
 /**
@@ -310,6 +409,14 @@ export const bodyIntoWorld = (world: TPhysicsWorldHandle3d, box: TGameObject, re
         world.addEmpty(box, { type: record.body, ...surface });
         return;
     }
+    // A shape turned inside its object is one placed on a body of none of its own, turned as it says:
+    // the way a collision shape is.
+    const turn = record.rotation !== undefined && record.rotation.some((angle) => angle !== 0) ? record.rotation : undefined;
+    if (turn !== undefined && collider.shape !== 'hull' && collider.shape !== 'mesh') {
+        world.addEmpty(box, { type: record.body, ...surface });
+        world.addShape(box, box, { ...collider, ...surface, offset: record.offset, rotation: turn });
+        return;
+    }
 
     switch (collider.shape) {
         case 'box':
@@ -319,7 +426,7 @@ export const bodyIntoWorld = (world: TPhysicsWorldHandle3d, box: TGameObject, re
             world.addSphere(box, { type: record.body, radius: collider.radius, ...surface });
             break;
         case 'capsule':
-            world.addCapsule(box, { type: record.body, radius: collider.radius, height: collider.height, ...surface });
+            world.addCapsule(box, { type: record.body, radius: collider.radius, height: collider.height, ...(collider.axis !== undefined ? { axis: collider.axis } : {}), ...surface });
             break;
         case 'hull':
         case 'mesh': {
@@ -339,13 +446,18 @@ export const bodyIntoWorld = (world: TPhysicsWorldHandle3d, box: TGameObject, re
                 void whenLoaded(fromModel.model).then(() => {
                     if (box.destroyed || isSceneStopped(rootOf(box)) || fromModel.model.status !== 'ready') return;
                     for (const part of piecesOf(fromModel)) {
-                        world.addShape(box, box, { shape: collider.shape, geometry: part.geometry, ...surface, offset: record.offset });
+                        world.addShape(box, box, { shape: collider.shape, geometry: part.geometry, ...surface, offset: record.offset, ...(turn !== undefined ? { rotation: turn } : {}) });
                     }
                 });
                 break;
             }
             if (geometry === null) {
                 warnMissingGeometry(box, collider.geometry);
+                break;
+            }
+            if (turn !== undefined) {
+                world.addEmpty(box, { type: record.body, ...surface });
+                world.addShape(box, box, { shape: collider.shape, geometry, ...surface, offset: record.offset, rotation: turn });
                 break;
             }
             const options = { type: record.body, geometry, ...surface };
@@ -374,6 +486,7 @@ export const shapeIntoWorld = (world: TPhysicsWorldHandle3d, owner: TGameObject,
     const surface = {
         bounce: record.bounce, friction: record.friction, density: record.density, sensor: record.sensor,
         layer: record.layer, collidesWith: record.collidesWith, offset: record.offset,
+        ...(record.rotation !== undefined ? { rotation: record.rotation } : {}),
     };
     const collider = record.collider;
     if (collider.shape === 'hull' || collider.shape === 'mesh') {

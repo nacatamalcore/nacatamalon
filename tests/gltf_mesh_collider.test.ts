@@ -7,6 +7,11 @@ import { parseSceneDoc, sceneFromDoc, SCENE_FORMAT } from '../src/scene/document
 import { createTestGame, startTestScene } from './helpers/test_game';
 import { asGltf, serveGltf, TEST_QUAD } from './helpers/test_gltf';
 import type { TGameObject } from '../src/hooks/spawn/use_spawn';
+import { updateDebug, isDebugDrawable } from '../src/debug/draw_debug';
+import { createGameHandle } from '../src/game/handle/create_game_handle';
+import { linesStateOf } from '../src/gameobjects/lines/lines_state';
+import { RENDER } from '../src/CONST';
+import type { TLines } from '../src/gameobjects/lines/types/t_lines';
 
 /**
  * A level made in a modelling program, as solid ground: a collider that takes its shape from the
@@ -93,5 +98,37 @@ describe('a level from a model file as solid ground', () => {
         expect(right!.transform!.y).toBeCloseTo(0.25, 1);
         // And nothing said it was missing: the model's key is a shape like any other.
         expect((warn!.mock.calls as unknown[][]).some((call) => String(call[0]).includes('has not loaded'))).toBe(false);
+    });
+
+    it('is drawn by the debug mode as the triangles of every piece, once the file is here', async () => {
+        serveFloor();
+        warn = spyOn(console, 'warn').mockImplementation(() => {});
+        const { store } = createTestGame();
+        const root = startTestScene(store, 'Yard', sceneFromDoc(level()));
+        await run(root, 2);
+        createGameHandle(store).setDebugEnabled(true);
+        updateDebug(store);
+        const lines = root.drawables.find((d) => isDebugDrawable(d) && d.type === 'lines') as TLines;
+        const { local, count } = linesStateOf(lines);
+        const points: number[][] = [];
+        for (let i = 0; i < count; i++) points.push([...local.slice(i * RENDER.LINE_VERTEX_FLOATS, i * RENDER.LINE_VERTEX_FLOATS + 3)]);
+        // The two tiles together, as the file places them: from x = -1 to 3 and z = -2 to 0 (the
+        // balls' rings reach 1.25 at most, and no further back than a quarter).
+        const xs = points.map(([x]) => x!);
+        const zs = points.map(([, , z]) => z!);
+        expect(Math.max(...xs)).toBeCloseTo(3, 5);
+        expect(Math.min(...zs)).toBeCloseTo(-2, 5);
+        // Its triangles, on the ground where they collide: each tile its four sides and the
+        // diagonal between its two triangles, and no box about them.
+        const floor: number[][][] = [];
+        for (let i = 0; i + 1 < points.length; i += 2) {
+            if (Math.abs(points[i]![1]!) < 1e-5 && Math.abs(points[i + 1]![1]!) < 1e-5) floor.push([points[i]!, points[i + 1]!]);
+        }
+        expect(floor.length).toBe(10);
+        const diagonals = floor.filter(([a, b]) => Math.abs(a![0]! - b![0]!) > 1e-5 && Math.abs(a![2]! - b![2]!) > 1e-5);
+        expect(diagonals.length).toBe(2);
+        // Drawn again the next frame from what was kept: the level has not moved.
+        updateDebug(store);
+        expect(linesStateOf(lines).count).toBe(count);
     });
 });

@@ -3,7 +3,7 @@ import type { TRule } from '../../../rules/types/t_rule';
 import type { TScriptProps } from '../../../scripts';
 import type { TColor } from '../../../color';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
-import type { TCollisionShape2d, TCollisionShape3d, TPhysicsBody2d, TPhysicsBody3d, TPhysicsWorld2d, TPhysicsWorld3d, TRetroBody2d, TRetroWorld2d } from '../../../physics';
+import type { TCharacter3d, TCollisionShape2d, TCollisionShape3d, TPhysicsBody2d, TPhysicsBody3d, TPhysicsWorld2d, TPhysicsWorld3d, TRetroBody2d, TRetroWorld2d } from '../../../physics';
 import type { TTransform3d } from '../../../gameobjects/types/t_transform_3d';
 import type { TTextStyle } from '../../../gameobjects/text/types/t_text_style';
 import type { TNineSliceBorders, TNineSliceMode } from '../../../gameobjects/nine_slice/types/t_nine_slice';
@@ -233,6 +233,7 @@ export type TComponentDoc =
     | TPhysicsBody3dComponent
     | TCollisionShape2dComponent
     | TCollisionShape3dComponent
+    | TCharacterBody3dComponent
     | TPhysicsWorld2dComponent
     | TPhysicsWorld3dComponent
     | TRetroBody2dComponent
@@ -1183,6 +1184,17 @@ export type TCollisionShape2dComponent = { type: 'collision-shape-2d' } & Omit<T
  * @author Francisco Pereira Alvarado
  */
 export type TCollisionShape3dComponent = { type: 'collision-shape-3d' } & Omit<TCollisionShape3d, '_type'>;
+
+/**
+ * A walking character, written down: its capsule and how it walks (see `TCharacter3d`). A behaviour
+ * walks it with `useCharacterBody3d()`, which takes this one; a tool shows and changes its capsule
+ * like any other collider.
+ *
+ * @category Scenes
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TCharacterBody3dComponent = { type: 'character-body-3d' } & Omit<TCharacter3d, '_type'>;
 
 /**
  * The flat simulation's settings, written down. Lives on the scene's **root**: gravity belongs to

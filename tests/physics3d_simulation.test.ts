@@ -14,12 +14,14 @@ import { usePhysicsBody3d, usePhysicsWorld3d } from '../src/hooks/physics';
 import { useSelf } from '../src/hooks/spawn/use_self';
 import { useSpawn } from '../src/hooks/spawn/use_spawn';
 import { useTransform } from '../src/hooks/transform/use_transform';
+import { useCamera3d } from '../src/hooks/camera/use_camera_3d';
 import { stopScene } from '../src/scene/stop_scene';
 import type { TGameObject } from '../src/hooks/spawn/use_spawn';
 import { destroy } from '../src/destroy/destroy';
 import { flushDestroyed } from '../src/destroy/flush_destroyed';
 import type { TRuntimeStore } from '../src/store';
 import type { TPhysicsBodyHandle3d } from '../src/physics/box3d/types';
+import { DEBUG_COLORS } from '../src/debug/t_debug_draw';
 
 /**
  * The half that only simulating proves.
@@ -309,6 +311,70 @@ describe('a walking character', () => {
         // It got going, and then the wall at x = 4 stopped it short of its own radius past 3.5.
         expect(box.transform!.x).toBeGreaterThan(1);
         expect(box.transform!.x).toBeLessThan(3.5);
+    });
+
+    it('is drawn by the debug mode as the capsule the world solves, where it is, until destroyed', async () => {
+        const { store } = createTestGame();
+        const root = startTestScene(store, 'Level', () => {
+            usePhysicsWorld3d();
+            useSpawn(Floor)();
+            useSpawn(function Player() {
+                useTransform({ x: 2, y: 1 });
+                useCharacterBody3d({ radius: 0.35, height: 1.8, offset: [0, 0.9, 0] });
+            })();
+            return createScene();
+        });
+        const box = root.children[1];
+        await run(root, 120);
+
+        const drawn = (): { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; color: string }[] => {
+            const lines: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; color: string }[] = [];
+            physics3dProvider.drawDebug!(root, {
+                rect: () => {}, circle: () => {}, line: () => {}, polygon: () => {},
+                line3d: (from, to, color) => lines.push({ from, to, color }),
+            });
+            return lines;
+        };
+        const lines = drawn();
+        expect(lines.length).toBeGreaterThan(0);
+        expect(lines.every((line) => line.color === DEBUG_COLORS.driven)).toBe(true);
+        const ys = lines.flatMap((line) => [line.from.y, line.to.y]);
+        const xs = lines.flatMap((line) => [line.from.x, line.to.x]);
+        // Standing on the floor: from its feet (the origin, at 0) to its head, 1.8 up, about x = 2.
+        expect(Math.min(...ys)).toBeCloseTo(box.transform!.y!, 1);
+        expect(Math.max(...ys)).toBeCloseTo(box.transform!.y! + 1.8, 1);
+        expect(Math.min(...xs)).toBeCloseTo(2 - 0.35, 2);
+        expect(Math.max(...xs)).toBeCloseTo(2 + 0.35, 2);
+
+        destroy(box);
+        flushDestroyed(store);
+        expect(drawn()).toEqual([]);
+    });
+
+    it('is not drawn when the game is seen from inside it, as a player in the first person', async () => {
+        const { store } = createTestGame();
+        const root = startTestScene(store, 'Level', () => {
+            usePhysicsWorld3d();
+            // The eyes of the one at x = 0, 1.6 above its feet; the other stands at x = 3.
+            useCamera3d({ transform: { x: 0, y: 1.6, z: 0 } });
+            useSpawn(function Seer() {
+                useTransform({ x: 0 });
+                useCharacterBody3d({ radius: 0.35, height: 1.8, offset: [0, 0.9, 0], gravity: 0 });
+            })();
+            useSpawn(function Seen() {
+                useTransform({ x: 3 });
+                useCharacterBody3d({ radius: 0.35, height: 1.8, offset: [0, 0.9, 0], gravity: 0 });
+            })();
+            return createScene();
+        });
+        await run(root, 2);
+        const xs: number[] = [];
+        physics3dProvider.drawDebug!(root, {
+            rect: () => {}, circle: () => {}, line: () => {}, polygon: () => {},
+            line3d: (from, to) => xs.push(from.x, to.x),
+        });
+        expect(xs.length).toBeGreaterThan(0);
+        expect(Math.min(...xs)).toBeCloseTo(3 - 0.35, 2);
     });
 });
 

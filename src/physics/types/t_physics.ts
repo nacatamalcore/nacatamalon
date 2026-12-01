@@ -51,26 +51,37 @@ export type TCollider3d =
     | { shape: 'box'; size: [number, number, number] }
     | { shape: 'sphere'; radius: number }
     /**
-     * A cylinder with rounded ends, standing on **Y**. This is the character's shape: a box catches
-     * on the joins between floor pieces and on the lip of a step, and this rides over both.
+     * A cylinder with rounded ends, standing on **Y** unless `axis` lays it along X or Z (a bus, a
+     * barrel on its side, a pipe). This is the character's shape: a box catches on the joins between
+     * floor pieces and on the lip of a step, and this rides over both. A character's capsule always
+     * stands on Y, whatever this says.
      *
      * `height` is the **whole** height including the round ends, the way a person measures a
      * character, so somebody 1.8 tall and 0.3 wide is `{ radius: 0.3, height: 1.8 }` and not a
      * 1.2 cylinder they have to work out. Backends say it as two centres; converting is the
      * adapter's job, which is the standing rule that this format says what physics **means** rather
      * than what one library's signature looks like.
+     *
+     * Along its axis it grows with its object's scale on that axis, and its radius with the larger of
+     * the other two. Left out, it is `'y'`.
      */
-    | { shape: 'capsule'; radius: number; height: number }
+    | { shape: 'capsule'; radius: number; height: number; axis?: 'x' | 'y' | 'z' }
     /**
      * The convex wrapping of a shape asset's points, named by the same key a model uses. The scene
      * keeps the key and never the points: they are already in the manifest, and writing them twice
-     * is how the two come to disagree.
+     * is how the two come to disagree. A model file's key wraps each of its pieces, once it lands:
+     * what a model that moves (a barrel, a crate) collides as.
      */
     | { shape: 'hull'; geometry: string }
     /**
      * The shape's actual triangles, dents and all. This is level geometry: ground, a room, a track.
      * Static in practice, because a dented shape has no well-defined inside for a solver to push
      * out of.
+     *
+     * A model file's key works too (a level made in a modelling program): the body is there at once,
+     * and solid once the file lands, every piece of it (or the one piece its key names), so a level
+     * of many surfaces is solid all over. The editor gives an imported model this collider, static,
+     * when a body is added to it.
      */
     | { shape: 'mesh'; geometry: string };
 
@@ -179,6 +190,13 @@ export type TPhysicsBody3d = {
      * body to such a model buries half of it in the floor.
      */
     offset: [number, number, number];
+    /**
+     * How the shape is turned **inside** the object, in radians, read as an object's own turn is
+     * (`rotationX`, `rotationY`, `rotation`): a ramp's box tilted under a model that is not, a bus's
+     * capsule at a slant. About its middle (`offset`), and with the object's turn on top. Left out,
+     * it is not turned. Grown by the object's scale along the shape's own sides.
+     */
+    rotation?: [number, number, number];
 } & TPhysicsSurface;
 
 /**
@@ -222,7 +240,45 @@ export type TCollisionShape3d = {
     collider: TCollider3d;
     /** Where the shape sits inside its object, before the object's scale: the body's `offset`. */
     offset: [number, number, number];
+    /** How it is turned inside its object, over its object's own turn: the body's `rotation`. */
+    rotation?: [number, number, number];
 } & Partial<TPhysicsSurface>;
+
+/**
+ * A walking character in three dimensions, as a scene says it: the capsule it walks as, and how it
+ * walks. What CharacterBody3D is in other editors, and the twin of a body: a body is moved by the
+ * solver, a character by asking the world what is in the way, so it is a kind of its own and not a
+ * fourth `body`.
+ *
+ * Its shape is said here, in the scene, so it is seen and changed where everything else is: a
+ * behaviour that walks it (`useCharacterBody3d()` from `nacatamalon/physics3d`, with nothing passed)
+ * takes this one, and a scene opened to edit it shows the capsule though no behaviour runs there.
+ *
+ * Always a capsule standing on Y: the one shape a character's solver moves.
+ *
+ * @category Physics
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TCharacter3d = {
+    _type: 'character-body-3d';
+    id: string;
+    name: string;
+    /** The capsule it walks as: `height` is the whole of it, caps and all, as a person is measured. */
+    collider: Extract<TCollider3d, { shape: 'capsule' }>;
+    /**
+     * Where the capsule's middle sits inside the object, before its scale: a model whose origin is at
+     * its feet has its capsule `height / 2` up.
+     */
+    offset: [number, number, number];
+    /** The steepest ground it stands on, in radians: steeper is a wall it slides down. */
+    slopeLimit: number;
+    /** How fast it falls, in m/s², or `null` for its world's gravity. `0` for one that flies. */
+    gravity: number | null;
+    /** The layer its presence is on, and what may notice it: a body's (see {@link TPhysicsSurface}). */
+    layer: number;
+    collidesWith: number;
+};
 
 /**
  * A collision shape of either dimension, told apart by `_type`.

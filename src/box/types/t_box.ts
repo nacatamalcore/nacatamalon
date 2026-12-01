@@ -4,7 +4,7 @@ import type { TDrawable } from '../../gameobjects/types';
 import type { TDataRecord } from '../../hooks/state';
 import type { TScriptAttachment } from '../../scripts';
 import type { TAudioListener, TMusicAttachment, TSongAttachment, TSoundAttachment } from '../../audio';
-import type { TCollisionShape, TPhysicsBody, TPhysicsWorld } from '../../physics';
+import type { TCharacter3d, TCollisionShape, TPhysicsBody, TPhysicsWorld } from '../../physics';
 import type { TTransform3d } from '../../gameobjects/types/t_transform_3d';
 import type { TLight } from '../../light';
 import type { TParticleCollider2d, TParticleCollider3d } from '../../gameobjects/particles/colliders/t_particle_collider';
@@ -148,6 +148,12 @@ export type TBox = {
      * `null`. See `TCollisionShape2d`.
      */
     collisionShape: TCollisionShape | null;
+    /**
+     * The walking character this object is, as the scene says it (its capsule, how it walks), or
+     * `null`. Beside `physics` and not in it: a character is moved by asking the world, not by the
+     * solver, and an object may be both (a character with a sensor of its own).
+     */
+    character: TCharacter3d | null;
     /**
      * The simulation's settings, on a scene's root and nowhere else.
      *

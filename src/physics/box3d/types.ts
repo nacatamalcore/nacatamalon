@@ -128,9 +128,16 @@ export type TColliderSurface3d = {
 export type TPlacedShapeOptions3d = (
     | { shape: 'box'; size: [number, number, number] }
     | { shape: 'sphere'; radius: number }
-    | { shape: 'capsule'; radius: number; height: number }
+    | { shape: 'capsule'; radius: number; height: number; axis?: 'x' | 'y' | 'z' }
     | { shape: 'hull' | 'mesh'; geometry: TGeometry }
-) & TColliderOptions3d;
+) & TColliderOptions3d & {
+    /**
+     * How the shape is turned inside the object that places it, in radians, read as an object's own
+     * turn is (`rotationX`, `rotationY`, `rotation`): about its middle (`offset`), with the object's
+     * turn on top.
+     */
+    rotation?: [number, number, number];
+};
 
 /**
  * The world a scene declared, and the factory for bodies in it. Deliberately narrow (box + sphere for now); more shapes and queries land
@@ -165,15 +172,15 @@ export type TPhysicsWorldHandle3d = {
      */
     addSphere: (box: TGameObject, opts: { type: TPhysicsBodyType; radius: number } & TColliderOptions3d) => TPhysicsBodyHandle3d;
     /**
-     * Adds a capsule collider standing on Y: a cylinder with hemispherical caps, and what a
-     * character should use: a box catches on floor seams and step lips, a capsule rides over
-     * them.
+     * Adds a capsule collider standing on Y, or lying along X or Z by `axis`: a cylinder with
+     * hemispherical caps, and what a character should use: a box catches on floor seams and step
+     * lips, a capsule rides over them.
      *
      * `height` is the **total** height including the caps (see `TCollider3d`), which is not how
      * Box3D states it, because it wants two cap centres. The conversion happens here, and a `height`
      * below `radius * 2` clamps to a sphere rather than inverting the shape.
      */
-    addCapsule: (box: TGameObject, opts: { type: TPhysicsBodyType; radius: number; height: number } & TColliderOptions3d) => TPhysicsBodyHandle3d;
+    addCapsule: (box: TGameObject, opts: { type: TPhysicsBodyType; radius: number; height: number; axis?: 'x' | 'y' | 'z' } & TColliderOptions3d) => TPhysicsBodyHandle3d;
     /**
      * Adds the **convex hull** of a geometry's vertices: the collider for a prop whose silhouette
      * matters but whose hollows do not. Cheap to collide against and valid for a dynamic body,

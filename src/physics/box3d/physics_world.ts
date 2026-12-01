@@ -11,10 +11,12 @@ import type { TGameSignal } from '../../signal';
 import { fromB3, loadBox3D, toB3 } from './load_box3d';
 import type { TB3Quat } from './load_box3d';
 import { createCharacter, MOVER_CATEGORY } from './character_body';
+import type { TCharacterBody3d } from './character_body';
 import { physicsStepOf } from '../step_length';
 import { trackPendingWork } from '../../loaders/pending_work';
 import type { TBox3dModule } from './load_box3d';
 import { worldPoseOf, writeWorldPose } from './world_pose';
+import { fromEuler } from '../../math/quat';
 import { DEFAULT_RAY_DISTANCE } from './types';
 import type { TPhysicsBodyType, TPhysicsBodyHandle3d, TPhysicsWorldHandle3d, TColliderSurface3d, TPhysicsWorldOptions3d } from './types';
 
@@ -65,7 +67,7 @@ type TBodySpec = {
     /**
      * `halfSegment` is the distance from the centre to each cap centre, already converted.
      */
-    | { kind: 'capsule'; type: TPhysicsBodyType; radius: number; halfSegment: number }
+    | { kind: 'capsule'; type: TPhysicsBodyType; radius: number; halfSegment: number; axis: TCapsuleAxis }
     /**
      * A convex hull over `positions` (flat `[x,y,z, …]`, the offset already baked in). `scale`
      * is handed to box3d rather than multiplied in, because a hull is scaled by the backend.
@@ -84,7 +86,7 @@ type TBodySpec = {
 type TPlacedShape = (
     | { kind: 'box'; half: [number, number, number] }
     | { kind: 'sphere'; radius: number }
-    | { kind: 'capsule'; radius: number; halfSegment: number }
+    | { kind: 'capsule'; radius: number; halfSegment: number; axis: TCapsuleAxis }
     | { kind: 'hull'; positions: Float32Array; scale: TVec3 }
     | { kind: 'mesh'; positions: Float32Array; indices: Uint16Array | Uint32Array; scale: TVec3 }
 ) & {
@@ -166,6 +168,35 @@ const shapeKey = (id: { index1: number; generation: number }): string => `${id.i
 export const bodyOfObject3d = new WeakMap<TGameObject, TPhysicsBodyHandle3d>();
 
 /**
+ * A walking character as the world solves it: its box, the capsule's live centre (in the world,
+ * mutated in place each step) and its size, already scaled. Standing on Y, never turned.
+ *
+ * @internal
+ */
+export type TCharacterShape3d = {
+    box: TGameObject;
+    centre: { x: number; y: number; z: number };
+    radius: number;
+    halfSegment: number;
+};
+
+/**
+ * Each world's walking characters, for the debug mode: a character is no body the object keeps, so
+ * nothing else can say where its capsule is. Weak, so a world gone is forgotten.
+ *
+ * @internal
+ */
+export const charactersOfWorld3d = new WeakMap<TPhysicsWorldHandle3d, readonly TCharacterShape3d[]>();
+
+/**
+ * The character a scene said an object is (`character-body-3d`), as its world made it: what
+ * `useCharacterBody3d()` hands the behaviour that walks it. Weak, so an object gone is forgotten.
+ *
+ * @internal
+ */
+export const characterOfObject3d = new WeakMap<TGameObject, TCharacterBody3d>();
+
+/**
  * Creates a physics world for the running scene and steps it every frame, syncing each
  * body's simulated pose back onto the object it belongs to. This is the whole integration
  * seam: it runs entirely on the engine's public hooks (`useUpdate` to advance the
@@ -203,6 +234,8 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
      * walks through things every few frames.
      */
     const characters: ((dt: number) => void)[] = [];
+    /** The same characters' capsules, for the debug mode (`charactersOfWorld3d`). */
+    const characterShapes: TCharacterShape3d[] = [];
     const entries: TBodyEntry[] = [];
     /**
      * Shape key → the body that owns it. box3d reports an event as a pair of shape ids and
@@ -760,7 +793,7 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
         return Object.values(material).every((v) => v === undefined) ? undefined : material;
     };
 
-    return {
+    const handle: TPhysicsWorldHandle3d = {
         addEmpty: (box, opts) => add({ kind: 'none', type: opts.type, offset: { x: 0, y: 0, z: 0 }, box, material: materialOf(opts) }),
         addShape: (owner, box, opts) => {
             const entry = entryOfBox.get(owner);
@@ -780,13 +813,16 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
                 y: pose.position.y - bodyPose.position.y,
                 z: pose.position.z - bodyPose.position.z,
             });
-            const rotation = multiply(inverse, pose.quaternion);
+            const placed = multiply(inverse, pose.quaternion);
+            // Its own turn inside its object, about its middle, under its object's.
+            const turn = opts.rotation;
+            const rotation = turn === undefined || turn.every((angle) => angle === 0) ? placed : multiply(placed, fromEuler(turn[0], turn[1], turn[2]));
             const scale = { x: Math.abs(pose.scale.x), y: Math.abs(pose.scale.y), z: Math.abs(pose.scale.z) };
-            // An analytic shape's offset is scaled and turned with it, and lands in where it is; a hull or
-            // a mesh has it baked into its points, as a body's own does.
+            // Its offset is scaled and turned with its object, not with its own turn, and is where its
+            // middle lands: every shape, a hull's and a mesh's points too, is placed about it.
             const shifted = (): TVec3 => {
                 const local = scaledOffset(opts.offset, [scale.x, scale.y, scale.z]);
-                const turned = rotateBy(rotation, local);
+                const turned = rotateBy(placed, local);
                 return { x: position.x + turned.x, y: position.y + turned.y, z: position.z + turned.z };
             };
             // Only what the shape says of its own goes over the body's: a field it leaves out is the body's.
@@ -797,11 +833,13 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
                 opts.shape === 'box' ? { kind: 'box', half: [(opts.size[0] * scale.x) / 2, (opts.size[1] * scale.y) / 2, (opts.size[2] * scale.z) / 2], position: shifted(), ...common }
                 : opts.shape === 'sphere' ? { kind: 'sphere', radius: opts.radius * Math.max(scale.x, scale.y, scale.z), position: shifted(), ...common }
                 : opts.shape === 'capsule' ? (() => {
-                    const radius = opts.radius * Math.max(scale.x, scale.z);
-                    return { kind: 'capsule' as const, radius, halfSegment: halfSegmentOf(radius, opts.height * scale.y), position: shifted(), ...common };
+                    const axis = opts.axis ?? 'y';
+                    const { across, along } = capsuleScale(axis, [scale.x, scale.y, scale.z]);
+                    const radius = opts.radius * across;
+                    return { kind: 'capsule' as const, radius, halfSegment: halfSegmentOf(radius, opts.height * along), axis, position: shifted(), ...common };
                 })()
-                : opts.shape === 'hull' ? { kind: 'hull', positions: offsetPositions(opts.geometry.positions ?? EMPTY_POSITIONS, opts.offset), scale, position, ...common }
-                : { kind: 'mesh', positions: offsetPositions(opts.geometry.positions ?? EMPTY_POSITIONS, opts.offset), indices: opts.geometry.indices ?? EMPTY_INDICES, scale, position, ...common };
+                : opts.shape === 'hull' ? { kind: 'hull', positions: opts.geometry.positions ?? EMPTY_POSITIONS, scale, position: shifted(), ...common }
+                : { kind: 'mesh', positions: opts.geometry.positions ?? EMPTY_POSITIONS, indices: opts.geometry.indices ?? EMPTY_INDICES, scale, position: shifted(), ...common };
             entry.extras.push(extra);
             if (extra.material?.sensor) entry.wantsEvents = true;
             materializeExtra(entry, extra);
@@ -848,21 +886,24 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
         },
         addCapsule: (box, opts) => {
             const [sx, sy, sz] = scaleOf(box);
-            // The radius spans X/Z and the height spans Y, so the two axes scale by different
-            // factors, and a non-uniform X/Z would need an elliptical cross-section, which this
-            // shape has no room for. Largest of the two wins, so the collider contains its art.
-            const radial = Math.max(Math.abs(sx), Math.abs(sz));
-            if (sx !== sz && firstTimeIn(gameOfBox(box), 'physics 3d: round shape scaled unevenly')) {
+            const axis = opts.axis ?? 'y';
+            // The radius spans the two axes it does not lie along and the height the one it does, so
+            // they scale by different factors, and those two scaled apart would need an elliptical
+            // cross-section, which this shape has no room for. The larger wins, so the collider
+            // contains its art.
+            const { across: radial, along, crossing } = capsuleScale(axis, [sx, sy, sz]);
+            if (crossing[0] !== crossing[1] && firstTimeIn(gameOfBox(box), 'physics 3d: round shape scaled unevenly')) {
+                const names = axis === 'x' ? 'Y/Z' : axis === 'z' ? 'X/Y' : 'X/Z';
                 console.warn(
-                    `[NacatamalOn] physics3d: a capsule collider cannot be scaled non-uniformly across X/Z ` +
-                    `(${sx} vs ${sz}), because its cross-section is a circle. Using the larger axis so the ` +
+                    `[NacatamalOn] physics3d: a capsule collider cannot be scaled non-uniformly across ${names} ` +
+                    `(${crossing[0]} vs ${crossing[1]}), because its cross-section is a circle. Using the larger axis so the ` +
                     'collider contains its art.',
                 );
             }
             return add({
-                kind: 'capsule', type: opts.type,
+                kind: 'capsule', type: opts.type, axis,
                 radius: opts.radius * radial,
-                halfSegment: halfSegmentOf(opts.radius * radial, opts.height * Math.abs(sy)),
+                halfSegment: halfSegmentOf(opts.radius * radial, opts.height * along),
                 offset: scaledOffset(opts.offset, [sx, sy, sz]),
                 box, material: materialOf(opts),
             });
@@ -905,6 +946,7 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
             const { entry: proxy } = addEntry({
                 kind: 'capsule',
                 type: 'kinematic',
+                axis: 'y',
                 radius: mover.radius,
                 halfSegment: Math.max(0, (mover.center2.y - mover.center1.y) / 2),
                 box,
@@ -924,11 +966,17 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
                 }
             };
             characters.push(advance);
+            const shape: TCharacterShape3d = {
+                box, centre, radius: mover.radius, halfSegment: Math.max(0, (mover.center2.y - mover.center1.y) / 2),
+            };
+            characterShapes.push(shape);
             // A destroyed character stops walking, as its proxy stops colliding (`addEntry` hangs
             // that one on the same cleanups).
             box.cleanups.push(() => {
                 const at = characters.indexOf(advance);
                 if (at >= 0) characters.splice(at, 1);
+                const drawn = characterShapes.indexOf(shape);
+                if (drawn >= 0) characterShapes.splice(drawn, 1);
             });
 
             return body;
@@ -995,6 +1043,8 @@ export const usePhysicsWorld = (options: TPhysicsWorldOptions3d = {}): TPhysicsW
             });
         },
     };
+    charactersOfWorld3d.set(handle, characterShapes);
+    return handle;
 };
 
 /**
@@ -1041,6 +1091,26 @@ const offsetPositions = (positions: Float32Array, offset?: [number, number, numb
  * a body that is simply rounder than expected.
  */
 const halfSegmentOf = (radius: number, height: number): number => Math.max(0, height / 2 - radius);
+
+/** The axis a capsule lies along. */
+type TCapsuleAxis = 'x' | 'y' | 'z';
+
+/**
+ * How a capsule along `axis` grows with its object's scale: its height by the scale on that axis,
+ * its radius by the larger of the other two (`crossing`, which a circle cannot follow apart).
+ */
+const capsuleScale = (axis: TCapsuleAxis, scale: readonly [number, number, number]): { across: number; along: number; crossing: [number, number] } => {
+    const [sx, sy, sz] = scale.map(Math.abs) as [number, number, number];
+    const crossing: [number, number] = axis === 'x' ? [sy, sz] : axis === 'z' ? [sx, sy] : [sx, sz];
+    return { across: Math.max(...crossing), along: axis === 'x' ? sx : axis === 'z' ? sz : sy, crossing };
+};
+
+/** From a capsule's middle to the centre of one of its round ends, along its axis. */
+const capsuleSpine = (axis: TCapsuleAxis, halfSegment: number): TVec3 => ({
+    x: axis === 'x' ? halfSegment : 0,
+    y: axis === 'y' ? halfSegment : 0,
+    z: axis === 'z' ? halfSegment : 0,
+});
 
 /**
  * No rotation, in box3d's `{ vector, scalar }` quaternion layout.
@@ -1157,9 +1227,10 @@ const createShape = (
     }
 
     if (spec.kind === 'capsule') {
+        const half = capsuleSpine(spec.axis, spec.halfSegment);
         return b3.b3CreateCapsuleShape(id, shapeDef, {
-            center1: [off.x, off.y - spec.halfSegment, off.z],
-            center2: [off.x, off.y + spec.halfSegment, off.z],
+            center1: [off.x - half.x, off.y - half.y, off.z - half.z],
+            center2: [off.x + half.x, off.y + half.y, off.z + half.z],
             radius: spec.radius,
         });
     }
@@ -1239,7 +1310,7 @@ const createPlacedShape = (
     const at = extra.position;
     if (extra.kind === 'sphere') return b3.b3CreateSphereShape(id, shapeDef, { center: toB3(at), radius: extra.radius });
     if (extra.kind === 'capsule') {
-        const axis = rotateBy(extra.rotation, { x: 0, y: extra.halfSegment, z: 0 });
+        const axis = rotateBy(extra.rotation, capsuleSpine(extra.axis, extra.halfSegment));
         return b3.b3CreateCapsuleShape(id, shapeDef, {
             center1: [at.x - axis.x, at.y - axis.y, at.z - axis.z],
             center2: [at.x + axis.x, at.y + axis.y, at.z + axis.z],

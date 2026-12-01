@@ -41,6 +41,8 @@ export type TPhysicsBody3dOptions = {
     /** Its shape, or `null` for a body whose shapes are on objects under it (`useCollisionShape3d`). */
     collider: TCollider3d | null;
     offset?: [number, number, number];
+    /** How its shape is turned inside the object, in radians, over the object's own turn. */
+    rotation?: [number, number, number];
 } & Partial<Omit<TPhysicsSurface, 'layer' | 'collidesWith'>> & TPhysicsLayerOptions;
 
 /** The names the game gave its physics layers, for a body that says its layers by name. */
