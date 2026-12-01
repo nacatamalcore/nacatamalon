@@ -40,6 +40,7 @@ export const newPostEffect = (
         ...(shader === null && options.passes !== undefined ? { passes: options.passes } : {}),
         ...(options.history === true ? { history: true } : {}),
         ...(options.reach !== undefined ? { reach: options.reach } : {}),
+        ...(options.bend !== undefined ? { bend: options.bend } : {}),
         palette: options.palette ?? null,
         lut: options.lut ?? null,
         source,

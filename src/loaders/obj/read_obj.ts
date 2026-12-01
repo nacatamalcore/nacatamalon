@@ -305,6 +305,8 @@ const buildPiece = (
         indices: shaped.indices,
         skin: null,
         colors: shaped.colors,
+        // Colours on an obj's corners are paint, not light: it is lit as any other.
+        bakedLight: false,
         detail: null,
         materialIndex: undefined,
         skeleton: undefined,

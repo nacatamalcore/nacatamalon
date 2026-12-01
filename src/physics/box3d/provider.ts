@@ -2,6 +2,10 @@ import { useCleanup } from '../../hooks/scene/use_cleanup';
 import { getGeometry } from '../../geometry';
 import { getActiveGame } from '../../store';
 import { gameOfBox } from '../../box/box_game';
+import { rootOf } from '../../box/root_of';
+import { whenLoaded } from '../../loaders';
+import { isSceneStopped } from '../../scene/stopped_scenes';
+import { modelShapesOf, piecesOf } from '../../scene/document/model_shapes';
 import { firstTimeIn, forgetOnPage } from '../../utils/first_time_in';
 import { registerPhysicsProvider } from '../physics_provider';
 import type { TGameObject } from '../../hooks/spawn/use_spawn';
@@ -324,6 +328,22 @@ export const bodyIntoWorld = (world: TPhysicsWorldHandle3d, box: TGameObject, re
             // collider may legitimately be shaped after something the object does not draw, which
             // is how a simplified stand-in for a complicated model is done.
             const geometry = getGeometry(collider.geometry);
+            // A model file's shape is its pieces, which only exist once the file is here: the body
+            // now, with no shape, and one shape of it for each piece when they land (every piece
+            // for the whole file, the one named otherwise), so a level made of many surfaces is
+            // solid all over.
+            const game = gameOfBox(box);
+            const fromModel = geometry === null && game !== undefined ? modelShapesOf(game).get(collider.geometry) : undefined;
+            if (fromModel !== undefined) {
+                world.addEmpty(box, { type: record.body, ...surface });
+                void whenLoaded(fromModel.model).then(() => {
+                    if (box.destroyed || isSceneStopped(rootOf(box)) || fromModel.model.status !== 'ready') return;
+                    for (const part of piecesOf(fromModel)) {
+                        world.addShape(box, box, { shape: collider.shape, geometry: part.geometry, ...surface, offset: record.offset });
+                    }
+                });
+                break;
+            }
             if (geometry === null) {
                 warnMissingGeometry(box, collider.geometry);
                 break;

@@ -4,6 +4,8 @@ import { createScene } from '../src/scene/create_scene';
 import { createModel } from '../src/gameobjects/model/create_model';
 import { useLoadModel } from '../src/hooks/loaders/use_load_model';
 import { whenLoaded } from '../src/loaders';
+import { destroy } from '../src/destroy/destroy';
+import { withActiveGame } from '../src/store';
 import { createTestGame, startTestScene } from './helpers/test_game';
 import { asGlb, asGltf, serveGltf, TEST_QUAD } from './helpers/test_gltf';
 import type { TGltfModel } from '../src/loaders';
@@ -15,8 +17,8 @@ import type { TSceneDoc } from '../src/scene/document';
  *
  * The shape of a mesh from a model file only exists once the file is here, and a scene is built before
  * that. These pin the rule that makes it work anyway, which is also the rule the old engine's documents
- * were written under: the manifest names the file and, with `node`, the piece; without `node`, the
- * first piece; the mesh is built at once and given its piece when the file lands.
+ * were written under: the manifest names the file and, with `node`, the piece; without `node`, every
+ * piece; the mesh is built at once and given its piece when the file lands.
  */
 
 let served: { asked: string[]; restore: () => void } | null = null;
@@ -82,7 +84,7 @@ describe('a mesh whose shape comes from a model file', () => {
         expect(built!.geometry?.vertexBuffer).toBeNull();
     });
 
-    it('takes the first piece when the manifest names no node, the way the old engine did', async () => {
+    it('draws every piece when the manifest names no node, each in its own material', async () => {
         serveCar();
         const { store } = createTestGame();
         startTestScene(store, 'Garage', sceneFromDoc(carScene([{ key: 'car' }], [mesh('body-mesh', 'car')])));
@@ -91,8 +93,42 @@ describe('a mesh whose shape comes from a model file', () => {
         const built = meshesOf(store).get('body-mesh')!;
         expect(built.geometry?.status).toBe('ready');
         expect(built.geometry?.indexCount).toBe(6);
-        // Red, which is the body's: the first piece.
+        // Red, which is the body's: the mesh the document wrote wears the first piece.
         expect(built.material.tint).toMatchObject({ r: 1, g: 0, b: 0 });
+        // And the wheel is there too, grey, on the same box.
+        const all = [...meshesOf(store).values()];
+        expect(all).toHaveLength(2);
+        // The file's linear 0.5 grey as the screen shows it.
+        const grey = expect.closeTo(0.7354, 4);
+        expect(all.find((one) => one !== built)!.material.tint).toMatchObject({ r: grey, g: grey, b: grey });
+    });
+
+    it('moves, hides and goes as one: every piece follows the mesh the document wrote', async () => {
+        serveCar();
+        const { store } = createTestGame();
+        startTestScene(store, 'Garage', sceneFromDoc(carScene([{ key: 'car' }], [mesh('body-mesh', 'car')])));
+        await arrive();
+
+        const built = meshesOf(store).get('body-mesh')!;
+        const wheel = [...meshesOf(store).values()].find((one) => one !== built)!;
+        built.transform.x = 5;
+        expect(wheel.transform.x).toBe(5);
+        built.visible = false;
+        expect(wheel.visible).toBe(false);
+
+        withActiveGame(store, () => destroy(built, { immediate: true }));
+        expect(meshesOf(store).size).toBe(0);
+        expect(wheel.destroyed).toBe(true);
+    });
+
+    it('writes a whole model back as the one mesh the document had', async () => {
+        serveCar();
+        const { store } = createTestGame();
+        startTestScene(store, 'Garage', sceneFromDoc(carScene([{ key: 'car' }], [mesh('body-mesh', 'car')])));
+        await arrive();
+
+        const doc = serializeScene(store.get('world').scenes[0]!);
+        expect(doc.root.components.map((one) => (one as { id: string }).id)).toEqual(['body-mesh']);
     });
 
     it('takes the piece the manifest names', async () => {

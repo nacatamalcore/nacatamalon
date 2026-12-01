@@ -73,6 +73,13 @@ export type TGltfPart = {
      * The bones that move it, or `null` when nothing does.
      */
     skeleton: TSkeleton | null;
+    /**
+     * Whether its light is painted on its corners: colours on them and no facings in the file, the
+     * way a level lit ahead of time is kept. Drawn unlit, in those colours, unless the game says how
+     * it is lit: the engine's light on top would darken it twice, and facings it had to guess would
+     * speckle it.
+     */
+    bakedLight: boolean;
 };
 
 /**

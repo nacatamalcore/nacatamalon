@@ -2,7 +2,7 @@ import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
 import { builtFrom } from './built_from';
 import { useRules } from '../../rules';
 import { relinkIds } from './relink_ids';
-import { cutReflection, moveUv } from '../../materials/new_material';
+import { cutReflection, lightAsPainted, moveUv } from '../../materials/new_material';
 import { createMaterial } from '../../gameobjects/material';
 import { createFilter, releaseFilter } from '../../filter/create_filter';
 import { effectFromEntry } from '../../post/install_post_chain';
@@ -16,7 +16,11 @@ import { createShapes } from '../../gameobjects/shapes/create_shapes';
 import { createNineSlice } from '../../gameobjects/nine_slice/create_nine_slice';
 import { isBuiltinFont } from '../../gameobjects/text/default_font';
 import { createTilemap } from '../../gameobjects/tilemap/create_tilemap';
-import { getActiveBox, getActiveGame } from '../../store';
+import { getActiveBox, getActiveGame, withActiveBox, withActiveGame } from '../../store';
+import { addExtraSurface } from './extra_surfaces';
+import { modelShapesOf, occurrenceOf } from './model_shapes';
+import type { TModelShape } from './model_shapes';
+import { isSceneStopped } from '../stopped_scenes';
 import { rememberBoxExtra } from './serialize_scene';
 import { spawnBox } from '../../box';
 import { useAmbientLight, useDirectionalLight, usePointLight, useRectLight, useSpotLight } from '../../hooks/light';
@@ -46,7 +50,8 @@ import { useTransform } from '../../hooks/transform/use_transform';
 import { whenLoaded } from '../../loaders';
 import { createRecord } from '../../gameobjects/create_record';
 import { nanoId } from '../../utils/nano_id';
-import type { TGltfModel, TTexture } from '../../loaders';
+import type { TGltfModel, TGltfPart, TTexture } from '../../loaders';
+import type { TMesh } from '../../gameobjects/mesh/types/t_mesh';
 import type { TGeometry } from '../../geometry';
 import type { TAssetEntry } from './types/t_asset_entry';
 import type { TBox } from '../../box';
@@ -115,26 +120,6 @@ export const loadAssets = (assets: readonly TAssetEntry[], src: string): void =>
  * as they did before the scene was written down.
  */
 /**
- * The models a document's shapes are taken from, by the key the document gave each shape, per game.
- *
- * A shape from a model file is not like the others: it only exists once the file is here, and the
- * scene is built before that. So the manifest notes which file and which piece each key means, and a
- * mesh naming one of these keys is built at once and given its piece when the file lands.
- */
-type TModelShape = { model: TGltfModel; node: string | undefined; occurrence: number };
-
-const modelShapes = new WeakMap<TRuntimeStore, Map<string, TModelShape>>();
-
-const modelShapesOf = (store: TRuntimeStore): Map<string, TModelShape> => {
-    let shapes = modelShapes.get(store);
-    if (shapes === undefined) {
-        shapes = new Map();
-        modelShapes.set(store, shapes);
-    }
-    return shapes;
-};
-
-/**
  * A shape that is not here yet: nothing to draw, which the renderer already skips.
  */
 const pendingShape = (key: string, source: TGeometry['source']): TGeometry => createRecord('geometry', {
@@ -186,8 +171,8 @@ const loadGeometry = (asset: Extract<TAssetEntry, { type: 'geometry' }>, src: st
             // own, and a mesh names the one it wants.
             //
             // By the key the document gave it, which is how a mesh names it: the piece called
-            // `node`, the `occurrence`-th of that name, or the first piece when there is no `node`.
-            // That last is the old engine's rule, so a document written by it finds its models.
+            // `node`, the `occurrence`-th of that name, or every piece when there is no `node`
+            // (the mesh wears the first and the others are drawn beside it, `buildModelMesh`).
             const model = useLoadModel({ src: source.src });
             const store = getActiveGame();
             if (store !== null) modelShapesOf(store).set(key, { model, node: source.node, occurrence: source.occurrence ?? 0 });
@@ -289,9 +274,6 @@ const buildTilemap = (doc: TTilemapComponent, assets: { textures: Map<string, TT
 /**
  * Which of the pieces of its name a piece of a model file is.
  */
-const occurrenceOf = (source: TGeometry['source']): number =>
-    source?.kind === 'gltf' ? source.occurrence ?? 0 : 0;
-
 /**
  * How a document lays a material's picture, as `createMaterial` takes it. Beside an effect from a
  * file, which the engine cannot move, it is said and left out, so the scene still opens: a document
@@ -372,14 +354,10 @@ const buildModelMesh = (
     // Its surroundings exist nowhere in the file either: authored, so taken, by their key.
     const reflectionTexture = surface.reflection === undefined ? undefined : found(assets.textures, surface.reflection.texture, 'model', src);
     const bumpTexture = surface.normalMap === undefined ? undefined : found(assets.textures, surface.normalMap.texture, 'model', src);
-    const mesh = createMesh({
+    // One mesh per piece it draws, each wearing a material of its own, all made the same way.
+    const meshFor = (geometry: TGeometry): TMesh => createMesh({
         ...(component.transform !== undefined ? { transform: component.transform } : {}),
-        geometry: pendingShape(component.geometry, {
-            kind: 'gltf',
-            src: model.src,
-            ...(node !== undefined ? { node } : {}),
-            ...(occurrence > 0 ? { occurrence } : {}),
-        }),
+        geometry,
         material: createMaterial({
             shader: 'mesh3d',
             ...(surface.effect !== null ? { effect: surface.effect } : {}),
@@ -420,6 +398,14 @@ const buildModelMesh = (
         ...(component.alwaysDrawn !== undefined ? { alwaysDrawn: component.alwaysDrawn } : {}),
         ...(component.boundsMargin !== undefined ? { boundsMargin: component.boundsMargin } : {}),
     });
+    // The box it is on, for the meshes of the other pieces, made once the file is here.
+    const box = getActiveBox();
+    const mesh = meshFor(pendingShape(component.geometry, {
+        kind: 'gltf',
+        src: model.src,
+        ...(node !== undefined ? { node } : {}),
+        ...(occurrence > 0 ? { occurrence } : {}),
+    }));
     mesh.id = component.id;
     // What the document said of its picture, way by way, for a save before its file lands.
     const said = typeof surface.effect === 'string' ? undefined : parseUvTransform(surface.uvTransform).uvTransform;
@@ -428,12 +414,68 @@ const buildModelMesh = (
         rememberStatedUv(mesh.material, said as TStatedUv);
     }
 
+    /** A mesh made to look as a piece of the file says, except what the scene says itself. */
+    const wear = (target: TMesh, part: TGltfPart): void => {
+        target.geometry = part.geometry;
+        target.skeleton = part.skeleton;
+        target.material.texture = part.texture;
+        target.material.tint = part.tint;
+        target.material.emissive = part.emissive;
+        if (part.emissiveTexture !== null) {
+            target.material.emissiveTexture = part.emissiveTexture;
+        }
+        if (part.occlusion !== null) {
+            target.material.occlusion = { ...part.occlusion };
+        }
+        // The file's word unless the scene has one of its own, as with the side and the cut below.
+        if (surface.transparent === undefined && part.transparent) {
+            target.material.transparent = true;
+        }
+        // The file's word unless the scene has one of its own.
+        if (surface.wrap === undefined) {
+            target.material.wrap = part.wrap;
+        }
+        // And its picture laid as the file moves it, each part the scene does not say: an inspector
+        // that turned it said only the turn, and the file's repeat and slide stay.
+        if (part.uvTransform !== null) {
+            // Way by way: a repeat across set by the scene keeps the file's repeat down.
+            const own = typeof surface.effect === 'string' ? undefined : parseUvTransform(surface.uvTransform).uvTransform;
+            const scale = typeof own?.scale === 'number' ? { x: own.scale, y: own.scale } : own?.scale;
+            moveUv(target.material, {
+                scale: { x: scale?.x ?? part.uvTransform.scale.x, y: scale?.y ?? part.uvTransform.scale.y },
+                rotation: own?.rotation ?? part.uvTransform.rotation,
+                offset: { x: own?.offset?.x ?? part.uvTransform.offset.x, y: own?.offset?.y ?? part.uvTransform.offset.y },
+            });
+        }
+        // The same: a leaf the modelling program kept both sides of is drawn on both, unless the
+        // scene says which side to keep.
+        if (surface.cull === undefined && part.doubleSided) {
+            target.material.cull = 'none';
+        }
+        // And a leaf the file cuts out of its picture is cut, unless the scene says how much.
+        if (surface.alphaCutoff === undefined && part.alphaCutoff !== null) {
+            target.material.alphaCutoff = part.alphaCutoff;
+            // One that reflects was made not knowing it would be cut: its holes stay holes.
+            if (part.alphaCutoff > 0) cutReflection(target.material);
+        }
+        // A piece whose light is painted on its corners is drawn in them, unlit, unless the scene
+        // says how it is lit or draws it with a shader of its own.
+        const ownShader = surface.effect !== null || surface.fragment !== null || surface.fragmentGlsl !== null;
+        if (part.bakedLight && surface.lighting === undefined && surface.steps === undefined && !ownShader) {
+            lightAsPainted(target.material);
+        }
+    };
+
     void whenLoaded(model).then(() => {
         if (store.get('loop').destroyed || mesh.destroyed || model.status !== 'ready') {
             return;
         }
-        // By the number the piece was given when the file was read, which counts the whole file,
-        // rather than by its place among those loaded.
+        // The whole file, named by no piece, is every piece of it, as a modelling program shows it:
+        // a building of many surfaces, each with its own picture. One with bones is the first, which
+        // carries the rig. A piece named is that one alone.
+        const whole = node === undefined && model.parts.every((one) => one.skeleton === null);
+        // A piece named is found by the number it was given when the file was read, which counts
+        // the whole file, rather than by its place among those loaded.
         const part = node === undefined
             ? model.parts[0]
             : model.parts.find((one) => one.name === node && occurrenceOf(one.geometry.source) === occurrence);
@@ -443,47 +485,16 @@ const buildModelMesh = (
             console.warn(`[NacatamalOn] scene "${src}": the model "${model.src}" has no ${which}, so the mesh that wanted it stays empty. Its pieces are: ${names}.`);
             return;
         }
-        mesh.geometry = part.geometry;
-        mesh.skeleton = part.skeleton;
-        mesh.material.texture = part.texture;
-        mesh.material.tint = part.tint;
-        mesh.material.emissive = part.emissive;
-        if (part.emissiveTexture !== null) {
-            mesh.material.emissiveTexture = part.emissiveTexture;
-        }
-        if (part.occlusion !== null) {
-            mesh.material.occlusion = { ...part.occlusion };
-        }
-        // The file's word unless the scene has one of its own, as with the side and the cut below.
-        if (surface.transparent === undefined && part.transparent) {
-            mesh.material.transparent = true;
-        }
-        // The file's word unless the scene has one of its own.
-        if (surface.wrap === undefined) {
-            mesh.material.wrap = part.wrap;
-        }
-        // And its picture laid as the file moves it, each part the scene does not say: an inspector
-        // that turned it said only the turn, and the file's repeat and slide stay.
-        if (part.uvTransform !== null) {
-            // Way by way: a repeat across set by the scene keeps the file's repeat down.
-            const own = typeof surface.effect === 'string' ? undefined : parseUvTransform(surface.uvTransform).uvTransform;
-            const scale = typeof own?.scale === 'number' ? { x: own.scale, y: own.scale } : own?.scale;
-            moveUv(mesh.material, {
-                scale: { x: scale?.x ?? part.uvTransform.scale.x, y: scale?.y ?? part.uvTransform.scale.y },
-                rotation: own?.rotation ?? part.uvTransform.rotation,
-                offset: { x: own?.offset?.x ?? part.uvTransform.offset.x, y: own?.offset?.y ?? part.uvTransform.offset.y },
-            });
-        }
-        // The same: a leaf the modelling program kept both sides of is drawn on both, unless the
-        // scene says which side to keep.
-        if (surface.cull === undefined && part.doubleSided) {
-            mesh.material.cull = 'none';
-        }
-        // And a leaf the file cuts out of its picture is cut, unless the scene says how much.
-        if (surface.alphaCutoff === undefined && part.alphaCutoff !== null) {
-            mesh.material.alphaCutoff = part.alphaCutoff;
-            // One that reflects was made not knowing it would be cut: its holes stay holes.
-            if (part.alphaCutoff > 0) cutReflection(mesh.material);
+        wear(mesh, part);
+        if (!whole || box === null) return;
+        // A scene stopped before the file came (opened again by the editor, reloaded) has nothing to
+        // draw them on.
+        if (isSceneStopped(rootOf(box))) return;
+        for (const other of model.parts.slice(1)) {
+            const extra = withActiveGame(store, () => withActiveBox(store, box, () => meshFor(other.geometry)));
+            addExtraSurface(mesh, extra);
+            if (said !== undefined) rememberStatedUv(extra.material, said as TStatedUv);
+            wear(extra, other);
         }
     });
 };

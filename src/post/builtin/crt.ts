@@ -441,4 +441,9 @@ export const crt = (options: TCrtOptions = {}): TBuiltinPostEffect<TCrtUniforms>
         halation: 'f32', convergence: 'f32', noise: 'f32', flicker: 'f32', interlace: 'f32',
         cornerRadius: 'f32', bezel: 'vec3<f32>',
     },
+    // The bulge of the tube's hook, `centred * (1 + curvature * |centred|²)`, so a press lands where it is seen.
+    bend: (uniforms, point) => {
+        const grow = 1 + uniforms.curvature * (point.x * point.x + point.y * point.y);
+        return { x: point.x * grow, y: point.y * grow };
+    },
 });

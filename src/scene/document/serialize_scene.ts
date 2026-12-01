@@ -1,6 +1,8 @@
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
 import { pluginEntriesOf } from '../../loaders/plugin/asset_types';
+import { isExtraSurface } from './extra_surfaces';
+import { isLitAsPainted } from '../../materials/new_material';
 import type { TMachineFile } from '../../loaders/machine/types/t_machine_file';
 import { isDebugDrawable } from '../../debug/draw_debug';
 import { SCENE_FORMAT, SCENE_VERSION } from './types/t_scene_doc';
@@ -295,7 +297,10 @@ const writeMeshMaterial = (material: TMeshMaterial, writing: TWriting, fromFile:
     const written = !special
         ? writeMaterial(material, writing)
         : { ...writeMaterial(material, writing), fragment: ownHook!.code, fragmentGlsl: ownHookGlsl!.code };
-    const lighting = material.lighting === undefined ? undefined : { ...material.lighting } as Record<string, unknown>;
+    // Unlit because the model file paints its light is the file's word, said again when it lands.
+    const lighting = material.lighting === undefined || (fromFile && isLitAsPainted(material))
+        ? undefined
+        : { ...material.lighting } as Record<string, unknown>;
     const steps = material.steps?.map((step) => ({ ...step }) as Record<string, unknown>);
     let uniforms = written.uniforms;
     if (looked && uniforms !== null) {
@@ -573,6 +578,10 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
 const writeMesh = (mesh: TMesh, writing: TWriting): TComponentDoc | null => {
     const geometry = mesh.geometry;
     if (geometry === null) {
+        return null;
+    }
+    // Another piece of a whole model, drawn for the one mesh that names the file: that one is written.
+    if (isExtraSurface(mesh)) {
         return null;
     }
     // Drawn as many (`createMeshInstances`): where each one is was said by the game's code, which

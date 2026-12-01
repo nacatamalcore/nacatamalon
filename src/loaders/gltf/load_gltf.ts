@@ -386,6 +386,7 @@ export const loadGltf = async (store: TRuntimeStore, model: TGltfModel, options:
                 wrap: surface.wrap,
                 uvTransform: surface.uvTransform,
                 skeleton: piece.skeleton === undefined ? null : skeletons[piece.skeleton] ?? null,
+                bakedLight: piece.bakedLight,
             });
         }
 

@@ -49,7 +49,8 @@ export type TGeometrySource =
      * order and how many there are: one more material on an earlier node of the same name moves
      * the number of every piece of that name after it.
      *
-     * With neither `node` nor `occurrence`, the first piece of the file, as documents saved before
-     * `node` could be empty meant. An `occurrence` with no `node` is not read.
+     * With neither `node` nor `occurrence`, the whole file: a scene's mesh wears its first piece and
+     * draws the others beside it, each in its own material (one with bones, the first alone). An
+     * `occurrence` with no `node` is not read.
      */
     | { kind: 'gltf'; src: string; node?: string; occurrence?: number };

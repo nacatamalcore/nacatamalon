@@ -144,6 +144,7 @@ export const effectFromEntry = (
             passes: built.passes,
             history: built.history,
             ...(built.reach !== undefined ? { reach: built.reach } : {}),
+            ...(built.bend !== undefined ? { bend: built.bend } : {}),
             enabled: entry.enabled ?? true,
         }, null, source);
         builtinKeys.set(effect, builtin.key);

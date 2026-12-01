@@ -33,6 +33,13 @@ export type TBuiltinPostEffect<U extends TUniformValues = TUniformValues> = {
      * for around its object.
      */
     reach?(uniforms: U): number;
+    /**
+     * For an effect that moves the picture rather than only colouring it (a curved screen): which
+     * point of the picture it was handed shows at a point of the one it gives back. Both go from `-1`
+     * to `1` across and down, `0` the middle. The pointer reads it, so a press lands on what is seen
+     * under it and not on what would be there without the effect. Absent: nothing moves.
+     */
+    bend?(uniforms: U, point: { x: number; y: number }): { x: number; y: number };
 };
 
 /**

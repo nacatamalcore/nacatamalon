@@ -1,5 +1,6 @@
 import { createRecord } from '../create_record';
 import { newMaterial } from '../../materials';
+import { lightAsPainted } from '../../materials/new_material';
 import { getColor } from '../../color';
 import { nanoId } from '../../utils';
 import { trackDrawableOwner } from '../../box';
@@ -136,6 +137,11 @@ const buildPart = (
         destroyed: false,
     });
     fileTints.set(mesh, part.tint);
+    // A piece whose light is painted on its corners is drawn in them, unlit, unless the game says how
+    // it is lit: the same as from a scene.
+    if (part.bakedLight && options.lighting === undefined && options.steps === undefined) {
+        lightAsPainted(mesh.material);
+    }
 
     box.drawables.push(mesh);
     trackDrawableOwner(mesh, box, store);

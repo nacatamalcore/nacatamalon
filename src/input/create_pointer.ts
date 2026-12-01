@@ -19,6 +19,7 @@ import type { TDropZoneSpec, TPointerDragInfo, TPointerInfo, TPointerKind, TPoin
 import type { TSpriteEvents } from './types/t_sprite_events';
 import { isBehindSplash } from '../splash/behind_splash';
 import type { TPointerPicture } from './types/t_pointer_picture';
+import { seenThroughPost } from '../post/seen_through_post';
 
 /**
  * One event as the DOM left it, already in the game's pixels. `leave` is the pointer leaving the
@@ -768,8 +769,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             mouseWentDown.clear();
             mouseCameUp.clear();
 
+            const size = screenSizeOf(canvas);
             for (const event of events) {
-                const { screenX, screenY, button, deltaX, deltaY, pointerId } = event;
+                const { button, deltaX, deltaY, pointerId } = event;
+                // What is seen under it, which a curved screen draws somewhere else than where it is.
+                const { x: screenX, y: screenY } = seenThroughPost(store, event.screenX, event.screenY, size.width, size.height);
                 // Taken back by the system: everything a release does but the click.
                 const cancelled = event.kind === 'cancel';
                 const kind = (cancelled ? 'up' : event.kind) as Exclude<TQueuedEvent['kind'], 'cancel'>;

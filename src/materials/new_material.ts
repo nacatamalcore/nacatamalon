@@ -187,6 +187,47 @@ export const cutReflection = (material: TMeshMaterial): void => {
     material.fragmentGlsl = remade.fragmentGlsl === undefined || remade.fragmentGlsl === null ? null : named + remade.fragmentGlsl;
 };
 
+/** The materials made unlit for the file's word, not the game's (`lightAsPainted`). */
+const paintedLight = new WeakMap<TMeshMaterial, unknown>();
+
+/**
+ * Whether a material is unlit because its model file paints its light, and not because the game
+ * said so: what a saved scene leaves to the file, as it leaves its pictures.
+ *
+ * @param material The material.
+ * @returns `true` while it is lit as `lightAsPainted` left it.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const isLitAsPainted = (material: TMeshMaterial): boolean =>
+    material.lighting !== undefined && paintedLight.get(material) === material.lighting;
+
+/**
+ * Makes a material unlit after it was made: drawn in its own colours, the light of the scene left
+ * out. For a model piece whose light is painted on its corners (`bakedLight`), which is only known
+ * once its file lands. Only the colour hook changes, so the renderer picks up the new one.
+ *
+ * @param material The material, drawn by the engine's own shader.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const lightAsPainted = (material: TMeshMaterial): void => {
+    material.lighting = { look: 'unlit' };
+    paintedLight.set(material, material.lighting);
+    const remade = compileShader({
+        shader: 'mesh3d',
+        color: composeSurface(material.lighting, material.steps, material.reflection === undefined ? null : { ...material.reflection, cut: (material.alphaCutoff ?? 0) > 0 }),
+    });
+    // Its normal map, when it has one, named again, or the shader would give it no slot.
+    const named = material.normalMap === undefined ? '' : NORMAL_MAP_LINE;
+    material.fragment = remade.fragment === undefined || remade.fragment === null ? null : named + remade.fragment;
+    material.fragmentGlsl = remade.fragmentGlsl === undefined || remade.fragmentGlsl === null ? null : named + remade.fragmentGlsl;
+};
+
 /**
  * Lays a material's picture moved, after it was made: for a model piece whose file moves its picture
  * (`KHR_texture_transform`), which is only known once the file lands. The same as made with

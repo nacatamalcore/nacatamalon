@@ -1,4 +1,5 @@
 import { forgetDrawableOwner, ownerOfDrawable, removeBox, removeDrawable, teardownBox } from '../box';
+import { extrasOf } from '../scene/document/extra_surfaces';
 import type { TBox } from '../box';
 import type { TDrawable } from '../gameobjects/types';
 import type { TRuntimeStore } from '../store';
@@ -54,4 +55,11 @@ export const finishDestroy = (store: TRuntimeStore, target: TDrawable | TBox): v
     }
     disposeDrawable(store, target);
     forgetDrawableOwner(target);
+    // A whole model's other pieces go with the mesh that drew it.
+    if (target.type === 'mesh') {
+        for (const extra of extrasOf(target)) {
+            extra.destroyed = true;
+            finishDestroy(store, extra);
+        }
+    }
 };

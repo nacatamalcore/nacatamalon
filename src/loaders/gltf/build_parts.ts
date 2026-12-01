@@ -34,6 +34,11 @@ export type TBuiltPart = {
      */
     colors: Uint8Array | null;
     /**
+     * Whether its light is painted on its corners: colours on them and no facings in the file, the
+     * way a level lit ahead of time is kept, the light already in the colours.
+     */
+    bakedLight: boolean;
+    /**
      * The detail run (tangents and second picture coordinates) when the file had either, or `null`
      * for the engine to work it all out when the shape is made.
      */
@@ -339,6 +344,8 @@ export const buildParts = (
                 indices: shaped.indices,
                 skin: shaped.skin,
                 colors: shaped.colors,
+                // Flat shading worked its facings out on purpose: it is lit.
+                bakedLight: shading !== 'flat' && shaped.colors !== null && primitive.attributes.NORMAL === undefined,
                 detail,
                 skeleton: deformed ? node.skinIndex : undefined,
                 materialIndex: primitive.material,
