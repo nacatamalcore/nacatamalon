@@ -2,6 +2,7 @@ import { composeTransform2d } from '../render/shared/compose_transform_2d';
 import { placementOf } from './placement_of';
 import type { TBox } from './types/t_box';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
+import { anchorShiftOf } from './anchor_screen';
 
 const identity = (): TTransform2d => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
 
@@ -21,14 +22,29 @@ const parentFrame = (box: TBox): TTransform2d => {
     }
 
     // From the top down, because a placement only means anything once its own frame is known.
+    // The top box pinned to the screen measures its placement from its point of the screen
+    // (`anchorTo`), and so does the box itself when it is that one.
     const frame = identity();
+    let pinned = false;
     for (let i = chain.length - 1; i >= 0; i--) {
-        const place = chain[i].transform;
+        const at = chain[i];
+        shiftBy(frame, anchorShiftOf(at, pinned));
+        pinned ||= at.screenSpace;
+        const place = at.transform;
         if (place !== null) {
             composeTransform2d({ ...frame }, place, frame);
         }
     }
+    shiftBy(frame, anchorShiftOf(box, pinned));
     return frame;
+};
+
+/** Moves a frame across and down the screen, by an anchor's shift when there is one. */
+const shiftBy = (frame: TTransform2d, shift: { x: number; y: number } | null): void => {
+    if (shift !== null) {
+        frame.x += shift.x;
+        frame.y += shift.y;
+    }
 };
 
 /**

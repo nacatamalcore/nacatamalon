@@ -3,6 +3,7 @@ import { composeTransform2d } from '../../../render/shared/compose_transform_2d'
 import { computeModelMatrix } from '../../../render/shared/compute_mvp_3d';
 import { placeCollider2d, placeCollider3d } from '../../../gameobjects/particles/collide';
 import type { TBox } from '../../../box';
+import { anchorShiftOf } from '../../../box/anchor_screen';
 import type { TPlacedCollider2d, TPlacedCollider3d, TSceneColliders } from '../../../gameobjects/particles/collide';
 import type { TDrawable } from '../../../gameobjects/types';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
@@ -83,6 +84,44 @@ const worldOfBox = (parent: TWorld, box: TBox, depth: number): TWorld => {
     computeModelMatrix(box.transform, localScratch);
     mat.multiply(parent.matrix, localScratch, here.matrix);
     here.flat = composeTransform2d(parent.flat, box.transform, here.flat);
+    return here;
+};
+
+/**
+ * The placement a box pinned to the screen passes down once its `anchorTo` has moved it to its point
+ * of the screen: the same as before, carried that many screen pixels across and down.
+ *
+ * Into this level's own placement, which the box's is when it has one. A box with none passes its
+ * parent's down, and that one is copied here first: it belongs to a level above, and its siblings
+ * still read it.
+ */
+const anchoredWorld = (world: TWorld, depth: number, dx: number, dy: number): TWorld => {
+    while (levels.length <= depth) {
+        levels.push({ flat: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, matrix: mat.create() });
+    }
+    const here = levels[depth];
+    if (world !== here) {
+        if (world === null) {
+            here.flat.x = 0;
+            here.flat.y = 0;
+            here.flat.rotation = 0;
+            here.flat.scaleX = 1;
+            here.flat.scaleY = 1;
+            mat.identity(here.matrix);
+        } else {
+            here.flat.x = world.flat.x;
+            here.flat.y = world.flat.y;
+            here.flat.rotation = world.flat.rotation;
+            here.flat.scaleX = world.flat.scaleX;
+            here.flat.scaleY = world.flat.scaleY;
+            here.matrix.set(world.matrix);
+        }
+    }
+    // Across and down the screen, before anything else: the column a matrix keeps its place in.
+    here.flat.x += dx;
+    here.flat.y += dy;
+    here.matrix[12] += dx;
+    here.matrix[13] += dy;
     return here;
 };
 
@@ -486,7 +525,13 @@ export const collectDrawables = (
         sceneCamera = unlitCamera;
     }
     const view = pinned ? screenCamera : sceneCamera;
-    const world = worldOfBox(parent, box, depth);
+    let world = worldOfBox(parent, box, depth);
+    // The top box pinned to the screen counts its placement from its point of the screen, and
+    // everything under it follows. Below it the screen is not what holds a box.
+    const shift = anchorShiftOf(box, onScreen);
+    if (shift !== null) {
+        world = anchoredWorld(world, depth, shift.x, shift.y);
+    }
     if (colliders !== null) {
         placeCollider(box, world, colliders);
     }

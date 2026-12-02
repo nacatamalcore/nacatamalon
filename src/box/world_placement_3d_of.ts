@@ -3,6 +3,7 @@ import type { TQuat } from '../math/quat';
 import { placement3dOf } from './placement_3d_of';
 import type { TBox } from './types/t_box';
 import type { TTransform3d } from '../gameobjects/types/t_transform_3d';
+import { anchorShiftOf } from './anchor_screen';
 
 /**
  * Where something is, which way it is turned and how big it is, in space and all at once.
@@ -115,14 +116,30 @@ const parentFrame = (box: TBox, withinPicture = false): TPose3d => {
     }
 
     // From the top down, because a placement only means anything once its own frame is known.
+    // The top box pinned to the screen measures its placement from its point of the screen
+    // (`anchorTo`), and so does the box itself when it is that one. In a picture's world nothing
+    // is pinned to the screen.
     let frame = nowhere();
+    let pinned = false;
     for (let i = chain.length - 1; i >= 0; i--) {
-        const place = chain[i].transform;
+        const at = chain[i];
+        if (!withinPicture) shiftBy(frame, anchorShiftOf(at, pinned));
+        pinned ||= at.screenSpace;
+        const place = at.transform;
         if (place !== null) {
             frame = compose(frame, poseOf(place));
         }
     }
+    if (!withinPicture) shiftBy(frame, anchorShiftOf(box, pinned));
     return frame;
+};
+
+/** Moves a frame across and down the screen, by an anchor's shift when there is one. */
+const shiftBy = (frame: TPose3d, shift: { x: number; y: number } | null): void => {
+    if (shift !== null) {
+        frame.position.x += shift.x;
+        frame.position.y += shift.y;
+    }
 };
 
 /**

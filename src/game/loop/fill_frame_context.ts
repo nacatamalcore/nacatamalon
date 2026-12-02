@@ -6,6 +6,7 @@ import type { TFog } from '../../fog/types/t_fog';
 import type { TDrawable } from '../../gameobjects/types';
 import { screenSizeOf } from '../../DOM/screen_size';
 import { collectDrawables, noteBoxesInto, notePinnedInto } from './helper/collect_drawables';
+import { noteAnchorScreens } from '../../box/anchor_screen';
 import { drawingPicture, showsPicture, viewWalk, walkingView } from './helper/view_walk';
 import type { TViewWalk } from './helper/view_walk';
 import { pictureMadeAt } from '../../gameobjects/sprite_texture/create_sprite_texture';
@@ -1222,6 +1223,10 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     const ratio = shown === null || shown === undefined ? 1 : screenSizeOf(shown).pixelRatio;
     const screenSize = shown === null || shown === undefined ? null : { width: shown.width / ratio, height: shown.height / ratio };
     screenNow = screenSize;
+    // The screen what is pinned counts its anchor from, the same in every pass of this frame (a
+    // preview or a capture moves nothing the screen draws), and for whatever asks where a box is
+    // until the next: the game's, or the one a tool shows it as.
+    noteAnchorScreens(store, scenes);
     pictureEntries.length = 0;
 
     // Sorted one scene at a time, never across them: scenes stay stacked in the order they

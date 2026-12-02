@@ -106,7 +106,7 @@ export type {
     TRetroBody2d, TRetroCollider2d, TRetroMaxSpeed, TRetroWorld2d, TRetroBounce, TRetroSides, TRetroBounds,
 } from './physics';
 // Reaching a named part of something, the turret of a tank or the wheels of a car, from a behaviour.
-export { findObject, findObjects, findBoxRef, ownerOf, sceneOf } from './box';
+export { findObject, findObjects, findBoxRef, ownerOf, sceneOf, setText } from './box';
 // How big something is and where: what is drawn flat, how a text is set and where its lines break,
 // and a point of the world measured on an object (where a hit landed on it), or a point of an
 // object found in the world (where a shot leaves it from).
@@ -222,7 +222,7 @@ export type { TLoadable, TBitmapFontMeta, TBitmapFontGlyph, TFontMeta } from './
 export type { TGltfNodeInfo } from './loaders';
 export type { TParticleRange, TParticleColorStop, TParticleScaleStop } from './loaders/particles';
 export type { TRendererType } from './render';
-export type { TCanvasScaling, TCanvasKeep, TCanvasAlign } from './DOM';
+export type { TCanvasScaling, TCanvasKeep, TCanvasAlign, TCanvasLimits } from './DOM';
 export type { TUseActionsOptions, TUseDraggableOptions, TDraggableHandle, TDraggableDropInfo, TUseDropZoneOptions, TDropZoneHandle } from './hooks';
 export type {
     TUseLoadAudioOptions, TUseLoadBitmapFontOptions, TUseLoadFontOptions, TUseLoadParticlesOptions,

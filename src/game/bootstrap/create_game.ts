@@ -106,12 +106,16 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
         pixelAspect,
         fullscreenScaling,
         align,
+        minWidth,
+        maxWidth,
+        minHeight,
+        maxHeight,
         pauseOnBlur,
         banner,
         splash
     } = cleanedOptions;
     // The canvas is scaled up by `smoothScaling`; `smooth` is how the renderer reads the pictures.
-    const screen = createCanvas(target, { width, height, smooth: smoothScaling ?? smooth, scaling, keep, pixelRatio, pixelAspect, fullscreenScaling, align });
+    const screen = createCanvas(target, { width, height, smooth: smoothScaling ?? smooth, scaling, keep, pixelRatio, pixelAspect, fullscreenScaling, align, minWidth, maxWidth, minHeight, maxHeight });
     // Null until half 2: the store cannot exist without a renderer, and the renderer is the
     // await. Everything in half 1 that touches it, `destroy` above all, has to cope with that.
     let store: TRuntimeStore | null = null;

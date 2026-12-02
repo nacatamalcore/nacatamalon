@@ -51,6 +51,7 @@ export const newBox = (name: string): TBox => ({
     audioListener: null,
     spriteTexture: null,
     screenSpace: false,
+    anchorTo: null,
     overlay: false,
     unlit2d: false,
     worldOffScreen: false,

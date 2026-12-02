@@ -117,6 +117,11 @@ export type TBoxNode = {
      */
     screenSpace?: boolean;
     /**
+     * The point of the screen a pinned box's placement counts from, 0 to 1 across and down:
+     * `{ x: 1, y: 0 }` is the top-right corner. Absent is the top-left. See `TBox.anchorTo`.
+     */
+    anchorTo?: { x: number; y: number };
+    /**
      * Drawn over the screen effects (`useOverlay`). Only ever written when it is `true`.
      */
     overlay?: boolean;

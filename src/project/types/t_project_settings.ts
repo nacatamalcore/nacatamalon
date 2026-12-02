@@ -90,6 +90,14 @@ export type TProjectSettings = {
      */
     align?: TCanvasAlign;
     /**
+     * How far the free side of `keep` may go, in the game's pixels: the width with `'height'`, the
+     * height with `'width'`. Each left out is no limit. See `TGameOptions.minWidth`.
+     */
+    minWidth?: number;
+    maxWidth?: number;
+    minHeight?: number;
+    maxHeight?: number;
+    /**
      * How the game's time moves forward: `'display'`, one update per picture the screen shows, or
      * that many fixed steps a second (`60`, `50` for PAL). See `TGameOptions.step`.
      */

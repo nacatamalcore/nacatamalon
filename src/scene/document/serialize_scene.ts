@@ -1104,6 +1104,7 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         }) } : {}),
         ...unless('visible', box.visible, true),
         ...unless('screenSpace', box.screenSpace, false),
+        ...(box.anchorTo !== null && (box.anchorTo.x !== 0 || box.anchorTo.y !== 0) ? { anchorTo: { x: box.anchorTo.x, y: box.anchorTo.y } } : {}),
         ...unless('overlay', box.overlay, false),
         ...unless('unlit2d', box.unlit2d, false),
         ...unless('worldOffScreen', box.worldOffScreen, false),

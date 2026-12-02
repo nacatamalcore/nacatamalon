@@ -1,5 +1,6 @@
 import { gameMoment } from '../../../signal/game_moments';
 import { screenSizeOf } from '../../../DOM/screen_size';
+import { noteAnchorScreens } from '../../../box/anchor_screen';
 import type { TRuntimeStore } from '../../../store';
 import type { TGameResizeEvent } from '../../handle/t_game_handle';
 
@@ -21,6 +22,9 @@ const seen = new WeakMap<TRuntimeStore, TGameResizeEvent>();
  * @author Francisco Pereira Alvarado
  */
 export const noticeResize = (store: TRuntimeStore): void => {
+    // What is pinned to an edge of the screen counts from the screen as it is now, before anything
+    // moves this frame: a body on it, a script asking where it is.
+    noteAnchorScreens(store);
     const { width, height } = screenSizeOf(store.get('screen').canvas);
     const last = seen.get(store);
     if (last !== undefined && last.width === width && last.height === height) {

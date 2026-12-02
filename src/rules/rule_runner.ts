@@ -1,8 +1,7 @@
 import type { TRuntimeStore } from '../store';
-import { documentComponentIds } from '../scene/document/built_from';
+import { ownTexts } from '../box/set_text';
 import { getColor } from '../color/get_color';
 import { playAttachment, soundOf } from '../audio/attachment_players';
-import type { TText } from '../gameobjects/text/types/t_text';
 import { useTimer } from '../hooks/timer/use_timer';
 import { useScene } from '../hooks/scene/use_scene';
 import { conditionReadable } from './parse_rules';
@@ -192,8 +191,7 @@ export const useRuleRunner = (self: TBox, _game: TRuntimeStore): TRuleRunner => 
                 const box = boxFor(owner, todo.box, from);
                 if (typeof box === 'string') return box;
                 // The texts it is laid out with: not those a behaviour made on it (a waving title's letters).
-                const own = documentComponentIds(box, 'text');
-                const texts = box.drawables.filter((drawable): drawable is TText => drawable.type === 'text' && (own === null || own.has(drawable.id)));
+                const texts = ownTexts(box);
                 if (texts.length === 0) {
                     const why = `'${box.name}' has no text to say it with`;
                     sayOnce(self, `${owner.key}\u0000say\u0000${box.id}`, `${owner.where}: ${why}, so that step is passed by. Say it on a box with a text.`);

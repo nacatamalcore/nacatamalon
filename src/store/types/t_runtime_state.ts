@@ -423,6 +423,13 @@ export type TRuntimeState = {
          */
         screen2d: TCamera2d | null;
         /**
+         * The size, in game pixels, of the screen what is pinned to it counts its `anchorTo` from,
+         * or the screen's own with `null`. For a tool that shows the game's screen in a bigger view
+         * (with `screen2d`): a score in the top-right corner is in the corner of the game's screen,
+         * not of the tool's view. See `TEditorHandle.setScreenSize2d`.
+         */
+        screenSize2d: { width: number; height: number } | null;
+        /**
          * The kinds of drawing the screen shows, or `null` for all of them. An editor working on the
          * flat half of a level hides the models and the other way round, without taking anything
          * out of the scene. Pictures drawn inside the level keep everything, like the cameras.

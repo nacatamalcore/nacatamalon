@@ -4,6 +4,7 @@ import { DEFAULT_GAME_OPTIONS, MAX_STEP_RATE, MIN_STEP_RATE } from "../../DEFAUL
 import type { TGameOptions, TPixelSnap } from "../types/t_game_options";
 import type { TRendererType } from "../../render/interface/t_renderer_capabilities";
 import { CANVAS_ALIGNS } from '../../DOM/types/t_canvas_align';
+import type { TCanvasLimits } from '../../DOM/types/t_canvas_limits';
 
 /** Every renderer a game can ask for. */
 const RENDERERS: readonly TRendererType[] = ['AUTO', 'WEBGPU', 'WEBGL2'];
@@ -68,6 +69,16 @@ export const cleanGameOptions = (game_options: TGameOptions ) => {
     if (align !== undefined && !CANVAS_ALIGNS.includes(align)) {
         throw new Error(`[NacatamalOn] createGame: align must be ${CANVAS_ALIGNS.map((name) => `'${name}'`).join(', ')}, got ${String(align)}.`);
     }
+    // No default either: left out, the free side has no limit (see `TCanvasLimits`).
+    const limits: TCanvasLimits = {};
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const) {
+        const value = game_options[key];
+        if (value === undefined) continue;
+        if (!(typeof value === 'number' && Number.isFinite(value) && value >= 1)) {
+            throw new Error(`[NacatamalOn] createGame: ${key} must be a number of pixels, 1 or more, got ${String(value)}.`);
+        }
+        limits[key] = Math.round(value);
+    }
     // A copy, since the default is every game's.
     const actions = game_options.actions ?? [...DEFAULT_GAME_OPTIONS.actions!];
     // A game that says nothing about keeping the player's controls does not keep them.
@@ -102,6 +113,7 @@ export const cleanGameOptions = (game_options: TGameOptions ) => {
         pixelRatio,
         fullscreenScaling,
         align,
+        ...limits,
         actions,
         actionsPersist,
         physicsLayers,

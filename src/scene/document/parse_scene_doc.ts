@@ -42,7 +42,7 @@ const BLACK: TColor = { r: 0, g: 0, b: 0, a: 1 };
 /**
  * Which keys of a box node the reader consumes. Everything else is somebody else's and is kept.
  */
-const BOX_KEYS = new Set(['id', 'name', 'tags', 'transform', 'components', 'children', 'data', 'visible', 'screenSpace', 'overlay', 'unlit2d', 'worldOffScreen', 'extra']);
+const BOX_KEYS = new Set(['id', 'name', 'tags', 'transform', 'components', 'children', 'data', 'visible', 'screenSpace', 'anchorTo', 'overlay', 'unlit2d', 'worldOffScreen', 'extra']);
 
 /**
  * Where an unknown component is kept, so that writing the document back puts it where it was.
@@ -427,6 +427,18 @@ const tagsOf = (raw: unknown): { tags?: string[] } => {
  */
 const optionalBoolean = <K extends string>(raw: Record<string, unknown>, key: K): Partial<Record<K, boolean>> =>
     (typeof raw[key] === 'boolean' ? { [key]: raw[key] } as Record<K, boolean> : {});
+
+/**
+ * A box's `anchorTo`, each half kept from 0 to 1; nothing when it is not a point, or is the top-left
+ * corner, which is what no anchor is.
+ */
+const anchorToOf = (value: unknown): { anchorTo?: { x: number; y: number } } => {
+    if (value === null || typeof value !== 'object') return {};
+    const { x, y } = value as Record<string, unknown>;
+    const half = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
+    const point = { x: half(x), y: half(y) };
+    return point.x === 0 && point.y === 0 ? {} : { anchorTo: point };
+};
 
 const optionalNumber = <K extends string>(raw: Record<string, unknown>, key: K): Partial<Record<K, number>> =>
     (typeof raw[key] === 'number' && Number.isFinite(raw[key]) ? { [key]: raw[key] } as Record<K, number> : {});
@@ -1571,6 +1583,7 @@ const parseBox = (value: unknown, unknowns: TUnknowns): TBoxNode => {
         ...(Array.isArray(raw.data) && raw.data.length > 0 ? { data: parseData(raw.data) } : {}),
         ...optionalBoolean(raw, 'visible'),
         ...optionalBoolean(raw, 'screenSpace'),
+        ...anchorToOf(raw.anchorTo),
         ...optionalBoolean(raw, 'overlay'),
         ...optionalBoolean(raw, 'unlit2d'),
         ...optionalBoolean(raw, 'worldOffScreen'),

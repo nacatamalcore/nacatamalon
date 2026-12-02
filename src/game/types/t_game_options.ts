@@ -6,6 +6,7 @@ import type { TColorOption } from "../../color";
 import type { TRendererType } from '../../render';
 import type { TActionMap, TActionPersist } from '../../input';
 import type { TCanvasAlign } from '../../DOM/types/t_canvas_align';
+import type { TCanvasLimits } from '../../DOM/types/t_canvas_limits';
 
 /**
  * How a game's time moves forward: `'display'`, one update per picture the screen shows, or a
@@ -160,7 +161,7 @@ export type TGameOptions = {
      * How big the game's image is painted. **Writes CSS only**: the game keeps drawing
      * `width × height` pixels and only their size on screen changes.
      *
-     * - `'none'` (default): 1×, exactly `width × height` CSS pixels.
+     * - `'none'` (default): 1×, `width × height` CSS pixels (down to whole pixels of the screen).
      * - `'integer'`: the largest whole multiple that fits, in the screen's own pixels (on a screen at
      *   125%, 7 of them a game pixel rather than a CSS 3× that is 3.75). The pixel-art one, because
      *   nothing is resampled, at the cost of bars when the fit is not exact.
@@ -187,6 +188,32 @@ export type TGameOptions = {
      * See {@link TCanvasKeep}.
      */
     keep?: TCanvasKeep;
+    /**
+     * The fewest pixels wide the game is with `keep: 'height'`. Under it the game is drawn smaller,
+     * with bars above and below, so this much of it is seen on every screen: the safe zone, where
+     * whatever must never be cut off goes. Left out, no limit. See {@link TCanvasLimits}.
+     *
+     * @example
+     * ```ts
+     * // 720 tall, and from 16:9 (1280) to 20:9 (1600) wide.
+     * createGame('#app', { width: 1280, height: 720, scaling: 'contain', keep: 'height', minWidth: 1280, maxWidth: 1600 });
+     * ```
+     */
+    minWidth?: number;
+    /**
+     * The most pixels wide the game is with `keep: 'height'`. Past it the game stops seeing more
+     * world, and the rest of the screen is bars, placed by `align`. Left out, no limit. See
+     * {@link TCanvasLimits}.
+     */
+    maxWidth?: number;
+    /**
+     * The fewest pixels tall the game is with `keep: 'width'`: `minWidth` for a game that grows down.
+     */
+    minHeight?: number;
+    /**
+     * The most pixels tall the game is with `keep: 'width'`: `maxWidth` for a game that grows down.
+     */
+    maxHeight?: number;
     /**
      * How the game's image is painted while it is full screen (`enterFullscreen` on the game
      * handle). Same values as `scaling`, and only used while full screen lasts: leaving puts

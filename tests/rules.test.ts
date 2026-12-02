@@ -13,6 +13,7 @@ import { useSpawn } from '../src/hooks/spawn/use_spawn';
 import { parseRules } from '../src/rules/parse_rules';
 import { useRules, watchRules } from '../src/rules';
 import { destroy } from '../src/destroy/destroy';
+import { setText } from '../src/box';
 import { createText } from '../src/gameobjects/text/create_text';
 import { useSound } from '../src/hooks/audio/use_sound';
 import { installFakeAudio } from './helpers/test_audio';
@@ -569,5 +570,26 @@ describe('rules that wait for the player', () => {
         for (const when of [{ on: 'action', action: 'jump' }, { on: 'action', action: 'jump', phase: 'released' }, { on: 'click', box: 'Play' }, { on: 'click', tag: 'button' }]) {
             expect(parseRules([{ id: 'a', when, do: [] }])[0]!.when).toEqual(when as TRule['when']);
         }
+    });
+});
+
+describe('setText', () => {
+    it('writes on the texts a box is laid out with, as say does, and says once when it has none', () => {
+        warn = spyOn(console, 'warn').mockImplementation(() => {});
+        registerScript('letters', () => { createText({ text: 'L', font: 'nacatamalon:square' }); });
+        const { find } = play([
+            { id: 'b', name: 'Banner', components: [
+                { type: 'text', id: 'shadow', text: '', font: 'nacatamalon:square' },
+                { type: 'text', id: 'front', text: '', font: 'nacatamalon:square' },
+                { type: 'script', id: 's', ref: 'letters' },
+            ] },
+            { id: 'e', name: 'Empty' },
+        ]);
+        expect(setText(find('Banner'), 'GAME OVER')).toBe(true);
+        const texts = find('Banner').drawables.filter((d) => d.type === 'text') as unknown as Array<{ text: string }>;
+        expect(texts.map((t) => t.text)).toEqual(['GAME OVER', 'GAME OVER', 'L']);
+        expect(setText(find('Empty'), 'hi')).toBe(false);
+        expect(setText(find('Empty'), 'hi')).toBe(false);
+        expect(warn.mock.calls.map((c: unknown[]) => c[0])).toEqual(["[NacatamalOn] setText: 'Empty' has no text to say \"hi\" with. Give it a text component, or call it on the box that has one."]);
     });
 });

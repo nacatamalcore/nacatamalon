@@ -51,7 +51,7 @@ import { useTransform } from '../../hooks/transform/use_transform';
 import { whenLoaded } from '../../loaders';
 import { createRecord } from '../../gameobjects/create_record';
 import { nanoId } from '../../utils/nano_id';
-import type { TGltfModel, TGltfPart, TTexture } from '../../loaders';
+import type { TGltfPart, TTexture } from '../../loaders';
 import type { TMesh } from '../../gameobjects/mesh/types/t_mesh';
 import type { TGeometry } from '../../geometry';
 import type { TAssetEntry } from './types/t_asset_entry';
@@ -1084,6 +1084,7 @@ const buildBox = (node: TBoxNode, store: TRuntimeStore, src: string): void => {
     if (node.tags !== undefined) box.tags = [...node.tags];
     if (node.visible === false) box.visible = false;
     if (node.screenSpace === true) useScreenSpace();
+    if (node.anchorTo !== undefined) box.anchorTo = { x: node.anchorTo.x, y: node.anchorTo.y };
     if (node.overlay === true) useOverlay();
     if (node.unlit2d === true) useUnlit2d();
     if (node.worldOffScreen === true) useWorldOffScreen();

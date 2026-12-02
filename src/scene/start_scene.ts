@@ -1,4 +1,5 @@
 import { newBox, teardownBox, trackBoxGame } from '../box';
+import { noteAnchorScreens } from '../box/anchor_screen';
 import { rememberAsked } from '../loaders/asked_by';
 import { SPLASH_SCENE } from '../splash/behind_splash';
 import { markSceneStopped } from './stopped_scenes';
@@ -290,6 +291,9 @@ export const startScene = (store: TRuntimeStore, name: string, props: object = {
     // builds it with.
     startedWithProps.set(root, { ...props });
     trackBoxGame(root, store);
+    // Its boxes pinned to an edge of the screen count from it while its body builds them, before it
+    // is first drawn: a body made on one is made where it is drawn.
+    noteAnchorScreens(store, [root]);
     if (inPlace !== undefined) {
         // The old one's place is this one's too, from before its body runs: a scene being built
         // around it (a restart of the level whose body restarts the HUD) has to see it as the one

@@ -119,6 +119,7 @@ export const fitCanvas = (canvas: HTMLCanvasElement, options: TCanvasOptions): v
         options.keep ?? 'both',
         resolvePixelRatio('device', view),
         options.pixelAspect ?? 1,
+        options,
     );
 
     const pixelRatio = resolvePixelRatio(options.pixelRatio, view);

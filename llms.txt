@@ -137,6 +137,11 @@ import says which name it does not have, and `llms-full.txt` lists each door.
   screen, and `onResized(({ width, height }) => ...)` says when: at the start of the first frame of
   the new size, before the updates, once per change. A HUD placed against an edge is placed once by
   hand and again there, rather than read every frame.
+- **A safe zone** is `minWidth` and `maxWidth` with `keep: 'height'` (`minHeight`, `maxHeight` with
+  `'width'`), in game pixels: past the most the rest is bars, and under the fewest the game is drawn
+  smaller, so what is inside them is seen on every screen. A box pinned to the screen counts its
+  place from a point of it with `anchorTo` (`{ x: 1, y: 0 }`, the top-right corner): a score at
+  `x: -80` stays 80 pixels in from the right edge on any width, with no `onResized`.
 - **Splash**: off unless asked for. `createGame` `splash: true` opens the published game with
   "Made with NacatamalOn" for under two seconds. Behind it the game starts exactly as it would
   without it (its scenes, what they launch, their changes, covered ones too), but is not updated,
@@ -502,6 +507,7 @@ A game is small pieces made with `useSpawn`, and each way they talk has one job:
 | let two behaviours on the same box talk | return an api from one, `useScriptApi(name)` in the other; `provide(word, api)` for a word several behaviours answer to |
 | find everything of a kind (every coin left) | a tag: `useTag('coin').all()` |
 | reach something you did not make (a box of a saved scene) | `findObject(sceneOf(self), 'Score')` |
+| change what a box of a saved scene says ("GAME OVER") | `setText(findObject(sceneOf(self), 'Message'), 'GAME OVER')`: every text it is laid out with |
 | reach the box a behaviour's `'box'` setting names | `findBoxRef(self, String(props.target))`: the editor writes the box's id, not its name, so `findObject` would not find it |
 | when one thing happens, make others happen (a coin picked adds to the score and opens a door), laid out by the person in the editor | a `rules` component on a box, or `useRules([{ id, when: { on: 'report', box: 'Coin', report: 'picked' }, do: [{ do: 'store', store: 'score', field: 'points', add: 1 }, { do: 'call', box: 'Door', script: 'door', action: 'open' }] }])`: its words are the reports and actions the behaviours declare |
 | say what a behaviour reports and can be told to do | `registerScript(name, fn, { fields, reports: [{ name: 'dead' }], actions: [{ name: 'open' }] })`: an action is a function of the api the behaviour returns |

@@ -141,6 +141,10 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         getViewportCamera2d: () => store.get('viewport').camera2d,
         setScreenCamera2d: (camera) => store.setState('viewport', { screen2d: camera }),
         getScreenCamera2d: () => store.get('viewport').screen2d,
+        setScreenSize2d: (size) => store.setState('viewport', {
+            screenSize2d: size === null || !(size.width > 0 && size.height > 0) ? null : { width: size.width, height: size.height },
+        }),
+        getScreenSize2d: () => store.get('viewport').screenSize2d,
         setViewportLayers: (layers) => store.setState('viewport', { layers }),
         getViewportLayers: () => store.get('viewport').layers,
         capture: (options) => captureScreen(store, options),

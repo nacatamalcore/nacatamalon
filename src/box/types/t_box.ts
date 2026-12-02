@@ -291,6 +291,28 @@ export type TBox = {
      */
     screenSpace: boolean;
     /**
+     * A point of what holds this box, its placement counted from there: `{ x: 1, y: 0 }` is the
+     * top-right corner, and a box there at `x: -80` is 80 pixels in from the right edge whatever
+     * the width. 0 to 1 across and down; `null`, the top-left corner, as always.
+     *
+     * What holds it is the screen, for the top box pinned to it (`screenSpace`): a score in a corner
+     * stays in that corner on every screen, with `keep: 'height'` and any width. On any other box it
+     * does nothing yet, since a box has no size of its own to count from. `transform` stays as
+     * written, counted from that point; everything that says where the box is counts the point in:
+     * what it draws, what the pointer touches, its hitboxes, `worldPlacementOf`, from the moment its
+     * scene starts. A physics body on it is made where it is then, and is not moved when the screen
+     * changes size afterwards: a body lives in the world, not on the screen.
+     *
+     * @example
+     * ```ts
+     * // The score, 80 pixels in from the right edge and 16 down, on any screen.
+     * hud.screenSpace = true;
+     * hud.anchorTo = { x: 1, y: 0 };
+     * hud.transform = { ...hud.transform!, x: -80, y: 16 };
+     * ```
+     */
+    anchorTo: { x: number; y: number } | null;
+    /**
      * Draws this box, and everything under it, over the screen effects (`useOverlay`). Inherited
      * downwards. Set it with the hook, which is what tells the game to look for it.
      */

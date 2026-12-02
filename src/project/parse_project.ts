@@ -21,6 +21,15 @@ const FORMAT = 'nacatamalon-project';
 const EDITOR_FORMAT = 'nacatamal-project';
 
 /**
+ * A limit of the free side (`minWidth`…) as `{ [key]: pixels }`, or nothing when it is not a number
+ * of pixels, 1 or more.
+ */
+const pixelsOf = (raw: Record<string, unknown>, key: 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight'): Partial<Record<typeof key, number>> => {
+    const value = raw[key];
+    return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? { [key]: Math.min(16384, Math.round(value)) } : {};
+};
+
+/**
  * A project's `pixelSnap`, or `undefined` to follow `smooth`. One written before there were three
  * kinds said yes or no, and is read as what yes and no meant: whole pixels of the screen, or none.
  */
@@ -91,6 +100,11 @@ export const parseProject = (value: unknown): TProjectSettings => {
         keep: asOneOf(raw.keep, ['both', 'height', 'width', 'none'] as const, DEFAULT_PROJECT_SETTINGS.keep),
         fullscreenScaling: asOneOf(raw.fullscreenScaling, ['none', 'integer', 'contain', 'fill'] as const, DEFAULT_PROJECT_SETTINGS.fullscreenScaling),
         ...(typeof raw.align === 'string' && (CANVAS_ALIGNS as readonly string[]).includes(raw.align) ? { align: raw.align as TCanvasAlign } : {}),
+        // Absent is no limit, and so is anything that is not a number of pixels.
+        ...pixelsOf(raw, 'minWidth'),
+        ...pixelsOf(raw, 'maxWidth'),
+        ...pixelsOf(raw, 'minHeight'),
+        ...pixelsOf(raw, 'maxHeight'),
         // `createGame` throws on a ratio that cannot draw; a file falls back instead, like every
         // other field here.
         pixelRatio: raw.pixelRatio === 'device' || (typeof raw.pixelRatio === 'number' && Number.isFinite(raw.pixelRatio) && raw.pixelRatio > 0)

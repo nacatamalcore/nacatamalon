@@ -1,6 +1,7 @@
 import type { TCanvasKeep } from './t_canvas_keep';
 import type { TCanvasScaling } from './t_canvas_scaling';
 import type { TCanvasAlign } from './t_canvas_align';
+import type { TCanvasLimits } from './t_canvas_limits';
 
 /**
  * Everything that decides the canvas's size.
@@ -8,7 +9,7 @@ import type { TCanvasAlign } from './t_canvas_align';
  * @category Game
  * @since 1.0.0
  */
-export type TCanvasOptions = {
+export type TCanvasOptions = TCanvasLimits & {
     /**
      * Base resolution: how many pixels the game draws, not its size on screen.
      */

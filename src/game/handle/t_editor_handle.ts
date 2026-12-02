@@ -86,6 +86,26 @@ export type TEditorHandle = TGameHandle & {
      */
     getScreenCamera2d(): TCamera2d | null;
     /**
+     * The size of the screen what is pinned to it counts its `anchorTo` from, in game pixels, or
+     * the screen's own again with `null`.
+     *
+     * With the canvas fitted to a bigger view (`setCanvasFit`), the screen is that view, and a score
+     * anchored to its top-right corner would sit in the view's corner. Given the game's own size, it
+     * is in the corner of the game's screen, where `setScreenCamera2d` shows it. A size other than
+     * the game's shows where it would be on that screen: the narrowest a game with `minWidth` has.
+     *
+     * @example
+     * ```ts
+     * // Where the HUD sits on the narrowest screen the game has, 1280 x 720.
+     * handle.setScreenSize2d({ width: 1280, height: 720 });
+     * ```
+     */
+    setScreenSize2d(size: { width: number; height: number } | null): void;
+    /**
+     * The size set with `setScreenSize2d`, or `null`.
+     */
+    getScreenSize2d(): { width: number; height: number } | null;
+    /**
      * Shows only these kinds of drawing on the screen, or all of them again with `null`. Nothing
      * leaves the scene: a hidden kind is simply not drawn, and comes back as it was. Like the
      * viewport cameras, it reaches the screen and not the pictures a scene draws into.
