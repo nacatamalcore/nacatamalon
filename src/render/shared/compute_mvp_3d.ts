@@ -1,4 +1,5 @@
 import type { TRenderStyle } from '../../style/t_render_style';
+import { fitShift3d } from '../../camera/spare';
 import * as mat from '../../math/mat4';
 import * as quat from '../../math/quat';
 import { degToRad } from '../../math/angle';
@@ -151,7 +152,15 @@ export const computeView = (camera: TDrawCamera3d | null, dst?: Mat4): Mat4 => {
  */
 export const computeProjection = (camera: TDrawCamera3d | null, viewportWidth: number, viewportHeight: number, dst?: Mat4): Mat4 => {
     if (camera?.projection === 'perspective') {
-        return mat.perspective(degToRad(camera.fov), viewportWidth / viewportHeight, camera.near, camera.far, dst);
+        const aspect = viewportWidth / viewportHeight;
+        // A game that keeps its width keeps how wide it sees: the `fov` it has on its own screen,
+        // taken across, so a taller screen sees more above and below rather than less to the sides.
+        const fit = camera.fit ?? null;
+        const across = fit !== null && fit.keepsWidth && fit.height > 0 ? fit.width / fit.height : null;
+        const fov = across !== null && Number.isFinite(aspect) && aspect > 0
+            ? 2 * Math.atan(Math.tan(degToRad(camera.fov) / 2) * across / aspect)
+            : degToRad(camera.fov);
+        return mat.perspective(fov, aspect, camera.near, camera.far, dst);
     }
     // Following the 2D camera: the screen's pixels as the sprites have them, from the top-left
     // corner, `y` going down. The view has put the camera's turn and zoom in already.
@@ -173,7 +182,9 @@ export const computeProjection = (camera: TDrawCamera3d | null, viewportWidth: n
     // in front of it cut away the half of every model nearer than that, and a sphere showed only its
     // back faces, culled, so nothing at all. `near` is the perspective's.
     const depth = camera?.far ?? 1000;
-    return mat.ortho(0, w, height - h - shift, height - shift, -depth, depth, dst);
+    // Moved back by the share of a screen of another shape its `spare` puts to the left and above.
+    const { x: sx, y: sy } = camera === null ? { x: 0, y: 0 } : fitShift3d(camera, Math.max(viewportWidth, 1), height);
+    return mat.ortho(-sx, w - sx, height - h - shift + sy, height - shift + sy, -depth, depth, dst);
 };
 
 /**

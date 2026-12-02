@@ -27,4 +27,5 @@ export const createCamera3d = (options: TCamera3dOptions = {}): TCamera3d => cre
     far: options.far ?? 1000,
     zoom: options.zoom ?? 1,
     ...(options.follow2d === true ? { follow2d: true } : {}),
+    ...(typeof options.spare === 'number' && options.spare > 0 ? { spare: options.spare } : {}),
 });

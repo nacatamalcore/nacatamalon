@@ -1,4 +1,6 @@
 import { rootOf } from '../box/root_of';
+import { cameraAsDrawnApart } from '../camera/camera_as_drawn';
+import { gameOfBox } from '../box/box_game';
 import { applyView2d } from '../render/shared/apply_view_2d';
 import { pictureRect } from '../hitbox/hitbox_shape';
 import { rectsOf } from '../hitbox/collision_between';
@@ -30,7 +32,9 @@ const pinned = (box: TBox): boolean => {
 const onScreen = (box: TBox, rect: TTurnedRect): TPoint[] => {
     const cos = Math.cos(rect.rotation);
     const sin = Math.sin(rect.rotation);
-    const camera = pinned(box) ? null : rootOf(box).camera2d;
+    // As the screen is drawn: a camera's `spare` puts it back from its `transform`, on the pixels
+    // `pixelSnap` puts it on.
+    const camera = pinned(box) ? null : cameraAsDrawnApart(rootOf(box).camera2d, gameOfBox(rootOf(box))?.get('config').pixelSnap ?? 'off');
     return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
         const x = u! * rect.hx;
         const y = v! * rect.hy;

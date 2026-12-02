@@ -1,4 +1,5 @@
 import { pictureOwner } from './create_sprite_texture';
+import { unfitted } from '../../camera/spare';
 import { ownerOfDrawable } from '../../box/drawable_owner';
 import { rootOf } from '../../box/root_of';
 import { cameraAsDrawn } from '../../camera/camera_as_drawn';
@@ -151,7 +152,8 @@ const pointIn = (point: TViewPointInput, owner: { box: TBox } | undefined, snap:
  */
 const flatCameraOf = (box: TBox, snap: TPixelSnap): TCamera2d | null => {
     const camera = box.camera2d ?? (box.spriteTexture?.sees === 'world' ? rootOf(box).camera2d : null);
-    return cameraAsDrawn(camera, snap);
+    // Drawn into the view's own size: a borrowed camera without the screen's `spare`.
+    return cameraAsDrawn(camera, snap, null);
 };
 
 /**
@@ -340,7 +342,8 @@ export const viewToRay = (sprite: TSprite, point: TViewPointInput): TViewRay => 
     // Through the camera it is drawn from: its own, on its box when it looks at the world (`cameraOnBox`).
     const camera3d: TCamera3d | null = box.camera3d !== null
         ? (sees === 'inside' ? box.camera3d : cameraOnBox(box.camera3d, box, sees))
-        : (sees === 'inside' ? null : rootOf(box).camera3d);
+        // The scene's, borrowed, without its fit to the screen: as the picture is drawn.
+        : (sees === 'inside' ? null : unfitted(rootOf(box).camera3d));
     const texture = box.spriteTexture!.texture;
     let seen: TCamera3d | null = camera3d;
     if (camera3d !== null && camera3d.follow2d === true && camera3d.projection === 'orthographic') {

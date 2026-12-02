@@ -21,9 +21,21 @@ releases are in [changelog/](./changelog/), one file each.
   right on any width. `transform` stays as written; what it draws, what the pointer touches, its
   hitboxes and `worldPlacementOf` count the point in. `TEditorHandle.setScreenSize2d` gives a tool the screen size it counts from, for a view
   bigger than the game's screen.
+- **A camera says where a screen of another shape shows its extra world** (`spare`, on `useCamera2d`
+  and on an orthographic `useCamera3d`, in a scene document too): `0`, the default, all of it on the
+  right and below, as always; `0.5`, as much to the left as to the right, so what was laid out in the
+  middle of the game's own screen stays in the middle of every phone. `transform` then counts from the
+  corner of the game's own screen, wherever it falls: at `0.5`, following with `hero.x - width / 2`
+  (the game's `width`, at zoom 1) keeps the hero in the middle of any screen. The picture, the
+  pointer, parallax, `useCameraFollow`, mirrors, the listener and a photo's boxes all count it; a view
+  drawn into a picture of its own size does not.
 
 ### Fixed
 
+- **A perspective camera keeps how wide it sees in a game that keeps its width** (`keep: 'width'`): its
+  `fov` is what it sees on the game's own screen, and a taller screen now sees more above and below.
+  It kept the height's angle, so a taller phone saw less to the sides, the opposite of what the game
+  keeps. `fov` was documented as how wide the view is: it is how tall.
 - **`scaling: 'integer'` is crisp on Retina screens and phones at 2× and 3×**: above a density of
   1.5 the canvas now comes out a whole number of CSS pixels where a scale near the largest allows it,
   as browsers paint a pixelated canvas evenly only then (Chromium drew a game 382.5 CSS pixels wide

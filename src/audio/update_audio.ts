@@ -1,4 +1,6 @@
 import { rootOf, viewOf, worldPlacement3dOf, worldPlacementOf } from '../box';
+import type { TDrawCamera3d } from '../render/interface';
+import { fitShift3d, spareOf } from '../camera/spare';
 import { screenSizeOf } from '../DOM/screen_size';
 import { fromEuler, rotateVec3 } from '../math/quat';
 import {
@@ -133,8 +135,9 @@ const flatEar = (store: TRuntimeStore): TEar => {
     const position = camera === null
         ? { x: screen.width / 2, y: screen.height / 2, z: 0 }
         : {
-            x: camera.transform.x + screen.width / 2 / camera.zoom,
-            y: camera.transform.y + screen.height / 2 / camera.zoom,
+            // From the screen drawn, which a camera's `spare` puts back from its `transform`.
+            x: camera.transform.x - spareOf(camera).x + screen.width / 2 / camera.zoom,
+            y: camera.transform.y - spareOf(camera).y + screen.height / 2 / camera.zoom,
             z: 0,
         };
     return { space: '2d', pixels: true, position, forward: AHEAD, up: ABOVE };
@@ -159,7 +162,8 @@ const cameraEar = (store: TRuntimeStore, camera: TCamera3d): TEar => {
     const width = Math.max(screen.width, 1);
     const height = Math.max(screen.height, 1);
     // The middle of the frustum `computeProjection` builds, in the camera's own frame.
-    const middle = rotateVec3(turn, { x: width * zoom / 2, y: height - height * zoom / 2 - 2 * at.y, z: 0 });
+    const fit = fitShift3d(camera as TDrawCamera3d, width, height);
+    const middle = rotateVec3(turn, { x: width * zoom / 2 - fit.x, y: height - height * zoom / 2 - 2 * at.y + fit.y, z: 0 });
     return {
         space: '3d',
         pixels: true,

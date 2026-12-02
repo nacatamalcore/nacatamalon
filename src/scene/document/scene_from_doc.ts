@@ -776,7 +776,7 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             break;
         }
         case 'camera-2d':
-            useCamera2d({ transform: component.transform, zoom: component.zoom }).id = component.id;
+            useCamera2d({ transform: component.transform, zoom: component.zoom, spare: component.spare }).id = component.id;
             break;
         case 'camera-3d': {
             const place = component.transform;
@@ -785,6 +785,7 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
                 transform: { x: place.x, y: place.y, z: place.z, rotation: place.rotation, rotationX: place.rotationX, rotationY: place.rotationY },
                 fov: component.fov, near: component.near, far: component.far, zoom: component.zoom,
                 ...(component.follow2d === true ? { follow2d: true } : {}),
+                ...(component.spare !== undefined ? { spare: component.spare } : {}),
             }).id = component.id;
             break;
         }

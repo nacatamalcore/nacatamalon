@@ -635,6 +635,11 @@ export type TCamera2dComponent = {
     id: string;
     transform: { x: number; y: number; rotation: number };
     zoom: number;
+    /**
+     * Where a screen of another shape shows its extra world (`TCamera2d.spare`): `0.5` on both
+     * sides. Left out, `0`: all of it on the right and below.
+     */
+    spare?: number;
 };
 
 /**
@@ -659,6 +664,11 @@ export type TCamera3dComponent = {
      * `TCamera3d.follow2d`. Absent, `false`.
      */
     follow2d?: boolean;
+    /**
+     * Orthographic only: where a screen of another shape shows its extra world (`TCamera3d.spare`).
+     * Left out, `0`.
+     */
+    spare?: number;
 };
 
 /**

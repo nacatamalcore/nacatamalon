@@ -1,4 +1,5 @@
 import { rootOf } from '../../box';
+import type { TDrawCamera3d } from '../../render/interface';
 import { createSpriteTexture, resizeSpriteTexture } from '../../gameobjects/sprite_texture';
 import { prepareInPicture } from '../../gameobjects/sprite_texture/picture_skips';
 import { getActiveBox, getActiveGame } from '../../store';
@@ -195,6 +196,10 @@ export const useMirror = (options: TMirrorOptions = {}): TMirror => {
         camera.near = seen.near;
         camera.far = seen.far;
         camera.zoom = seen.zoom;
+        // Fitted to the screen as the scene's is: the mirror's picture is the screen's size and is
+        // read in its coordinates, so a `spare` or a width kept must be the same in both.
+        (camera as { fit?: TDrawCamera3d['fit']; spare?: number }).fit = (seen as TDrawCamera3d).fit ?? null;
+        (camera as { spare?: number }).spare = seen.spare;
         Object.assign(camera.transform, seen.transform);
         if (wearer === null || wearer.destroyed) {
             wearer = wearerOf(rootOf(box), picture);

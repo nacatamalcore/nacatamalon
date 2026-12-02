@@ -39,4 +39,21 @@ export type TDrawCamera3d = {
      * The plane the world is seen reflected in (`TCamera3d.mirror`), or `null` or absent for none.
      */
     readonly mirror?: { readonly x: number; readonly y: number; readonly z: number; readonly d: number } | null;
+    /**
+     * Orthographic only: where a screen of another shape shows its extra world (`TCamera3d.spare`).
+     */
+    readonly spare?: number;
+    /**
+     * What fitting a scene's camera to a screen of another shape counts from, noted by the frame
+     * (`noteSpares`) and carried by the camera, so every pass, the pointer's rays and `worldToScreen`
+     * count it alike: the game's own size, and whether it keeps its width. Absent or `null` (a camera
+     * in a picture), the camera as it is.
+     *
+     * - An orthographic view is moved back by its `spare` share of the size it draws into over the
+     *   game's own.
+     * - A perspective view of a game that keeps its width keeps how wide it sees, the `fov` it has on
+     *   the game's own screen, so a taller screen sees more above and below; otherwise the height's
+     *   `fov` is kept.
+     */
+    readonly fit?: { readonly width: number; readonly height: number; readonly keepsWidth: boolean } | null;
 };

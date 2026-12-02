@@ -29,7 +29,10 @@ export type TCamera3d = {
      */
     transform: TTransform3d;
     /**
-     * How wide the view is, in degrees. Perspective only.
+     * How much is in view, in degrees, from the top of the screen to the bottom. Perspective only.
+     * A wider screen sees more to the sides. With `keep: 'width'` it is how much is seen on the
+     * game's own screen, and how wide that is stays on every screen: a taller one sees more above
+     * and below.
      */
     fov: number;
     /**
@@ -53,6 +56,13 @@ export type TCamera3d = {
      * they were built: only where they are is measured the 2D way. Default `false`.
      */
     follow2d?: boolean;
+    /**
+     * Orthographic only: where a screen of another shape than the game's own shows the world it has
+     * over it, as a 2D camera's `spare` (`TCamera2d.spare`). `0`, the default, all of it on the right
+     * and below; `0.5` on both sides. A perspective camera always shares it out on both sides, from
+     * the middle; one that follows the 2D camera (`follow2d`) takes that one's.
+     */
+    spare?: number;
     /**
      * For finding out what a camera leaves out: another camera, which then decides what this one
      * draws. A model is skipped when it is wholly outside what the camera drawing it sees, and with
@@ -128,4 +138,9 @@ export type TCamera3dOptions = {
      * Default `1`. Orthographic only.
      */
     zoom?: number;
+    /**
+     * Orthographic only: where a screen of another shape shows its extra world
+     * (`TCamera3d.spare`). Default `0`, all of it on the right and below.
+     */
+    spare?: number;
 };

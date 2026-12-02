@@ -778,6 +778,7 @@ const writeCamera2d = (camera: TCamera2d): TComponentDoc => ({
     id: camera.id,
     transform: { x: camera.transform.x, y: camera.transform.y, rotation: camera.transform.rotation },
     zoom: camera.zoom,
+    ...(typeof camera.spare === 'number' && camera.spare > 0 ? { spare: Math.min(1, camera.spare) } : {}),
 });
 
 const writeCamera3d = (camera: TCamera3d): TComponentDoc => ({
@@ -790,6 +791,7 @@ const writeCamera3d = (camera: TCamera3d): TComponentDoc => ({
     far: camera.far,
     zoom: camera.zoom,
     ...(camera.follow2d === true ? { follow2d: true } : {}),
+    ...(typeof camera.spare === 'number' && camera.spare > 0 ? { spare: Math.min(1, camera.spare) } : {}),
 });
 
 const writeFog = (fog: TFog): TComponentDoc => ({

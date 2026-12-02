@@ -11,4 +11,5 @@ import type { TCamera2d, TCamera2dOptions } from './types/t_camera_2d';
 export const createCamera2d = (options: TCamera2dOptions = {}): TCamera2d => createRecord('camera-2d', {
     transform: { x: options.transform?.x ?? 0, y: options.transform?.y ?? 0, rotation: options.transform?.rotation ?? 0 },
     zoom: options.zoom ?? 1,
+    ...(typeof options.spare === 'number' && options.spare > 0 ? { spare: options.spare } : {}),
 });

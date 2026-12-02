@@ -9,6 +9,7 @@ import type { TDrawable } from '../../../gameobjects/types';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
 import type { TCamera2d } from '../../../camera';
 import { backFromTie, cameraAsDrawn, onPixels, pixelsPerUnit, unturned } from '../../../camera/camera_as_drawn';
+import { spareOf } from '../../../camera/spare';
 import type { TSight } from '../../../render/shared/sight_2d';
 import { pivotPlace } from '../../../render/shared/pivot_place';
 import { layoutOfText } from '../../../layout/measure_text';
@@ -192,7 +193,7 @@ const keptPlace = (drawable: TDrawable): TTransform2d => {
  * @param snap The game's `pixelSnap`, which decides where the camera is drawn from and the pixels
  * the layer's own travel is put on.
  */
-const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, camera: TCamera2d, snap: TPixelSnap): void => {
+const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, camera: TCamera2d, snap: TPixelSnap, screen: { width: number; height: number } | null | undefined): void => {
     if (drawable.type === 'mesh' || drawable.type === 'particles-3d' || drawable.type === 'lines' || (drawable.type === 'custom' && drawable.space !== '2d') || drawable.type === 'particles') {
         return;
     }
@@ -206,10 +207,14 @@ const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, ca
     // stepping back and forth, a cloud going a pixel on and one back as the two roundings took turns.
     // On the screen's pixels a far layer at a tenth of the camera moves a screen pixel at a time
     // rather than a whole pixel of the art, which at zoom 3 was a jump of three every forty frames.
-    const seen = cameraAsDrawn(camera, snap)!;
+    const seen = cameraAsDrawn(camera, snap, screen)!;
     const perUnit = pixelsPerUnit(snap, camera);
-    const shareX = -camera.transform.x * factor.x;
-    const shareY = -camera.transform.y * factor.y;
+    // A camera's `spare` moves the layer as it moves everything laid out on the game's own screen, by
+    // all of it; the travel is the camera's `transform`, which is the same on every screen. A layer at
+    // 1 is then where anything else is, and one at 0 keeps its place on the game's own screen.
+    const shift = spareOf(camera, screen);
+    const shareX = shift.x - camera.transform.x * factor.x;
+    const shareY = shift.y - camera.transform.y * factor.y;
     out.x = base.x + seen.transform.x + (perUnit === 0 ? shareX : onPixels(shareX, perUnit));
     out.y = base.y + seen.transform.y + (perUnit === 0 ? shareY : onPixels(shareY, perUnit));
     out.rotation = base.rotation;
@@ -497,6 +502,9 @@ export const collectDrawables = (
     shapeOf: readonly TMask[] | null = null,
     sights: { readonly scene: TSight; readonly pinned: TSight } | null = null,
     unlitCamera: number | null = null,
+    // The size the pass draws into, for a camera's `spare`: the game's screen when left out, none
+    // (`null`) in a view's own walk.
+    screen: { width: number; height: number } | null | undefined = undefined,
 ): void => {
     // Before the check for hidden, because a hidden screen is a screen switched off: its picture is
     // still drawn, with nothing in it. The top of the walk is the picture's own, and is not stopped.
@@ -576,7 +584,8 @@ export const collectDrawables = (
         placeDrawable(drawable, world);
         const factor = pinned ? null : (drawable as { parallax?: { x: number; y: number } }).parallax ?? parallax;
         if (factor !== null && camera !== null) {
-            applyParallax(drawable, factor, camera, snap);
+            // In a view of the world, its own size: a camera's `spare` is the screen's, not the view's.
+            applyParallax(drawable, factor, camera, snap, walk !== null ? null : screen);
         }
         if (perUnit > 0) {
             snapToPixels(drawable, perUnit);
@@ -605,6 +614,6 @@ export const collectDrawables = (
         boxesOut?.push(box);
     }
     for (const child of box.children) {
-        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, sights, unlitCamera);
+        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, sights, unlitCamera, screen);
     }
 };

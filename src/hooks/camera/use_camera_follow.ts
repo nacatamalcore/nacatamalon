@@ -1,4 +1,5 @@
 import { sceneOnly } from '../../game_systems/game_systems';
+import { spareShift } from '../../camera/spare';
 import { getActiveBox, getActiveGame } from '../../store';
 import { viewOf } from '../../box';
 import { ownerOfDrawable } from '../../box/drawable_owner';
@@ -424,10 +425,15 @@ export const useCameraFollow = (target: TCameraTarget | null, options: TCameraFo
             tremor.left = Math.max(0, tremor.left - delta);
         }
 
+        // The corner of the screen drawn, put back where `transform` counts from: the game's own
+        // screen, which a camera's `spare` puts that share of the difference further on.
+        const shift = picture !== null ? { x: 0, y: 0 } : spareShift(camera, screen, store.get('config'));
+        // Whole pixels where it is drawn, the shift put back after: rounded with it, a screen an odd
+        // pixel wider drew the whole picture on half-pixels.
         const x = centre.x - half.x + shaken.x;
         const y = centre.y - half.y + shaken.y;
-        camera.transform.x = follow.round ? Math.round(x) : x;
-        camera.transform.y = follow.round ? Math.round(y) : y;
+        camera.transform.x = (follow.round ? Math.round(x) : x) + shift.x;
+        camera.transform.y = (follow.round ? Math.round(y) : y) + shift.y;
     });
 
     return follow;

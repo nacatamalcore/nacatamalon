@@ -920,6 +920,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 id,
                 transform: { x: asNumber(place.x, 0), y: asNumber(place.y, 0), rotation: asNumber(place.rotation, 0) },
                 zoom: asNumber(raw.zoom, 1),
+                // Between 0 and 1, and only when it shares anything out: 0 is what a camera always did.
+                ...(asNumber(raw.spare, 0) > 0 ? { spare: Math.min(1, asNumber(raw.spare, 0)) } : {}),
             };
         }
         case 'camera-3d': {
@@ -933,6 +935,7 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 far: asNumber(raw.far, 1000),
                 zoom: asNumber(raw.zoom, 1),
                 ...(raw.follow2d === true ? { follow2d: true } : {}),
+                ...(asNumber(raw.spare, 0) > 0 ? { spare: Math.min(1, asNumber(raw.spare, 0)) } : {}),
             };
         }
         case 'fog': {

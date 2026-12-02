@@ -7,6 +7,7 @@ import type { TDrawable } from '../../gameobjects/types';
 import { screenSizeOf } from '../../DOM/screen_size';
 import { collectDrawables, noteBoxesInto, notePinnedInto } from './helper/collect_drawables';
 import { noteAnchorScreens } from '../../box/anchor_screen';
+import { isNotedCamera, noteSpares, unfitted } from '../../camera/spare';
 import { drawingPicture, showsPicture, viewWalk, walkingView } from './helper/view_walk';
 import type { TViewWalk } from './helper/view_walk';
 import { pictureMadeAt } from '../../gameobjects/sprite_texture/create_sprite_texture';
@@ -566,6 +567,7 @@ const drawnThrough = (camera3d: TCamera3d | null, camera2d: TCamera2d | null): T
     drawn.near = camera3d.near;
     drawn.far = camera3d.far;
     drawn.zoom = camera3d.zoom;
+    drawn.fit = (camera3d as TDrawCamera3d).fit ?? null;
     drawn.flat.x = camera2d?.transform.x ?? 0;
     drawn.flat.y = camera2d?.transform.y ?? 0;
     drawn.flat.rotation = camera2d?.transform.rotation ?? 0;
@@ -695,7 +697,13 @@ const gatherTree = (
     // A view of another world (`sees: 'world'`) lit by a lamp of its own uses that, and the world's
     // lights when it has none left: only a scene's world stays dark once lit. The lamps are the ones
     // nearest what this camera shows, so a long level can hold more than a view lights.
-    const camera2d = viewport?.camera2d == null ? cameraAsDrawn(root.camera2d, snapping) : viewport.camera2d;
+    // On the size this pass draws into: a capture or a preview of another size than the screen shares
+    // its extra world as its own (`spare`). A camera given by a tool or a view is drawn as given, a
+    // scene's own given explicitly (a capture through it) with its `spare` too.
+    const camera2d = viewport?.camera2d == null
+        ? cameraAsDrawn(root.camera2d, snapping, size ?? undefined)
+        // In a view's own walk the camera is the view's, drawn into its size with no `spare`.
+        : cameraAsDrawn(viewport.camera2d, isNotedCamera(viewport.camera2d) ? snapping : 'off', viewport.ownCamera2d !== undefined ? null : size ?? undefined);
     const viewOfWorld = viewport?.worldOf !== undefined && viewport.worldOf !== root;
     // Worked out only in a game with 2D lights: one with none pays nothing for them.
     const lampSight = size !== null && size.width > 0 && size.height > 0 && mayHaveLights2d(root) ? sightOf(camera2d, size.width, size.height) : null;
@@ -763,7 +771,7 @@ const gatherTree = (
     notePinnedInto(pinnedOnly);
     noteBoxesInto(boxes);
     try {
-        collectDrawables(root, drawables as TDrawable[], cameraIndex, sceneCamera, false, null, 0, colliders, pictures, screenCamera, measuredBy, null, snapping, lists.masks, null, null, sights, unlitCamera);
+        collectDrawables(root, drawables as TDrawable[], cameraIndex, sceneCamera, false, null, 0, colliders, pictures, screenCamera, measuredBy, null, snapping, lists.masks, null, null, sights, unlitCamera, viewport?.ownCamera2d !== undefined ? null : size ?? undefined);
     } finally {
         notePinnedInto(null);
         noteBoxesInto(null);
@@ -1082,7 +1090,8 @@ const gatherPicture = (box: TBox, seen: TWorldSeen, delta: number): void => {
         walk.hide = picture.hide;
         walk.only = picture.only;
         const firstView = lists.views3d.length;
-        const through: TSeenThrough = { camera2d: cameraAsDrawn(own2d, snapping), camera3d: box.camera3d === null ? scene.camera3d : cameraOnBox(box.camera3d, box, 'world'), layers: null, ownCamera2d: own2d, worldOf: scene };
+        // Drawn into the picture's own size: the scene's camera, borrowed, without the screen's `spare`.
+        const through: TSeenThrough = { camera2d: cameraAsDrawn(own2d, snapping, null), camera3d: box.camera3d === null ? unfitted(scene.camera3d) : cameraOnBox(box.camera3d, box, 'world'), layers: null, ownCamera2d: own2d, worldOf: scene };
         lookedThrough = through;
         walkingView(walk, () => gatherTree(scene, lists, 0, { flat: [], deep: [] }, [], through, true, { width: picture.texture.width, height: picture.texture.height }));
         // Its own fog and its own shade, when it asked for them: it is looking at that world, and a
@@ -1100,9 +1109,9 @@ const gatherPicture = (box: TBox, seen: TWorldSeen, delta: number): void => {
         const lighting = seen.lighting ?? collectLighting(rootOf(box));
         // The world's fog, unless the picture asked for one of its own: it is looking at that world.
         // Its own camera is on its box, where the box is in that world (`cameraOnBox`).
-        const seenThrough = box.camera3d === null ? seen.camera : cameraOnBox(box.camera3d, box, '3d');
+        const seenThrough = box.camera3d === null ? unfitted(seen.camera) : cameraOnBox(box.camera3d, box, '3d');
         // Through its 2D camera as the picture draws its own sprites with it, rounded the same.
-        const flat = cameraAsDrawn(box.camera2d, snapping);
+        const flat = cameraAsDrawn(box.camera2d, snapping, null);
         lists.views3d.push({ camera: drawnThrough(seenThrough, flat), cullingCamera: skippedBy(seenThrough, flat), lights: lighting.lights, ...ambientOfPicture(ownAmbientOf(box), lighting), fog: box.fog ?? seen.fog, style: box.renderStyle ?? seen.style });
         const first = lists.drawables.length;
         for (const model of seen.models) {
@@ -1227,6 +1236,7 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     // preview or a capture moves nothing the screen draws), and for whatever asks where a box is
     // until the next: the game's, or the one a tool shows it as.
     noteAnchorScreens(store, scenes);
+    noteSpares(store, scenes);
     pictureEntries.length = 0;
 
     // Sorted one scene at a time, never across them: scenes stay stacked in the order they
