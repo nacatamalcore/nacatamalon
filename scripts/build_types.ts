@@ -64,7 +64,7 @@ const fail = (message: string): never => {
 
 const emit = mkdtempSync(join(tmpdir(), 'nacatamalon-types-'));
 const tsc = join(dirname(Bun.resolveSync('typescript/package.json', ROOT)), 'bin', 'tsc');
-const compiled = Bun.spawnSync([tsc, '-p', 'tsconfig.build.json', '--outDir', emit, '--stripInternal'], { cwd: ROOT, stdout: 'inherit', stderr: 'inherit' });
+const compiled = Bun.spawnSync([process.execPath, tsc, '-p', 'tsconfig.build.json', '--outDir', emit, '--stripInternal'], { cwd: ROOT, stdout: 'inherit', stderr: 'inherit' });
 if (compiled.exitCode !== 0) fail('tsc failed');
 
 const input: Record<string, string> = {};
