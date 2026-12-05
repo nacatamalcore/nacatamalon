@@ -1,5 +1,15 @@
 import type { TBox } from "../../box";
 
+let walks = 0;
+
+/**
+ * A number for a walk of a scene's updates that no walk before it had: what the walk writes on each
+ * box it reaches (`TBox.walked`), and what the collisions after it compare.
+ *
+ * @internal
+ */
+export const nextUpdateWalk = (): number => ++walks;
+
 /**
  * Runs and register the hook useUpdate
  * 
@@ -9,7 +19,7 @@ import type { TBox } from "../../box";
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const runHookUpdates = (box: TBox, dt: number, time?: number, late?: TBox[], touching?: TBox[], moving?: TBox[], reached?: Set<TBox>) => {
+export const runHookUpdates = (box: TBox, dt: number, time?: number, late?: TBox[], touching?: TBox[], moving?: TBox[], walk?: number) => {
 
     // Destroyed this frame and not swept yet: it stops now, so a bullet cannot report a second
     // hit after the one that killed it.
@@ -47,14 +57,16 @@ export const runHookUpdates = (box: TBox, dt: number, time?: number, late?: TBox
     }
     // And every box the walk reached: what the collisions compare, so one born during the updates
     // meets things from the next frame, as it moves from the next.
-    reached?.add(box);
+    if (walk !== undefined) {
+        box.walked = walk;
+    }
 
     for (const callback of box.updateCallbacks) {
         callback(dt, time);
     }
 
     for (const child of children) {
-        runHookUpdates(child, dt, time, late, touching, moving, reached);
+        runHookUpdates(child, dt, time, late, touching, moving, walk);
     }
     // Implementation for running hook updates goes here
 };

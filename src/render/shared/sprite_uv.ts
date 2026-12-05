@@ -19,16 +19,28 @@ import type { TDrawSprite } from '../interface';
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const spriteUvWindow = (sprite: TDrawSprite): { offsetX: number; offsetY: number; scaleX: number; scaleY: number } => {
+export const spriteUvWindow = (sprite: TDrawSprite): TUvWindow => spriteUvWindowInto(sprite, { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
+
+/**
+ * The window into the image, as `spriteUvWindow` works it out, written into `out`: for the writers
+ * that do it for every sprite of a frame and keep one to write it into.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const spriteUvWindowInto = (sprite: TDrawSprite, out: TUvWindow): TUvWindow => {
     const offsetX = sprite.uvOffset?.x ?? 0;
     const offsetY = sprite.uvOffset?.y ?? 0;
     const scaleX = sprite.uvScale?.x ?? 1;
     const scaleY = sprite.uvScale?.y ?? 1;
 
-    return {
-        offsetX: sprite.flipX === true ? offsetX + scaleX : offsetX,
-        offsetY: sprite.flipY === true ? offsetY + scaleY : offsetY,
-        scaleX: sprite.flipX === true ? -scaleX : scaleX,
-        scaleY: sprite.flipY === true ? -scaleY : scaleY,
-    };
+    out.offsetX = sprite.flipX === true ? offsetX + scaleX : offsetX;
+    out.offsetY = sprite.flipY === true ? offsetY + scaleY : offsetY;
+    out.scaleX = sprite.flipX === true ? -scaleX : scaleX;
+    out.scaleY = sprite.flipY === true ? -scaleY : scaleY;
+    return out;
 };
+
+/** @internal */
+export type TUvWindow = { offsetX: number; offsetY: number; scaleX: number; scaleY: number };

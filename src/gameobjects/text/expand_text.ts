@@ -1,5 +1,5 @@
 import { bitmapFontGlyphs, uploadFontAtlas } from '../../loaders';
-import { layoutText } from './layout_text';
+import { layoutTextOf } from './layout_text';
 import type { TTextLayout } from './layout_text';
 import { layoutFontText } from './layout_font_text';
 import type { TDrawSprite } from '../../render/interface';
@@ -153,7 +153,7 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
     const transform = worldOf(text);
     const vector = font.type === 'font';
     const layout = laidOutIn.get(text) === frame ? laidOut.get(text)!
-        : vector ? layoutFontText(text.text, style, font) : layoutText(text.text, style, font.meta, bitmapFontGlyphs(font));
+        : vector ? layoutFontText(text.text, style, font) : layoutTextOf(text, text.text, style, font.meta, bitmapFontGlyphs(font));
 
     if (vector) {
         // Letters drawn for the first time just now are only in memory until this sends them.

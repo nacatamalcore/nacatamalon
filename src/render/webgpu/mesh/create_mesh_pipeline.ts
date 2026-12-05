@@ -1,3 +1,4 @@
+import { newPassState } from '../frame/pass_state';
 import { LIGHT_UNIFORM_FLOATS, MESH_UNIFORM_FLOATS } from '../../shared';
 import { MESH_SHADER, meshShaderFor } from './mesh_shader';
 import { SHADOW_FORMAT } from '../shadow/shadow_map';
@@ -267,6 +268,7 @@ export const createMeshPipeline = (
         materials: createMeshMaterials(device, format, samples, layouts, whiteTexture, wrapSamplers),
         joints: createJointPalette(device),
         jointBindGroups: new Map(),
+        drawState: newPassState(),
         samplers,
         defaultSmooth,
         whiteTexture,

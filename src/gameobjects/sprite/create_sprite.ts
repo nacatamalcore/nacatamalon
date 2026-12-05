@@ -74,49 +74,87 @@ export type TCreateSprite = {
 };
 
 /**
+ * Where each sprite keeps its `frame` and `atlas`, behind the two fields that show them.
+ */
+const liveFields = new WeakMap<TSprite, { frame: number | undefined; atlas: TSpriteAtlas | undefined }>();
+
+/**
+ * The two fields, the same pair for every sprite. One pair for all of them, and laid on as each
+ * sprite is made rather than over fields it already had: a sprite given functions of its own, or
+ * fields turned into others after it was made, is one the browser stops holding as a plain record
+ * and reads every field of slowly, the renderer's too, for every sprite every frame.
+ */
+const FRAME_FIELD: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    get(this: TSprite) {
+        return liveFields.get(this)?.frame;
+    },
+    set(this: TSprite, next: number | undefined) {
+        const fields = liveFields.get(this);
+        if (fields === undefined) {
+            return;
+        }
+        if (next !== undefined) showFrame(this, fields.atlas, next);
+        fields.frame = next;
+    },
+};
+
+const ATLAS_FIELD: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    get(this: TSprite) {
+        return liveFields.get(this)?.atlas;
+    },
+    set(this: TSprite, next: TSpriteAtlas | undefined) {
+        const fields = liveFields.get(this);
+        if (fields === undefined) {
+            return;
+        }
+        fields.atlas = next;
+        if (next === undefined) {
+            return;
+        }
+        if (fields.frame === undefined || (next.frames > 0 && fields.frame >= next.frames)) {
+            // A frame the new sheet has: the first, when the old one was past its end.
+            fields.frame = 0;
+        }
+        if (next.frames > 0) {
+            showFrame(this, next, fields.frame);
+            return;
+        }
+        // A sheet still on its way: shown when it lands, if it is still this sprite's sheet.
+        const sprite = this;
+        void whenLoaded(next as unknown as TLoadable).then(() => {
+            if (fields.atlas === next) showFrame(sprite, next, fields.frame ?? 0);
+        });
+    },
+};
+
+/**
  * Makes `frame` and `atlas` show what they say the moment they are set, like every other field of a
  * sprite: `coin.frame = 3` shows frame 3 on the next frame, and `hero.atlas = attacking` the same
  * frame of the other sheet. Underneath, what a sprite draws is its image through a window
  * (`texture`, `uvOffset`, `uvScale`); these two are worked into that window as they are written, so
  * the window stays the one thing the renderer reads.
  *
- * Still plain to read and to save: both are ordinary enumerable values on the record.
+ * Still plain to read and to save: both are ordinary enumerable values on the record, in the place
+ * they had in it. The sprite is made again from `record`, field by field in the same order, with
+ * these two laid on where they were.
  */
-const liveFrame = (sprite: TSprite): void => {
-    let frame = sprite.frame;
-    let atlas = sprite.atlas;
-    Object.defineProperty(sprite, 'frame', {
-        configurable: true,
-        enumerable: true,
-        get: () => frame,
-        set: (next: number | undefined) => {
-            if (next !== undefined) showFrame(sprite, atlas, next);
-            frame = next;
-        },
-    });
-    Object.defineProperty(sprite, 'atlas', {
-        configurable: true,
-        enumerable: true,
-        get: () => atlas,
-        set: (next: TSpriteAtlas | undefined) => {
-            atlas = next;
-            if (next === undefined) {
-                return;
-            }
-            if (frame === undefined || (next.frames > 0 && frame >= next.frames)) {
-                // A frame the new sheet has: the first, when the old one was past its end.
-                frame = 0;
-            }
-            if (next.frames > 0) {
-                showFrame(sprite, next, frame);
-                return;
-            }
-            // A sheet still on its way: shown when it lands, if it is still this sprite's sheet.
-            void whenLoaded(next as unknown as TLoadable).then(() => {
-                if (atlas === next) showFrame(sprite, next, frame ?? 0);
-            });
-        },
-    });
+const liveFrame = <T extends TSprite>(record: T): T => {
+    const sprite = {} as T;
+    for (const key of Object.keys(record)) {
+        if (key === 'frame') {
+            Object.defineProperty(sprite, key, FRAME_FIELD);
+        } else if (key === 'atlas') {
+            Object.defineProperty(sprite, key, ATLAS_FIELD);
+        } else {
+            (sprite as Record<string, unknown>)[key] = (record as Record<string, unknown>)[key];
+        }
+    }
+    liveFields.set(sprite, { frame: record.frame, atlas: record.atlas });
+    return sprite;
 };
 
 /**
@@ -173,8 +211,7 @@ export const createSprite = ((options: TSpriteOptions): TSprite => {
         ...(parallax !== undefined ? { parallax } : {}),
         ...(pivot !== undefined ? { pivot } : {}),
     };
-    const sprite = createRecord('sprite', { width, height, smooth, blend, anchor, zIndex, flipX, flipY, ...extras, visible, material, uniforms, uvOffset, uvScale, atlas, frame, texture, transform, tint, destroyed: false });
-    liveFrame(sprite);
+    const sprite = liveFrame(createRecord('sprite', { width, height, smooth, blend, anchor, zIndex, flipX, flipY, ...extras, visible, material, uniforms, uvOffset, uvScale, atlas, frame, texture, transform, tint, destroyed: false }));
     if (options.tags !== undefined && options.tags.length > 0) Object.assign(sprite, { tags: [...options.tags] });
 
     box.drawables.push(sprite);

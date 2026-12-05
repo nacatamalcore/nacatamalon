@@ -54,14 +54,25 @@ export type TMeshPipeline = {
      */
     instancedVertexArrays: WeakMap<IBuffer, { vao: WebGLVertexArrayObject; corners: IBuffer }>;
     /**
-     * The block of one model's numbers, rewritten before each draw.
+     * The numbers of every model drawn in a pass, each in its slot (`slotBytes` apart), sent in one
+     * write before the pass draws (`prepareMeshSlots`). Rewriting one small block before each model
+     * was most of what a scene of thousands of models cost here.
      */
     uniforms: WebGLBuffer;
     /**
      * The block of a scene's lights, rewritten when the scene being drawn changes.
      */
     lights: WebGLBuffer;
+    /** The same numbers as they are filled, `slotsHeld` slots of them. */
     uniformData: Float32Array;
+    /** How far apart two models' slots are, in bytes: as far as the card lets a range start. */
+    slotBytes: number;
+    /** How many slots `uniformData` has room for. */
+    slotsHeld: number;
+    /** How many slots the block on the card has room for. */
+    slotsOnCard: number;
+    /** For each item of the pass being drawn, its model's slot, or -1: not a model, or not in view. */
+    slots: Int32Array;
     lightData: Float32Array;
     samplers: { nearest: WebGLSampler; linear: WebGLSampler };
     /**
@@ -76,6 +87,42 @@ export type TMeshPipeline = {
      * One step of depth, bound when a scene casts nothing, so a model is drawn by one program.
      */
     blankShadow: WebGLTexture | null;
+    /**
+     * What a run of models drawn one after another has set (`drawMesh`, `endMeshRun`).
+     */
+    run: TMeshRun;
+    /**
+     * How many vertex arrays have been made: making one leaves none bound, which the run notes.
+     */
+    arraysMade: number;
+};
+
+/**
+ * What the models drawn one after another have left set on the card, so the next one sets only what
+ * it needs differently. Each model used to set all of it and switch it all off again, some forty
+ * calls, and a scene of thousands of models spent its frame on them, most of all on its samplers.
+ *
+ * `undefined` is not known: set before it is used. Open from a run's first model until
+ * `endMeshRun`, which leaves the card as each model used to leave it: depth, blending and culling
+ * off, nothing written to depth, no vertex array and the first unit active. Anything drawn between
+ * two models ends the run first.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TMeshRun = {
+    open: boolean;
+    /** The active unit, or -1. */
+    active: number;
+    textures: Array<WebGLTexture | null | undefined>;
+    samplers: Array<WebGLSampler | null | undefined>;
+    vao: WebGLVertexArrayObject | null | undefined;
+    cull: 'back' | 'front' | 'none' | undefined;
+    depthWrite: boolean | undefined;
+    additive: boolean | undefined;
+    /** Whether the models' two blocks are on their binding points. */
+    blocks: boolean;
 };
 
 import type { TMeshMaterials } from '../../material/mesh_materials';

@@ -3,7 +3,7 @@ import type { TFrameContext } from "../../render";
 import type { TBox } from "../../box";
 import { fillFrameContext } from "./fill_frame_context";
 import { MAX_FRAME_DELTA, MAX_STEPS_PER_FRAME } from "../../DEFAULTS";
-import { runHookUpdates as runUpdates, runLateUpdates, runMoves } from "./runHookUpdates";
+import { nextUpdateWalk, runHookUpdates as runUpdates, runLateUpdates, runMoves } from "./runHookUpdates";
 import { stepGameTransition } from "./helper/step_game_transition";
 import { pictureWithoutStep } from "./helper/picture_without_step";
 import { flushTransitionEnd } from "../../scene/flush_transition_end";
@@ -160,12 +160,12 @@ const runFrame = (store: TRuntimeStore, ctx: TFrameContext, dt: number, unscaled
                     const late: TBox[] = [];
                     const touching: TBox[] = [];
                     const moving: TBox[] = [];
-                    const reached = new Set<TBox>();
-                    runUpdates(scene, dt, undefined, late, touching, moving, reached);
+                    const walk = nextUpdateWalk();
+                    runUpdates(scene, dt, undefined, late, touching, moving, walk);
                     // The bodies the updates gave a speed, moved against the world.
                     runMoves(moving, dt, scene.time);
                     // Where every update left things, before anything reads it late: see `useCollisionBetween`.
-                    runCollisions(scene, touching, reached);
+                    runCollisions(scene, touching, walk);
                     // Once every update of the scene is over, so what is read there is where things
                     // ended up this frame: see `useLateUpdate`.
                     runLateUpdates(late, dt, scene.time);

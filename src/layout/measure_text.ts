@@ -1,6 +1,6 @@
 import { bitmapFontGlyphs } from '../loaders/bitmap_font/bitmap_font_glyphs';
 import { parsedFontOf } from '../loaders/font/font_glyphs';
-import { layoutText } from '../gameobjects/text/layout_text';
+import { layoutText, layoutTextOf } from '../gameobjects/text/layout_text';
 import { layoutFontText } from '../gameobjects/text/layout_font_text';
 import { layoutOutlineText } from '../gameobjects/text/layout_outline_text';
 import { builtinFontMeta, isBuiltinFont } from '../gameobjects/text/default_font';
@@ -79,9 +79,9 @@ export const layoutOfText = (text: TText): TTextLayout => {
             glyphs = new Map(meta.chars.map((glyph) => [glyph.char, glyph]));
             builtinGlyphs.set(font.key, glyphs);
         }
-        return layoutText(text.text, style, meta, glyphs);
+        return layoutTextOf(text, text.text, style, meta, glyphs);
     }
-    return layoutText(text.text, style, font.meta, bitmapFontGlyphs(font));
+    return layoutTextOf(text, text.text, style, font.meta, bitmapFontGlyphs(font));
 };
 
 /**

@@ -1,6 +1,6 @@
 import { type TRuntimeStore, withSceneUpdates } from '../../../store';
 import type { TBox } from '../../../box';
-import { runHookUpdates, runLateUpdates, runMoves } from '../runHookUpdates';
+import { nextUpdateWalk, runHookUpdates, runLateUpdates, runMoves } from '../runHookUpdates';
 import { runCollisions } from '../../../hitbox/run_collisions';
 import { reportFrameError } from '../report_frame_error';
 import { splashOf } from '../../../splash/behind_splash';
@@ -30,10 +30,10 @@ export const stepSplash = (store: TRuntimeStore, delta: number): void => {
             const late: TBox[] = [];
             const touching: TBox[] = [];
             const moving: TBox[] = [];
-            const reached = new Set<TBox>();
-            runHookUpdates(splash, delta, undefined, late, touching, moving, reached);
+            const walk = nextUpdateWalk();
+            runHookUpdates(splash, delta, undefined, late, touching, moving, walk);
             runMoves(moving, delta, splash.time);
-            runCollisions(splash, touching, reached);
+            runCollisions(splash, touching, walk);
             runLateUpdates(late, delta, splash.time);
         } catch (error) {
             reportFrameError(store, error);

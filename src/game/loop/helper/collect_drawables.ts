@@ -193,14 +193,14 @@ const keptPlace = (drawable: TDrawable): TTransform2d => {
  * @param snap The game's `pixelSnap`, which decides where the camera is drawn from and the pixels
  * the layer's own travel is put on.
  */
-const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, camera: TCamera2d, snap: TPixelSnap, screen: { width: number; height: number } | null | undefined): void => {
+const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, camera: TCamera2d, snap: TPixelSnap, screen: { width: number; height: number } | null | undefined, prior?: TTransform2d): void => {
     if (drawable.type === 'mesh' || drawable.type === 'particles-3d' || drawable.type === 'lines' || (drawable.type === 'custom' && drawable.space !== '2d') || drawable.type === 'particles') {
         return;
     }
     const base = drawable.worldTransform ?? drawable.transform;
     // A layer loose in the scene has no place of its own drawn each frame: it is given the one kept for
     // it, rather than a new one every frame for the collector to pick up.
-    const out = drawable.worldTransform ?? keptPlace(drawable);
+    const out = drawable.worldTransform ?? prior ?? keptPlace(drawable);
     // On screen the layer is left behind by its share of the camera's travel, and that share is what
     // is put on pixels: once, so it only ever steps one way. Placed against the camera as it is
     // drawn: rounding the layer's offset and the camera each on its own left their difference
@@ -373,12 +373,12 @@ export const inSight = (drawable: TDrawable, sight: TSight): boolean => {
  * wide held by its middle on a whole pixel has its edges on halves, and is drawn half a pixel back.
  * Turned, its edges are on no grid, and only its place is rounded.
  */
-const snapToPixels = (drawable: TDrawable, perUnit: number): void => {
+const snapToPixels = (drawable: TDrawable, perUnit: number, prior?: TTransform2d): void => {
     if (drawable.type !== 'sprite' && drawable.type !== 'text' && drawable.type !== 'nine-slice' && drawable.type !== 'tilemap' && drawable.type !== 'polygon' && drawable.type !== 'shapes') {
         return;
     }
     const base = drawable.worldTransform ?? drawable.transform;
-    const out = drawable.worldTransform ?? keptPlace(drawable);
+    const out = drawable.worldTransform ?? prior ?? keptPlace(drawable);
     const byCorner = (drawable.type === 'sprite' || drawable.type === 'text' || drawable.type === 'nine-slice')
         && unturned(base.rotation) && cornerOffset(drawable, base);
     const x = onPixels(base.x, perUnit);
@@ -581,14 +581,17 @@ export const collectDrawables = (
             continue;
         }
         const drawable = walk === null ? record : standInFor(walk, record);
+        // Where it was drawn last frame: its own, and what parallax and pixels write into again
+        // rather than looking up the place kept for it, which a frame of thousands did one by one.
+        const prior = (drawable as { worldTransform?: TTransform2d }).worldTransform;
         placeDrawable(drawable, world);
         const factor = pinned ? null : (drawable as { parallax?: { x: number; y: number } }).parallax ?? parallax;
         if (factor !== null && camera !== null) {
             // In a view of the world, its own size: a camera's `spare` is the screen's, not the view's.
-            applyParallax(drawable, factor, camera, snap, walk !== null ? null : screen);
+            applyParallax(drawable, factor, camera, snap, walk !== null ? null : screen, prior);
         }
         if (perUnit > 0) {
-            snapToPixels(drawable, perUnit);
+            snapToPixels(drawable, perUnit, prior);
         }
         // `undefined` is drawn: a drawable that never mentions it is the ordinary case, and the
         // ordinary case should not have to say anything.

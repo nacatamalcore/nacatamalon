@@ -7,9 +7,12 @@ import { toGpuTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
 import { getTextureBindGroup } from './get_texture_bind_group';
 import { batchBindGroup } from './batch_bind_group';
-import { spriteSize } from '../../shared/sprite_size';
-import { spriteUvWindow } from '../../shared/sprite_uv';
-import { spriteRepeat } from '../../shared/sprite_repeat';
+import { spriteHeight, spriteWidth } from '../../shared/sprite_size';
+import { spriteUvWindowInto } from '../../shared/sprite_uv';
+import type { TUvWindow } from '../../shared/sprite_uv';
+import { spriteRepeatInto } from '../../shared/sprite_repeat';
+import type { TSpriteRepeat } from '../../shared/sprite_repeat';
+
 import type { TSpritePipeline } from './types/t_sprite_pipeline';
 import type { TSpriteRun } from './types/t_sprite_run';
 import type { TDrawShader } from '../../interface/draw/t_draw_material';
@@ -21,6 +24,11 @@ import { pivotPlace } from '../../shared/pivot_place';
 const CENTRE = { x: 0.5, y: 0.5 };
 /** Where a sprite with a pivot is drawn from, written over sprite by sprite. */
 const pivoted = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+
+// What each sprite's window and repeat are written into, read straight back: one of each for the
+// whole frame rather than two objects per sprite.
+const uvScratch: TUvWindow = { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 };
+const repeatScratch: TSpriteRepeat = { tilesX: 1, tilesY: 1, shiftX: 0, shiftY: 0 };
 
 /**
  * Floats per sprite in the instance buffer: x, y, width, height, rotation, scaleX, scaleY,
@@ -248,19 +256,20 @@ export const writeSpriteInstances = (
                 // The window into the image, the whole of it unless the sprite says otherwise, and
                 // read backwards when it is mirrored. Shared with the other backend, so the same
                 // sprite cannot face two ways depending on who drew it.
-                const window = spriteUvWindow(item);
+                const window = spriteUvWindowInto(item, uvScratch);
 
                 // Told nothing, a sprite is the size of what it shows: one frame of a sheet, not
                 // the whole sheet. Shared with pointer hit testing, so it is touched at this size.
-                const size = spriteSize(item);
+                const width = spriteWidth(item);
+                const height = spriteHeight(item);
                 // Turned about its pivot when it has one, held by it; about its anchor otherwise.
-                const place = pivotPlace(transform, item, item.anchor ?? CENTRE, size.width, size.height, pivoted);
+                const place = pivotPlace(transform, item, item.anchor ?? CENTRE, width, height, pivoted);
                 const anchor = item.pivot ?? item.anchor ?? CENTRE;
                 const o = count * SPRITE_FLOATS;
                 data[o] = place.x;
                 data[o + 1] = place.y;
-                data[o + 2] = size.width;
-                data[o + 3] = size.height;
+                data[o + 2] = width;
+                data[o + 3] = height;
                 data[o + 4] = place.rotation;
                 data[o + 5] = place.scaleX;
                 data[o + 6] = place.scaleY;
@@ -280,7 +289,7 @@ export const writeSpriteInstances = (
                 // shader holds falls back to the screen, and `writeFrameUniforms` has said so.
                 const camera = cameraIndex[i] ?? -1;
                 data[o + 17] = camera >= 0 && camera < MAX_VIEWS - 1 ? camera + 1 : 0;
-                const repeat = spriteRepeat(item);
+                const repeat = spriteRepeatInto(item, repeatScratch);
                 data[o + 18] = repeat.tilesX;
                 data[o + 19] = repeat.tilesY;
                 data[o + 20] = repeat.shiftX;

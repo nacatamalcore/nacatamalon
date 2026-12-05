@@ -47,7 +47,7 @@ const touch = (one: TEntry, other: TEntry): boolean => {
  * carries it; under a component, the pieces made from it. Measured as `collisionBetween` measures: a
  * piece by its hitboxes that are on, or by what it draws; a sprite, text or panel by itself.
  */
-const indexMatches = (scene: TBox, wanted: ReadonlySet<TCollisionKey>, reached?: ReadonlySet<TBox>): Map<TCollisionKey, TEntry[]> => {
+const indexMatches = (scene: TBox, wanted: ReadonlySet<TCollisionKey>, walk?: number): Map<TCollisionKey, TEntry[]> => {
     const index = new Map<TCollisionKey, TEntry[]>();
     const measured = new Map<TTaggable, TEntry>();
     const note = (key: TCollisionKey, thing: TTaggable, holder: TBox): void => {
@@ -62,7 +62,7 @@ const indexMatches = (scene: TBox, wanted: ReadonlySet<TCollisionKey>, reached?:
     };
     const visit = (box: TBox): void => {
         // Born during this frame's updates: it meets things from the next one.
-        if (isGone(box) || (reached !== undefined && !reached.has(box))) return;
+        if (isGone(box) || (walk !== undefined && box.walked !== walk)) return;
         for (const tag of box.tags) if (wanted.has(tag)) note(tag, box as TTaggable, box);
         const made = componentOf(box);
         if (made !== undefined && wanted.has(made)) note(made, box as TTaggable, box);
@@ -125,13 +125,14 @@ const collideWith = (owner: TBox, listener: Extract<TCollisionListener, { kind: 
  *
  * @param scene The scene, whose things are compared.
  * @param touching The boxes the update walk noted: those with something to compare.
- * @param reached Every box the update walk reached; one born after it is left for the next frame.
+ * @param walk The number the update walk wrote on every box it reached (`TBox.walked`); one born
+ * after it is left for the next frame.
  *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const runCollisions = (scene: TBox, touching: readonly TBox[], reached?: ReadonlySet<TBox>): void => {
+export const runCollisions = (scene: TBox, touching: readonly TBox[], walk?: number): void => {
     const owners = touching.filter((box) => box.collisionCallbacks.length > 0);
     if (owners.length === 0) {
         return;
@@ -148,7 +149,7 @@ export const runCollisions = (scene: TBox, touching: readonly TBox[], reached?: 
             }
         }
     }
-    const index = indexMatches(scene, wanted, reached);
+    const index = indexMatches(scene, wanted, walk);
 
     for (const owner of owners) {
         for (const listener of [...owner.collisionCallbacks]) {

@@ -131,6 +131,12 @@ export type TMeshPipeline = {
      * One slot per model drawn this frame, not per model in the game.
      */
     meshes: { buffer: GPUBuffer; data: Float32Array; capacity: number; bindGroups: GPUBindGroup[] };
+    /**
+     * What the pass models are being drawn in already has set, so a model like the one before it
+     * does not set it all again. See `TPassState`.
+     */
+    drawState: TPassState;
 };
 
+import type { TPassState } from '../../frame/pass_state';
 import type { TMeshMaterials } from '../../material/mesh_materials';

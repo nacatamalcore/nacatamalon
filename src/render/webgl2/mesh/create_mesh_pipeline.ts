@@ -1,3 +1,4 @@
+import { newMeshRun } from './draw_meshes';
 import { compileProgram } from '../utils/compile_program';
 import { createMeshMaterials } from '../material/mesh_materials';
 import { LIGHT_UNIFORM_FLOATS, MESH_UNIFORM_FLOATS } from '../../shared';
@@ -44,6 +45,9 @@ const createBlankShadow = (gl: WebGL2RenderingContext): WebGLTexture | null => {
     gl.bindTexture(gl.TEXTURE_2D, null);
     return texture;
 };
+
+/** Room for this many models in a pass to begin with: it doubles when a pass needs more. */
+const FIRST_SLOTS = 64;
 
 export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { nearest: WebGLSampler; linear: WebGLSampler }, defaultSmooth: boolean, whiteTexture: WebGLTexture): TMeshPipeline => {
     const program = compileProgram(gl, MESH_VERTEX_GLSL, MESH_FRAGMENT_GLSL, 'mesh');
@@ -119,9 +123,13 @@ export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { neare
         return made;
     };
 
+    // Every model of a pass in one block, each in a slot of its own read through `bindBufferRange`:
+    // a slot starts where the card lets a range start, asked once here.
+    const align = Math.max(1, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number);
+    const slotBytes = Math.ceil((MESH_UNIFORM_FLOATS * 4) / align) * align;
     const uniforms = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, uniforms);
-    gl.bufferData(gl.UNIFORM_BUFFER, MESH_UNIFORM_FLOATS * 4, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.UNIFORM_BUFFER, slotBytes * FIRST_SLOTS, gl.DYNAMIC_DRAW);
 
     const lights = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, lights);
@@ -162,12 +170,18 @@ export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { neare
         instancedVertexArrays: new WeakMap(),
         uniforms,
         lights,
-        uniformData: new Float32Array(MESH_UNIFORM_FLOATS),
+        uniformData: new Float32Array(slotBytes / 4 * FIRST_SLOTS),
+        slotBytes,
+        slotsHeld: FIRST_SLOTS,
+        slotsOnCard: FIRST_SLOTS,
+        slots: new Int32Array(FIRST_SLOTS),
         lightData: new Float32Array(LIGHT_UNIFORM_FLOATS),
         samplers,
         wrapSamplers,
         defaultSmooth,
         whiteTexture,
         blankShadow: createBlankShadow(gl),
+        run: newMeshRun(),
+        arraysMade: 0,
     };
 };

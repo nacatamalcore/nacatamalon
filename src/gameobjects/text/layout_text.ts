@@ -177,3 +177,78 @@ export const layoutText = (text: string, style: TTextStyle, meta: TBitmapFontMet
 
     return alignLines(lines, style, lineHeight, scale);
 };
+
+/**
+ * A text's layout the last time it was laid out, and everything it was laid out from.
+ */
+type TKeptLayout = {
+    text: string;
+    meta: TBitmapFontMeta;
+    tracking: number;
+    glyphHeight: number;
+    glyphs: ReadonlyMap<string, TBitmapFontGlyph>;
+    fontSize: number | undefined;
+    align: TTextStyle['align'];
+    maxWidth: number | undefined;
+    letterSpacing: number | undefined;
+    lineSpacing: number | undefined;
+    layout: TTextLayout;
+};
+
+const keptLayouts = new WeakMap<object, TKeptLayout>();
+
+/**
+ * `layoutText` for a text on screen, `owner`, kept from one frame to the next: laid out again only
+ * when what it says, its font or what of its style a layout reads has changed. A text that only moves
+ * was laid out again every frame, letter by letter, by what culls it, what puts it on pixels and
+ * what draws it.
+ *
+ * The style is read field by field rather than trusted by its object, which a game changes in place.
+ * A font's `meta` is replaced, never changed, when it loads, so its identity says when it changed, and
+ * the table of letters is compared the same way; its spacing and height, the two numbers of it a
+ * layout reads, are compared as well, for a game that changes them in place. A letter's own picture
+ * changed in place inside the table is not seen: a font is changed by giving it a new `meta`.
+ *
+ * **The layout it hands back is shared**: whoever reads it must not write to it. Nothing does: a copy
+ * is made where one is handed out (`measureText`).
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const layoutTextOf = (owner: object, text: string, style: TTextStyle, meta: TBitmapFontMeta | null, glyphs: ReadonlyMap<string, TBitmapFontGlyph>): TTextLayout => {
+    if (meta === null) {
+        return EMPTY_LAYOUT;
+    }
+    const kept = keptLayouts.get(owner);
+    if (kept !== undefined
+        && kept.text === text
+        && kept.meta === meta
+        && kept.tracking === meta.tracking
+        && kept.glyphHeight === meta.glyphHeight
+        && kept.glyphs === glyphs
+        && kept.fontSize === style.fontSize
+        && kept.align === style.align
+        && kept.maxWidth === style.maxWidth
+        && kept.letterSpacing === style.letterSpacing
+        && kept.lineSpacing === style.lineSpacing) {
+        return kept.layout;
+    }
+    const layout = layoutText(text, style, meta, glyphs);
+    if (kept === undefined) {
+        keptLayouts.set(owner, { text, meta, tracking: meta.tracking, glyphHeight: meta.glyphHeight, glyphs, fontSize: style.fontSize, align: style.align, maxWidth: style.maxWidth, letterSpacing: style.letterSpacing, lineSpacing: style.lineSpacing, layout });
+    } else {
+        kept.text = text;
+        kept.meta = meta;
+        kept.tracking = meta.tracking;
+        kept.glyphHeight = meta.glyphHeight;
+        kept.glyphs = glyphs;
+        kept.fontSize = style.fontSize;
+        kept.align = style.align;
+        kept.maxWidth = style.maxWidth;
+        kept.letterSpacing = style.letterSpacing;
+        kept.lineSpacing = style.lineSpacing;
+        kept.layout = layout;
+    }
+    return layout;
+};

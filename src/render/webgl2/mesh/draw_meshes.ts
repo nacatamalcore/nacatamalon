@@ -1,4 +1,5 @@
-import { fillLightUniforms, fillMeshUniforms } from '../../shared';
+import { fillLightUniforms, fillMeshUniforms, MESH_UNIFORM_FLOATS } from '../../shared';
+import { meshInView } from '../../shared/mesh_in_view';
 import { cullOf } from '../../shared/cull_of';
 import { isTransparentMesh } from '../../shared/is_transparent_mesh';
 import { INSTANCE_BYTES, INSTANCE_LOCATION, instancesOf } from '../../shared/mesh_instances';
@@ -6,11 +7,13 @@ import { occlusionWrapOf, textureWrapOf, wrapKey } from '../../shared/texture_wr
 import { toGlBuffer } from '../resources';
 import { toGlTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
-import { MESH_EMISSIVE_UNIT, MESH_OCCLUSION_UNIT, MESH_JOINTS_UNIT, MESH_LIGHTS_BINDING, MESH_MAP_UNITS, MESH_SHADOW_UNIT, MESH_UNIFORMS_BINDING } from '../bindings';
+import { MESH_EMISSIVE_UNIT, MESH_OCCLUSION_UNIT, MESH_JOINTS_UNIT, MESH_LIGHTS_BINDING, MESH_MAP_UNITS, MESH_SHADOW_UNIT, MESH_TEXTURE_UNIT, MESH_UNIFORMS_BINDING } from '../bindings';
 import type { TCameraSpace } from '../../shared/compute_mvp_3d';
-import type { IBuffer, TDrawLight, TDrawMesh, TDrawView3d } from '../../interface';
+import type { IBuffer, TDrawMesh, TDrawView3d } from '../../interface';
+import type { TDrawItem } from '../../interface/draw/t_draw_item';
+import type { Mat4 } from '../../../math/mat4';
 import type { TShadowUniforms } from '../../shared/fill_light_uniforms';
-import type { TMeshPipeline } from './types/t_mesh_pipeline';
+import type { TMeshPipeline, TMeshRun } from './types/t_mesh_pipeline';
 
 /**
  * The vertex array for a shape, made the first time it is drawn.
@@ -58,6 +61,7 @@ export const vertexArrayFor = (gl: WebGL2RenderingContext, meshes: TMeshPipeline
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, toGlBuffer(geometry.indexBuffer));
         gl.bindVertexArray(null);
+        meshes.arraysMade++;
         meshes.instancedVertexArrays.set(many.buffer, { vao, corners: geometry.vertexBuffer });
         return vao;
     }
@@ -76,6 +80,7 @@ export const vertexArrayFor = (gl: WebGL2RenderingContext, meshes: TMeshPipeline
     bindCorners(gl, geometry as TShape, bends);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, toGlBuffer(geometry.indexBuffer));
     gl.bindVertexArray(null);
+    meshes.arraysMade++;
 
     held.set(geometry.vertexBuffer, vao);
     return vao;
@@ -174,12 +179,177 @@ export const bindMaterialMaps = (gl: WebGL2RenderingContext, meshes: TMeshPipeli
     });
 };
 
+/** The units a model reads, the last one included: textures and samplers are kept for each. */
+const UNITS = MESH_OCCLUSION_UNIT + 1;
+
+/**
+ * A run with nothing open.
+ *
+ * @internal
+ */
+export const newMeshRun = (): TMeshRun => ({
+    open: false,
+    active: -1,
+    textures: new Array(UNITS).fill(undefined),
+    samplers: new Array(UNITS).fill(undefined),
+    vao: undefined,
+    cull: undefined,
+    depthWrite: undefined,
+    additive: undefined,
+    blocks: false,
+});
+
+/**
+ * Opens a run of models: what every model draws with, set once, and nothing of the rest known.
+ */
+const openRun = (gl: WebGL2RenderingContext, run: TMeshRun): void => {
+    if (run.open) {
+        return;
+    }
+    run.open = true;
+    run.active = -1;
+    run.textures.fill(undefined);
+    run.samplers.fill(undefined);
+    run.vao = undefined;
+    run.cull = undefined;
+    run.depthWrite = undefined;
+    run.additive = undefined;
+    run.blocks = false;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    // Straight alpha, the same blend the WebGPU pipeline is built with and the same one sprites,
+    // maps and particles switch on here.
+    //
+    // A model is the only thing in this backend that was drawing without it, which made every model
+    // opaque on this card and blended on the other: `alpha` on a material did nothing, a shader
+    // that returned anything but 1 was ignored, and a blob shadow's disc came out as a hard black
+    // ellipse instead of a soft one. None of that looks like a missing state, which is why it
+    // survived: it looks like the alpha being wrong.
+    gl.enable(gl.BLEND);
+};
+
+/**
+ * Ends a run of models, leaving the card as each model used to leave it for whatever is drawn next:
+ * depth, culling and blending off, straight alpha, nothing written to depth, no vertex array, and
+ * the first unit active. Everything else in this backend is drawn without them, and a leftover
+ * setting would show up somewhere else entirely. Nothing to do when no run is open.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const endMeshRun = (gl: WebGL2RenderingContext, meshes: TMeshPipeline): void => {
+    const run = meshes.run;
+    if (!run.open) {
+        return;
+    }
+    run.open = false;
+    // Left as straight alpha, so a plugin's drawing after a model that adds does not add too.
+    if (run.additive !== false) {
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.depthMask(false);
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0);
+    // Pointing a model at its slot binds the block here too.
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+};
+
+const useUnit = (gl: WebGL2RenderingContext, run: TMeshRun, unit: number): void => {
+    if (run.active !== unit) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        run.active = unit;
+    }
+};
+
+const bindUnit = (gl: WebGL2RenderingContext, run: TMeshRun, unit: number, texture: WebGLTexture | null): void => {
+    if (run.textures[unit] !== texture) {
+        useUnit(gl, run, unit);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        run.textures[unit] = texture;
+    }
+};
+
+const bindUnitSampler = (gl: WebGL2RenderingContext, run: TMeshRun, unit: number, sampler: WebGLSampler | null): void => {
+    if (run.samplers[unit] !== sampler) {
+        gl.bindSampler(unit, sampler);
+        run.samplers[unit] = sampler;
+    }
+};
+
+/**
+ * Works out the numbers of every model of a pass the pass will draw, each into a slot of its own,
+ * and sends them in one write before anything of the pass is drawn: a model then only points at its
+ * slot (`drawMesh`). One left out by its view is given no slot (-1 in `meshes.slots`), and the pass
+ * skips it as it used to, by the same test.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const prepareMeshSlots = (
+    gl: WebGL2RenderingContext,
+    meshes: TMeshPipeline,
+    drawables: readonly TDrawItem[],
+    viewIndex: readonly number[],
+    spaces: readonly TCameraSpace[],
+    judges: readonly Mat4[],
+    views3d: readonly TDrawView3d[],
+    flat: TCameraSpace,
+): void => {
+    if (meshes.slots.length < drawables.length) {
+        let room = meshes.slots.length;
+        while (room < drawables.length) room *= 2;
+        meshes.slots = new Int32Array(room);
+    }
+    const stride = meshes.slotBytes / 4;
+    let count = 0;
+    for (let i = 0; i < drawables.length; i++) {
+        const item = drawables[i]!;
+        if (item.type !== 'mesh') {
+            meshes.slots[i] = -1;
+            continue;
+        }
+        // Nothing of it on this view's screen: skipped before it costs a thing. Per view, because
+        // what one camera leaves out another can see.
+        const index = viewIndex[i] ?? -1;
+        const space = spaces[index] ?? flat;
+        if (!meshInView(item, judges[index] ?? flat.viewProjection, space)) {
+            meshes.slots[i] = -1;
+            continue;
+        }
+        if (count === meshes.slotsHeld) {
+            const grown = new Float32Array(meshes.uniformData.length * 2);
+            grown.set(meshes.uniformData);
+            meshes.uniformData = grown;
+            meshes.slotsHeld *= 2;
+        }
+        // The depth range is already dealt with: this card's runs from -1 to 1 where the other's runs
+        // from 0 to 1, and the fix is a multiplication from the left, so it was folded into the
+        // camera once for the whole pass instead of being applied to every model's matrix in turn.
+        fillMeshUniforms(meshes.uniformData, count * stride, item, space, views3d[index]?.lights ?? []);
+        meshes.slots[i] = count++;
+    }
+    if (count === 0) {
+        return;
+    }
+    gl.bindBuffer(gl.UNIFORM_BUFFER, meshes.uniforms);
+    if (meshes.slotsOnCard < meshes.slotsHeld) {
+        gl.bufferData(gl.UNIFORM_BUFFER, meshes.slotsHeld * meshes.slotBytes, gl.DYNAMIC_DRAW);
+        meshes.slotsOnCard = meshes.slotsHeld;
+    }
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, meshes.uniformData, 0, (count - 1) * stride + MESH_UNIFORM_FLOATS);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+};
+
 /**
  * Draws one model.
  *
- * Depth and the throwing away of back faces are switched on around the draw and off again after,
- * because everything else in this backend is drawn without them and a leftover setting would show
- * up somewhere else entirely.
+ * Part of a run of models (`TMeshRun`): it sets only what differs from the model before it, and the
+ * run is ended (`endMeshRun`) before anything else is drawn.
  *
  * @internal
  * @since 1.0.0
@@ -190,13 +360,19 @@ export const drawMesh = (
     meshes: TMeshPipeline,
     mesh: TDrawMesh,
     space: TCameraSpace,
-    lights: readonly TDrawLight[],
     width: number,
     height: number,
     time: number,
-    shadowMap: WebGLTexture | null = null,
+    shadowMap: WebGLTexture | null,
+    slot: number,
 ): boolean => {
+    const run = meshes.run;
+    const made = meshes.arraysMade;
     const vao = vertexArrayFor(gl, meshes, mesh);
+    // Making one left none bound.
+    if (meshes.arraysMade !== made) {
+        run.vao = null;
+    }
     if (vao === null || mesh.geometry === null || mesh.geometry.indexCount === 0) {
         return false;
     }
@@ -207,15 +383,6 @@ export const drawMesh = (
     if ((instancesOf(mesh)?.count ?? 1) <= 0) {
         return false;
     }
-
-    // The depth range is already dealt with: this card's runs from -1 to 1 where the other's runs
-    // from 0 to 1, and the fix is a multiplication from the left, so it was folded into the camera
-    // once for the whole pass instead of being applied to every model's matrix in turn.
-    fillMeshUniforms(meshes.uniformData, 0, mesh, space, lights);
-
-    gl.bindBuffer(gl.UNIFORM_BUFFER, meshes.uniforms);
-    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, meshes.uniformData);
-    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
 
     // Drawn as many: its vertex array already points at the run of its instances.
     const many = instancesOf(mesh);
@@ -261,85 +428,100 @@ export const drawMesh = (
         const set = secondUv ? meshes.secondUv(cull) : cull === 'back' ? meshes : meshes.sided(cull);
         gl.useProgram(bends ? set.skinnedProgram : set.program);
     }
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms);
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, MESH_LIGHTS_BINDING, meshes.lights);
+    // Depth tested, blended: set once for the run.
+    openRun(gl, run);
+    if (!run.blocks) {
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, MESH_LIGHTS_BINDING, meshes.lights);
+        run.blocks = true;
+    }
+    // Its numbers, sent with the pass's (`prepareMeshSlots`).
+    gl.bindBufferRange(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms, slot * meshes.slotBytes, MESH_UNIFORM_FLOATS * 4);
 
     if (effect !== null) {
         meshes.materials.bind(effect, surface.uniforms ?? {}, null, time, width, height, surface.uvTransform);
         bindMaterialMaps(gl, meshes, surface, effect.mapNames);
+        // Its maps were bound on their own units, past what the run knows.
+        run.active = -1;
+        for (const unit of MESH_MAP_UNITS) {
+            run.textures[unit] = undefined;
+            run.samplers[unit] = undefined;
+        }
     }
 
     if (bends) {
-        gl.activeTexture(gl.TEXTURE0 + MESH_JOINTS_UNIT);
-        gl.bindTexture(gl.TEXTURE_2D, meshes.joints.upload(mesh.skeleton!));
+        // Filled on this unit, which leaves it bound to nothing: bound again straight after.
+        useUnit(gl, run, MESH_JOINTS_UNIT);
+        const bones = meshes.joints.upload(mesh.skeleton!);
+        run.textures[MESH_JOINTS_UNIT] = undefined;
+        bindUnit(gl, run, MESH_JOINTS_UNIT, bones);
         // Read by position, never sampled, so no sampler must be left over one of the 2D's.
-        gl.bindSampler(MESH_JOINTS_UNIT, null);
+        bindUnitSampler(gl, run, MESH_JOINTS_UNIT, null);
     }
 
     // The map, or one step of depth when there is none. Always one of the two: a comparing sampler
     // with nothing bound is undefined on this card rather than blank.
-    gl.activeTexture(gl.TEXTURE0 + MESH_SHADOW_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, shadowMap ?? meshes.blankShadow);
+    bindUnit(gl, run, MESH_SHADOW_UNIT, shadowMap ?? meshes.blankShadow);
     // Its own comparison lives on the texture, so no sampler object must be left over it.
-    gl.bindSampler(MESH_SHADOW_UNIT, null);
+    bindUnitSampler(gl, run, MESH_SHADOW_UNIT, null);
 
     const ready = mesh.material.texture !== null && mesh.material.texture.status === 'ready' && mesh.material.texture.gpu !== null;
     const texture = ready ? toGlTexture(mesh.material.texture!.gpu!) : null;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texture ?? meshes.whiteTexture);
+    bindUnit(gl, run, MESH_TEXTURE_UNIT, texture ?? meshes.whiteTexture);
     // Read the way it asked: its filter, and what it does past its edge each way.
     const { u, v } = textureWrapOf(mesh.material);
     const sampler = meshes.wrapSamplers.get(wrapKey((mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest', u, v))!;
-    gl.bindSampler(0, sampler);
+    bindUnitSampler(gl, run, MESH_TEXTURE_UNIT, sampler);
 
     // The picture its glow comes through, read the same way. White when there is none or it has
     // not arrived; in that second case the glow was already written as black with the uniforms, so
     // the white never spreads it over the whole model.
     const glow = mesh.material.emissiveTexture;
     const glowReady = glow !== null && glow !== undefined && glow.status === 'ready' && glow.gpu !== null;
-    gl.activeTexture(gl.TEXTURE0 + MESH_EMISSIVE_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, glowReady ? toGlTexture(glow.gpu!) : meshes.whiteTexture);
-    gl.bindSampler(MESH_EMISSIVE_UNIT, sampler);
+    bindUnit(gl, run, MESH_EMISSIVE_UNIT, glowReady ? toGlTexture(glow.gpu!) : meshes.whiteTexture);
+    bindUnitSampler(gl, run, MESH_EMISSIVE_UNIT, sampler);
 
     // Where the light from all around is kept out. White when there is none or it has not arrived,
     // which is wide open.
-    gl.activeTexture(gl.TEXTURE0 + MESH_OCCLUSION_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, creaseReady ? toGlTexture(crease.gpu!) : meshes.whiteTexture);
+    bindUnit(gl, run, MESH_OCCLUSION_UNIT, creaseReady ? toGlTexture(crease.gpu!) : meshes.whiteTexture);
     // Its own edges, which a model file may give it apart from the colour's; the same filter.
     const shutWrap = occlusionWrapOf(mesh.material);
-    gl.bindSampler(MESH_OCCLUSION_UNIT, meshes.wrapSamplers.get(wrapKey((mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest', shutWrap.u, shutWrap.v))!);
-    gl.activeTexture(gl.TEXTURE0);
+    bindUnitSampler(gl, run, MESH_OCCLUSION_UNIT, meshes.wrapSamplers.get(wrapKey((mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest', shutWrap.u, shutWrap.v))!);
 
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LESS);
     // A see-through model is still hidden by what is in front of it, but writes nothing: it is drawn
     // after everything solid, and its distance would throw away whatever comes later behind it.
-    gl.depthMask(!isTransparentMesh(mesh));
-    // The side the material throws away, or neither.
-    if (cull === 'none') {
-        gl.disable(gl.CULL_FACE);
-    } else {
-        gl.enable(gl.CULL_FACE);
-        gl.cullFace(cull === 'front' ? gl.FRONT : gl.BACK);
+    const depthWrite = !isTransparentMesh(mesh);
+    if (run.depthWrite !== depthWrite) {
+        gl.depthMask(depthWrite);
+        run.depthWrite = depthWrite;
     }
-    // Straight alpha, the same blend the WebGPU pipeline is built with and the same one sprites,
-    // maps and particles switch on here.
-    //
-    // A model is the only thing in this backend that was drawing without it, which made every model
-    // opaque on this card and blended on the other: `alpha` on a material did nothing, a shader
-    // that returned anything but 1 was ignored, and a blob shadow's disc came out as a hard black
-    // ellipse instead of a soft one. None of that looks like a missing state, which is why it
-    // survived: it looks like the alpha being wrong.
-    gl.enable(gl.BLEND);
+    // The side the material throws away, or neither.
+    if (run.cull !== cull) {
+        if (cull === 'none') {
+            gl.disable(gl.CULL_FACE);
+        } else {
+            if (run.cull === undefined || run.cull === 'none') {
+                gl.enable(gl.CULL_FACE);
+            }
+            gl.cullFace(cull === 'front' ? gl.FRONT : gl.BACK);
+        }
+        run.cull = cull;
+    }
     // One that adds its colour (`blend: 'additive'`) adds it as far as its alpha says and leaves the
     // alpha behind it alone, as additive sprites and particles do; it is already drawn see-through.
-    if (mesh.material.blend === 'additive') {
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
-    } else {
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const additive = mesh.material.blend === 'additive';
+    if (run.additive !== additive) {
+        if (additive) {
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
+        } else {
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        }
+        run.additive = additive;
     }
 
-    gl.bindVertexArray(vao);
+    if (run.vao !== vao) {
+        gl.bindVertexArray(vao);
+        run.vao = vao;
+    }
     // Wide triangle points are part of WebGL2 itself: it was WebGL1 that needed an extension asked
     // for, and this backend would not be running at all without the one that has them.
     const indexType = mesh.geometry.indexType === 'uint32' ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
@@ -348,15 +530,5 @@ export const drawMesh = (
     } else {
         gl.drawElements(gl.TRIANGLES, mesh.geometry.indexCount, indexType, 0);
     }
-    gl.bindVertexArray(null);
-
-    // Left as straight alpha, so a plugin's drawing after a model that adds does not add too.
-    if (mesh.material.blend === 'additive') {
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    }
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.depthMask(false);
     return true;
 };

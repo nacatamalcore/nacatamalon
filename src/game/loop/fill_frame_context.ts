@@ -86,6 +86,39 @@ const inDepth = (drawable: TDrawable | TDrawSprite): boolean =>
  */
 const layerRank = (drawable: TDrawable): number => (inDepth(drawable) ? 0 : 1);
 
+/** The kinds `kindsIn` tells apart: each one a step of the frame walks the list for. */
+const KIND_DEPTH = 1;
+const KIND_MESH = 2;
+const KIND_PARTICLES = 4;
+const KIND_TILEMAP = 8;
+const KIND_SHAPE = 16;
+const KIND_LINES = 32;
+const KIND_CUSTOM = 64;
+const KIND_PARTS = 128;
+
+/**
+ * Which kinds the drawables from `start` on are, as `KIND_` bits: one walk, so the steps a scene
+ * has nothing for are not each a walk of their own.
+ */
+const kindsIn = (drawables: ReadonlyArray<TDrawable | TDrawSprite>, start: number): number => {
+    let kinds = 0;
+    for (let i = start; i < drawables.length; i++) {
+        const drawable = drawables[i];
+        switch (drawable.type) {
+            case 'sprite': continue;
+            case 'mesh': kinds |= KIND_MESH | KIND_DEPTH; break;
+            case 'particles': kinds |= KIND_PARTICLES; break;
+            case 'particles-3d': kinds |= KIND_PARTICLES | KIND_DEPTH; break;
+            case 'tilemap': kinds |= KIND_TILEMAP; break;
+            case 'polygon': case 'shapes': kinds |= KIND_SHAPE; break;
+            case 'lines': kinds |= KIND_LINES | KIND_DEPTH; break;
+            case 'custom': kinds |= KIND_CUSTOM | (drawable.space !== '2d' ? KIND_DEPTH : 0); break;
+            case 'text': case 'nine-slice': kinds |= KIND_PARTS; break;
+        }
+    }
+    return kinds;
+};
+
 /**
  * Whether a drawable blends over what is behind it in depth, and so is drawn after the solid models,
  * furthest first: a see-through model, or particles in space, which are always blended.
@@ -136,6 +169,10 @@ let sortZ = new Float64Array(256);
 let sortRank = new Uint8Array(256);
 let sortDepth = new Float64Array(256);
 const sortOrder: number[] = [];
+let sortKeys = new Float64Array(256);
+/** How many places a key tells apart (2^24), and half the whole numbers it holds a `zIndex` of (2^20). */
+const KEY_PLACES = 16777216;
+const KEY_Z_HALF = 1048576;
 const sortDrawables: TDrawable[] = [];
 const sortCameras: number[] = [];
 const sortLevels: Array<TMaskLevel | null> = [];
@@ -197,13 +234,26 @@ const sortSceneByZIndex = (drawables: TDrawable[], cameraIndex: number[], start:
     const rank = sortRank;
     const depth = sortDepth;
     let seeThrough = false;
+    // Whether they are in order already, seen as they are read: with no glass the depth is nought
+    // and the comparison below is these two numbers alone. Glass is looked at again after its depth.
+    let ordered = true;
+    // Whether every number is a whole one a key can hold (see the sort below).
+    let whole = true;
     for (let i = 0; i < count; i++) {
         const drawable = drawables[start + i];
         const glass = blendsOver(drawable);
-        z[i] = sortedAs(drawable).zIndex ?? 0;
+        const zi = sortedAs(drawable).zIndex ?? 0;
+        z[i] = zi;
         rank[i] = layerRank(drawable) * 2 + (glass ? 1 : 0);
         depth[i] = 0;
         seeThrough = seeThrough || glass;
+        if (ordered && i > 0) {
+            ordered = (z[i - 1] - zi || rank[i - 1] - rank[i]) <= 0;
+        }
+        whole = whole && Number.isInteger(zi) && zi >= -KEY_Z_HALF && zi < KEY_Z_HALF;
+    }
+    if (ordered && !seeThrough) {
+        return;
     }
     if (seeThrough) {
         computeView(camera, sortView);
@@ -218,7 +268,8 @@ const sortSceneByZIndex = (drawables: TDrawable[], cameraIndex: number[], start:
     // so the tree often lists them in the order of their numbers already. Seeing that is one pass,
     // and then nothing is copied or written back. One built otherwise (a HUD made first, a map's
     // `'under'` layer added after the sprites on it) is sorted every frame, as it always was.
-    let inOrder = true;
+    // Only glass is left to look at: without it, the pass above already said they are not in order.
+    let inOrder = seeThrough;
     for (let i = 1; i < count && inOrder; i++) {
         inOrder = before(i - 1, i) <= 0;
     }
@@ -228,10 +279,30 @@ const sortSceneByZIndex = (drawables: TDrawable[], cameraIndex: number[], start:
 
     const order = sortOrder;
     order.length = count;
-    for (let i = 0; i < count; i++) {
-        order[i] = i;
+    if (!seeThrough && whole && count < KEY_PLACES) {
+        // Sorted as plain numbers, by the engine's own sort, rather than through a comparison it has
+        // to call back thousands of times: each key is the number, then the rank, then where it
+        // was, so equal ones keep the order they were made in, exactly as the stable sort keeps it.
+        // Under 2^48 every key is a whole number a double holds exactly.
+        if (sortKeys.length < count) {
+            let room = sortKeys.length;
+            while (room < count) room *= 2;
+            sortKeys = new Float64Array(room);
+        }
+        const keys = sortKeys.subarray(0, count);
+        for (let i = 0; i < count; i++) {
+            keys[i] = ((z[i] + KEY_Z_HALF) * 4 + rank[i]) * KEY_PLACES + i;
+        }
+        keys.sort();
+        for (let i = 0; i < count; i++) {
+            order[i] = keys[i] % KEY_PLACES;
+        }
+    } else {
+        for (let i = 0; i < count; i++) {
+            order[i] = i;
+        }
+        order.sort(before);
     }
-    order.sort(before);
     // Copied out before any is written back, since the order reads the lists as they were.
     const sortedDrawables = sortDrawables;
     const sortedCameras = sortCameras;
@@ -881,7 +952,10 @@ const gatherTree = (
 
     // The scene's own way of seeing and lighting its models, worked out only when it has any:
     // a 2D game never pays for a walk looking for lamps it does not have.
-    const view = drawables.slice(start).some(inDepth) ? views3d.length : -1;
+    // Which kinds this scene has, in one look: each step below walks the whole list for its own kind,
+    // and a scene of thousands of sprites has none of them to step.
+    const kinds = kindsIn(drawables, start);
+    const view = (kinds & KIND_DEPTH) !== 0 ? views3d.length : -1;
     let lighting: TSceneLighting | null = null;
     // Its own style, the world's when it is a view of one, its scene's when it is a picture with a
     // world of its own, or the game's.
@@ -893,11 +967,19 @@ const gatherTree = (
         const seenThrough = viewport?.camera3d ?? root.camera3d;
         views3d.push({ camera: drawnThrough(seenThrough, camera2d), cullingCamera: skippedBy(seenThrough, camera2d), lights: lighting.lights, ambient: lighting.ambient, ground: lighting.ground, fog, style });
     }
-    for (let i = start; i < drawables.length; i++) {
-        viewIndex[i] = inDepth(drawables[i]) ? view : -1;
+    if (view < 0) {
+        for (let i = start; i < drawables.length; i++) {
+            viewIndex[i] = -1;
+        }
+    } else {
+        for (let i = start; i < drawables.length; i++) {
+            viewIndex[i] = inDepth(drawables[i]) ? view : -1;
+        }
     }
 
-    poseSkeletons(drawables, start);
+    if ((kinds & KIND_MESH) !== 0) {
+        poseSkeletons(drawables, start);
+    }
 
     // What each is drawn over, worked out on the drawings themselves, by their objects and their
     // kinds: before an emitter, a map layer, a shape, lines or a plugin's drawing is swapped for what
@@ -912,7 +994,9 @@ const gatherTree = (
     // A second look in the same frame (a capture, a preview) shows what this one stepped instead.
     // Flat ones on the pixels the sprites of this pass are on, by the camera they are measured by.
     const particlePixels = { perUnit: pixelsPerUnit(snapping, measuredBy), camera: sceneCamera, unlitCamera };
-    if (again) {
+    if ((kinds & KIND_PARTICLES) === 0) {
+        // None here to step or to look at again.
+    } else if (again) {
         lookAgainAtParticles(drawables as TDrawable[], cameraIndex, start, particlePixels);
     } else {
         stepSceneParticles(drawables as TDrawable[], cameraIndex, start, rootOf(root).paused ? 0 : delta, colliders, particlePixels);
@@ -920,21 +1004,39 @@ const gatherTree = (
 
     // After the walk too, and for the same reason an emitter needs it: a layer's corners live
     // beside the record, so something has to hand the backend both halves at once.
-    stepSceneTilemaps(drawables as TDrawable[], start);
+    if ((kinds & KIND_TILEMAP) !== 0) {
+        stepSceneTilemaps(drawables as TDrawable[], start);
+    }
     // And a shape, drawn as a map layer of its own triangles, rebuilt as its corners are now.
-    stepScenePolygons(drawables as TDrawable[], start, drawingWith!);
+    if ((kinds & KIND_SHAPE) !== 0) {
+        stepScenePolygons(drawables as TDrawable[], start, drawingWith!);
+    }
 
     // After the walk as well: a set of lines follows its object, and is placed in the world here.
-    stepSceneLines(drawables as TDrawable[], start);
+    if ((kinds & KIND_LINES) !== 0) {
+        stepSceneLines(drawables as TDrawable[], start);
+    }
     // And a drawing of a kind a plugin registered: its kind gets it ready, once it is placed, and
     // standing upright where the scene's models are seen through the 2D camera.
     const seenFlat = viewport?.camera3d ?? root.camera3d;
-    stepSceneCustom(drawables as TDrawable[], start, seenFlat !== null && followsFlat(seenFlat));
+    if ((kinds & KIND_CUSTOM) !== 0) {
+        stepSceneCustom(drawables as TDrawable[], start, seenFlat !== null && followsFlat(seenFlat));
+    }
 
     // After the sort, so a text or a nine-slice moves as one block and its parts stay together.
-    expandSceneIntoSprites(drawables, cameraIndex, start, viewIndex, levels, lists.over);
+    if ((kinds & KIND_PARTS) !== 0) {
+        expandSceneIntoSprites(drawables, cameraIndex, start, viewIndex, levels, lists.over);
+    }
 
-    const models = drawables.slice(start).filter(inDepth);
+    // Every step keeps the kind of what it swaps in, so a scene with nothing in depth still has none.
+    const models: Array<TDrawable | TDrawSprite> = [];
+    if ((kinds & KIND_DEPTH) !== 0) {
+        for (let i = start; i < drawables.length; i++) {
+            if (inDepth(drawables[i])) {
+                models.push(drawables[i]);
+            }
+        }
+    }
     if (modelsOffScreen !== null) {
         models.push(...modelsOffScreen);
     }

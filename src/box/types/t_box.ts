@@ -202,6 +202,15 @@ export type TBox = {
      */
     time: number;
     /**
+     * The number of the last update walk that reached it (`nextUpdateWalk`): a box the walk of this
+     * frame did not reach, one born during its updates, meets things in the collisions from the next
+     * one. A number written as the walk passes rather than a set of every box, which cost a frame of
+     * thousands of boxes more than their updates did. Runtime only.
+     *
+     * @internal
+     */
+    walked: number;
+    /**
      * Only meaningful on a scene root: every asset the scene's body asked for, ready or not, in the
      * order asked. What `useLoadProgress()` counts. Runtime only.
      */

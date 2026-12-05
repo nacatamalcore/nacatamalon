@@ -136,14 +136,27 @@ describe('updatePixelTexture', () => {
         expect(renderer.dataUpdates).toHaveLength(0);
     });
 
-    it('refuses a texture it did not make', () => {
-        const { store } = createTestGame();
-        let loaded!: TTexture;
-        startTestScene(store, 'S', () => {
-            loaded = useLoadTexture({ src: '/hero.png' });
-            return createScene();
-        });
-        expect(() => updatePixelTexture(loaded)).toThrow(/not made by createPixelTexture/);
+    it('refuses a texture it did not make', async () => {
+        // Answered here rather than asked of the network: a request that fails on its own, after the
+        // test, is counted against whichever test is running then.
+        const original = globalThis.fetch;
+        globalThis.fetch = (async () => new Response(null, { status: 404 })) as unknown as typeof fetch;
+        const warn = console.warn;
+        console.warn = () => {};
+        try {
+            const { store } = createTestGame();
+            let loaded!: TTexture;
+            startTestScene(store, 'S', () => {
+                loaded = useLoadTexture({ src: '/hero.png' });
+                return createScene();
+            });
+            expect(() => updatePixelTexture(loaded)).toThrow(/not made by createPixelTexture/);
+            // Let the load end, as an error, before the network is given back.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        } finally {
+            globalThis.fetch = original;
+            console.warn = warn;
+        }
     });
 });
 

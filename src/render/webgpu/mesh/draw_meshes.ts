@@ -5,6 +5,7 @@ import { addingTwinOf } from './pipeline_state';
 import { instancesOf } from '../../shared/mesh_instances';
 import { occlusionWrapOf, textureWrapOf, wrapKey } from '../../shared/texture_wrap';
 import { toGpuBuffer } from '../resources';
+import { groupSetElsewhere, setGroupOnce, setIndexOnce, setPipelineOnce, setVertexOnce } from '../frame/pass_state';
 import { toGpuTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
 import { LIGHT_STRIDE, MESH_STRIDE } from './create_mesh_pipeline';
@@ -176,6 +177,21 @@ export const reserveMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, neede
 };
 
 /**
+ * Sends the models' numbers filled since the last send, slots `from` to `to`, in one write. Called
+ * before the pass that reads them is submitted: the queue runs a write before any submit made after
+ * it, so the card reads exactly what a write per model would have left there.
+ *
+ * @internal
+ */
+export const flushMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, from: number, to: number): void => {
+    if (to <= from) {
+        return;
+    }
+    const floats = MESH_STRIDE / 4;
+    device.queue.writeBuffer(meshes.meshes.buffer, from * MESH_STRIDE, meshes.meshes.data, from * floats, (to - from - 1) * floats + MESH_UNIFORM_FLOATS);
+};
+
+/**
  * The group pointing at one skeleton's bones, made the first time they are drawn.
  *
  * Remade when the run of bones is a different one, which happens when a rig changed size: the group
@@ -239,8 +255,9 @@ export const drawMesh = (
     const at = slot * MESH_STRIDE / 4;
     // Written at an offset rather than through a slice of it: a slice is an object, and one per
     // model per frame is the last thing this path was still making.
+    // Only filled here: the pass sends every slot it filled in one write (`flushMeshSlots`), before
+    // it is submitted. A write per model was the most expensive thing a scene of many models did.
     fillMeshUniforms(meshes.meshes.data, at, mesh, space, lights);
-    device.queue.writeBuffer(meshes.meshes.buffer, slot * MESH_STRIDE, meshes.meshes.data, at, MESH_UNIFORM_FLOATS);
 
     if (meshes.meshes.bindGroups[slot] === undefined) {
         meshes.meshes.bindGroups[slot] = device.createBindGroup({
@@ -305,38 +322,41 @@ export const drawMesh = (
     if (surface.blend === 'additive') {
         pipeline = addingTwinOf(device, pipeline);
     }
-    pass.setPipeline(pipeline);
+    const state = meshes.drawState;
+    setPipelineOnce(state, pass, pipeline);
     // Its own scene's lights. A model always belongs to one: a scene with models had its lighting
     // worked out when the frame was put together.
-    pass.setBindGroup(0, meshes.lights.bindGroups[Math.max(viewSlot, 0)]);
-    pass.setBindGroup(1, textureBindGroup(device, meshes, mesh));
-    pass.setBindGroup(2, meshes.meshes.bindGroups[slot]);
-    pass.setVertexBuffer(0, toGpuBuffer(geometry.vertexBuffer));
-    pass.setVertexBuffer(1, toGpuBuffer(geometry.colorBuffer));
+    setGroupOnce(state, pass, 0, meshes.lights.bindGroups[Math.max(viewSlot, 0)]!);
+    setGroupOnce(state, pass, 1, textureBindGroup(device, meshes, mesh));
+    setGroupOnce(state, pass, 2, meshes.meshes.bindGroups[slot]!);
+    setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
+    setVertexOnce(state, pass, 1, toGpuBuffer(geometry.colorBuffer));
 
     if (bends) {
-        pass.setVertexBuffer(2, toGpuBuffer(geometry.skinBuffer!));
+        setVertexOnce(state, pass, 2, toGpuBuffer(geometry.skinBuffer!));
     }
     if (secondUv) {
-        pass.setVertexBuffer(bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
+        setVertexOnce(state, pass, bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
     }
     if (effect !== null) {
         // The detail run, which only a material's pipeline reads: after the bones when it bends.
-        pass.setVertexBuffer(bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
+        setVertexOnce(state, pass, bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
         // The same group number the built-in pipeline keeps the bones in. A material on a model
         // that bends carries the bones in this group of its own, beside its uniforms and maps.
         const joints = bends ? meshes.joints.upload(mesh.skeleton!) : null;
         const bound = meshes.materials.bind(effect, surface, meshes.defaultSmooth, null, time, width, height, joints);
+        // Set every time, with its offset: not remembered.
         pass.setBindGroup(meshes.materials.group, bound.group, [bound.offset]);
+        groupSetElsewhere(state, meshes.materials.group);
     } else if (bends) {
-        pass.setBindGroup(3, jointBindGroup(device, meshes, mesh.skeleton!));
+        setGroupOnce(state, pass, 3, jointBindGroup(device, meshes, mesh.skeleton!));
     }
 
-    pass.setIndexBuffer(toGpuBuffer(geometry.indexBuffer), geometry.indexType);
+    setIndexOnce(state, pass, toGpuBuffer(geometry.indexBuffer), geometry.indexType);
     if (many !== null) {
         // After everything its corners have: the detail run when a material or a second picture
         // coordinate reads it.
-        pass.setVertexBuffer(effect !== null || secondUv ? 3 : 2, toGpuBuffer(many.buffer!));
+        setVertexOnce(state, pass, effect !== null || secondUv ? 3 : 2, toGpuBuffer(many.buffer!));
         pass.drawIndexed(geometry.indexCount, many.count);
         return true;
     }

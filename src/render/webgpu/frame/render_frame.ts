@@ -25,7 +25,8 @@ import { findShadowSources, lightSpaceMatrix, reportCastersOutside, SPARE_SHADOW
 import { NO_EYE } from '../../shared/eye';
 import { cameraSpacesFor, fillCameraSpace, newCameraSpace } from '../../shared/compute_mvp_3d';
 import { cullingMatricesFor, meshInView } from '../../shared/mesh_in_view';
-import { drawMesh, reserveMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
+import { drawMesh, flushMeshSlots, reserveMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
+import { forgetPassState } from './pass_state';
 import { createMaskPipelines } from '../mask/mask_pipelines';
 import { applyStencil, drawFilterLayer, drawMaskLayer, drawMaskRun } from '../mask/draw_masks';
 import type { TDrawStencil } from '../../interface/draw/t_draw_stencil';
@@ -206,6 +207,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 map: map.view,
             });
         });
+        pipeline.flush(casterSlot);
         if (hooked > 0) {
             gpu.device.queue.submit([encoder.finish()]);
             encoder = gpu.device.createCommandEncoder();
@@ -381,6 +383,8 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         let run = 0;
         let layerSlot = 0;
         let meshSlot = 0;
+        // The models' slots filled and not yet sent: sent in one write before the pass is submitted.
+        let sentSlots = 0;
         let spritesReady = false;
         // The halo of a filter laid with depth may wait until the solid models straight after it are
         // drawn: see `deepLayerOrder`. The layers waiting, in the order they are laid, with the
@@ -398,11 +402,17 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 const layer = drawables[j] as TDrawFilterLayer;
                 state = applyStencil(gpuPass, stencil![j]!, state, ratio, target.width, target.height);
                 drawFilterLayer(gpuPass, gpu.masks!, layer, slot, target.width, target.height, gpu.filterDepth, gpu.filterDepth!.layerGroup(layer.picture), LAYER_PARTS_LATER);
+                forgetPassState(gpu.meshes.drawState);
                 spritesReady = false;
             }
         };
+        forgetPassState(gpu.meshes.drawState);
         for (let i = 0; i < drawables.length; i++) {
             const item = drawables[i];
+            // Anything else drawn in this pass sets state of its own the models do not know of.
+            if (item.type !== 'mesh') {
+                forgetPassState(gpu.meshes.drawState);
+            }
             if (layWaiting !== null && i > 0) {
                 layWaiting(i - 1);
             }
@@ -415,6 +425,8 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 const through = cuts[nextCut++]!.through;
                 gpu.post!.runPart(encoder, chain!, ran, through, ctx.time, ctx.progress, ctx.phase, ratio);
                 ran = through + 1;
+                flushMeshSlots(gpu.device, gpu.meshes, sentSlots, meshSlot);
+                sentSlots = meshSlot;
                 gpu.device.queue.submit([encoder.finish()]);
                 encoder = gpu.device.createCommandEncoder();
                 gpuPass = beginPass(true);
@@ -522,6 +534,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         void spriteCount;
 
         gpuPass.end();
+        flushMeshSlots(gpu.device, gpu.meshes, sentSlots, meshSlot);
 
         // Recorded before this pass is sent, so it reads the picture this pass drew. Each effect
         // writes its parameters into a slot of its own, so two of them inside one submit cannot run

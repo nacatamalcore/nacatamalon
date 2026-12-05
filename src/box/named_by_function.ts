@@ -16,16 +16,38 @@ const namedByFunction = new WeakSet<TBox>();
  */
 export const markNamedByFunction = (box: TBox): void => {
     namedByFunction.add(box);
-    let name = box.name;
-    Object.defineProperty(box, 'name', {
-        configurable: true,
-        enumerable: true,
-        get: () => name,
-        set: (next: string) => {
-            name = next;
-            namedByFunction.delete(box);
-        },
-    });
+};
+
+/**
+ * Where a box made by `newBox` keeps its name, out of sight: `name` reads and writes it.
+ *
+ * @internal
+ */
+export const NAME_SLOT: unique symbol = Symbol('name');
+
+/**
+ * The slot itself, laid on every box the same way: not enumerable, so it travels with no copy.
+ *
+ * @internal
+ */
+export const NAME_SLOT_FIELD: PropertyDescriptor = { value: '', writable: true, enumerable: false, configurable: true };
+
+/**
+ * A box's `name`, the same field for every box `newBox` makes: plain to read, and a box written a
+ * name, even its function's own word, is named by its game from then on (`markNamedByFunction`).
+ *
+ * @internal
+ */
+export const NAME_FIELD: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    get(this: { [NAME_SLOT]: string }) {
+        return this[NAME_SLOT];
+    },
+    set(this: TBox & { [NAME_SLOT]: string }, next: string) {
+        this[NAME_SLOT] = next;
+        namedByFunction.delete(this);
+    },
 };
 
 /**

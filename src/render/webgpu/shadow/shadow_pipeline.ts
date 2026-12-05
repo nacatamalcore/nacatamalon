@@ -1,3 +1,4 @@
+import { groupSetElsewhere, newPassState, setGroupOnce, setIndexOnce, setPipelineOnce, setVertexOnce } from '../frame/pass_state';
 import { MESH_BONES, MESH_COLORS, MESH_CORNERS, MESH_DETAIL, MESH_INSTANCES } from '../mesh/pipeline_state';
 import { instancesOf } from '../../shared/mesh_instances';
 import { cullOf } from '../../shared/cull_of';
@@ -229,10 +230,13 @@ export const createShadowPipeline = (device: GPUDevice) => {
     });
     let groups: GPUBindGroup[] = [];
     let cutGroups: GPUBindGroup[] = [];
-    // One place for the 40 numbers a caster needs (the last eight only read when it is cut out:
-    // how, and where the camera stands for a colour hook), written and sent one caster at a time. A
-    // frame with two hundred casters holds this and nothing else.
-    const slotData = new Float32Array(40);
+    // The 40 numbers each caster needs (the last eight only read when it is cut out: how, and where
+    // the camera stands for a colour hook), each in its slot, as the card holds them: filled as the
+    // casters are drawn and sent in one write (`flush`). A write per caster was most of what a scene
+    // of many casters spent on its shadows.
+    let slots = new Float32Array(capacity * SLOT / 4);
+    // What the shadow pass being drawn already has set (see `TPassState`).
+    const state = newPassState();
     const jointGroups = new Map<string, { group: GPUBindGroup; buffer: GPUBuffer }>();
 
     const groupFor = (slot: number): GPUBindGroup => {
@@ -269,6 +273,7 @@ export const createShadowPipeline = (device: GPUDevice) => {
                 size: capacity * SLOT,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
             });
+            slots = new Float32Array(capacity * SLOT / 4);
             // The groups that are gone were pointing at the buffer that just went.
             groups = [];
             cutGroups = [];
@@ -308,15 +313,18 @@ export const createShadowPipeline = (device: GPUDevice) => {
             }
             const drawn = many === null ? 1 : many.count;
 
-            slotData.set(lightViewProj, 0);
-            slotData.set(model, 16);
+            const at = slot * SLOT / 4;
+            slots.set(lightViewProj, at);
+            slots.set(model, at + 16);
             const surface = mesh.material;
-            slotData[32] = surface.alphaCutoff ?? 0;
-            slotData[33] = surface.alpha * surface.tint.a;
-            slotData[36] = eye.x;
-            slotData[37] = eye.y;
-            slotData[38] = eye.z;
-            device.queue.writeBuffer(buffer, slot * SLOT, slotData);
+            slots[at + 32] = surface.alphaCutoff ?? 0;
+            slots[at + 33] = surface.alpha * surface.tint.a;
+            slots[at + 34] = 0;
+            slots[at + 35] = 0;
+            slots[at + 36] = eye.x;
+            slots[at + 37] = eye.y;
+            slots[at + 38] = eye.z;
+            slots[at + 39] = 0;
 
             const bends = many === null && mesh.skeleton !== null && geometry.skinBuffer !== null;
             const cull = cullOf(mesh);
@@ -345,23 +353,24 @@ export const createShadowPipeline = (device: GPUDevice) => {
                 return false;
             }
             if (shadow !== null && shadow !== 'pending' && hookedOne !== null) {
-                pass.setPipeline(hookedOne);
-                pass.setBindGroup(0, cuts ? cutGroupFor(slot) : groupFor(slot));
-                pass.setBindGroup(1, cuts ? textureBindGroup(device, meshes, mesh) : nothing);
-                pass.setBindGroup(2, nothing);
+                setPipelineOnce(state, pass, hookedOne);
+                setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
+                setGroupOnce(state, pass, 1, cuts ? textureBindGroup(device, meshes, mesh) : nothing);
+                setGroupOnce(state, pass, 2, nothing);
                 const joints = bends ? meshes.joints.upload(mesh.skeleton!) : null;
                 const bound = meshes.materials.bind(effect!, surface, meshes.defaultSmooth, null, time, width, height, joints);
                 pass.setBindGroup(meshes.materials.group, bound.group, [bound.offset]);
-                pass.setVertexBuffer(0, toGpuBuffer(geometry.vertexBuffer));
-                pass.setVertexBuffer(1, toGpuBuffer(geometry.colorBuffer!));
+                groupSetElsewhere(state, meshes.materials.group);
+                setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
+                setVertexOnce(state, pass, 1, toGpuBuffer(geometry.colorBuffer!));
                 if (bends) {
-                    pass.setVertexBuffer(2, toGpuBuffer(geometry.skinBuffer!));
+                    setVertexOnce(state, pass, 2, toGpuBuffer(geometry.skinBuffer!));
                 }
-                pass.setVertexBuffer(bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
+                setVertexOnce(state, pass, bends ? 3 : 2, toGpuBuffer(geometry.detailBuffer!));
                 if (many !== null) {
-                    pass.setVertexBuffer(3, toGpuBuffer(many.buffer!));
+                    setVertexOnce(state, pass, 3, toGpuBuffer(many.buffer!));
                 }
-                pass.setIndexBuffer(toGpuBuffer(geometry.indexBuffer), geometry.indexType);
+                setIndexOnce(state, pass, toGpuBuffer(geometry.indexBuffer), geometry.indexType);
                 pass.drawIndexed(geometry.indexCount, drawn);
                 return true;
             }
@@ -369,15 +378,15 @@ export const createShadowPipeline = (device: GPUDevice) => {
             if (many !== null) {
                 // Its shape as its file made it, each instance where it stands: cut by its picture
                 // alone when its material cuts.
-                pass.setPipeline(instancedPipeline(cull, cuts ? meshes.layouts.texture : null));
-                pass.setBindGroup(0, cuts ? cutGroupFor(slot) : groupFor(slot));
-                pass.setVertexBuffer(0, toGpuBuffer(geometry.vertexBuffer));
+                setPipelineOnce(state, pass, instancedPipeline(cull, cuts ? meshes.layouts.texture : null));
+                setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
+                setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
                 if (cuts) {
-                    pass.setBindGroup(1, textureBindGroup(device, meshes, mesh));
-                    pass.setVertexBuffer(1, toGpuBuffer(geometry.colorBuffer!));
+                    setGroupOnce(state, pass, 1, textureBindGroup(device, meshes, mesh));
+                    setVertexOnce(state, pass, 1, toGpuBuffer(geometry.colorBuffer!));
                 }
-                pass.setVertexBuffer(cuts ? 2 : 1, toGpuBuffer(many.buffer!));
-                pass.setIndexBuffer(toGpuBuffer(geometry.indexBuffer), geometry.indexType);
+                setVertexOnce(state, pass, cuts ? 2 : 1, toGpuBuffer(many.buffer!));
+                setIndexOnce(state, pass, toGpuBuffer(geometry.indexBuffer), geometry.indexType);
                 pass.drawIndexed(geometry.indexCount, drawn);
                 return true;
             }
@@ -385,12 +394,12 @@ export const createShadowPipeline = (device: GPUDevice) => {
             // Cut by its picture alone: a material with no hooks, or one whose shadow shader the card
             // refused.
             const set = cuts ? cutPipelines(meshes.layouts.texture, cull) : cull === 'back' ? { pipeline, skinnedPipeline } : sided(cull);
-            pass.setPipeline(bends ? set.skinnedPipeline : set.pipeline);
-            pass.setBindGroup(0, cuts ? cutGroupFor(slot) : groupFor(slot));
-            pass.setVertexBuffer(0, toGpuBuffer(geometry.vertexBuffer));
+            setPipelineOnce(state, pass, bends ? set.skinnedPipeline : set.pipeline);
+            setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
+            setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
             if (cuts) {
-                pass.setBindGroup(bends ? 2 : 1, textureBindGroup(device, meshes, mesh));
-                pass.setVertexBuffer(bends ? 2 : 1, toGpuBuffer(geometry.colorBuffer!));
+                setGroupOnce(state, pass, bends ? 2 : 1, textureBindGroup(device, meshes, mesh));
+                setVertexOnce(state, pass, bends ? 2 : 1, toGpuBuffer(geometry.colorBuffer!));
             }
 
             if (bends) {
@@ -409,13 +418,23 @@ export const createShadowPipeline = (device: GPUDevice) => {
                         }),
                     });
                 }
-                pass.setBindGroup(1, jointGroups.get(skeleton.key)!.group);
-                pass.setVertexBuffer(1, toGpuBuffer(geometry.skinBuffer!));
+                setGroupOnce(state, pass, 1, jointGroups.get(skeleton.key)!.group);
+                setVertexOnce(state, pass, 1, toGpuBuffer(geometry.skinBuffer!));
             }
 
-            pass.setIndexBuffer(toGpuBuffer(geometry.indexBuffer), geometry.indexType);
+            setIndexOnce(state, pass, toGpuBuffer(geometry.indexBuffer), geometry.indexType);
             pass.drawIndexed(geometry.indexCount);
             return true;
+        },
+
+        /**
+         * Sends the numbers of the first `count` casters, the ones drawn this frame, in one write.
+         * Before the shadow passes are submitted: the queue runs it first, so they read them.
+         */
+        flush: (count: number): void => {
+            if (count > 0) {
+                device.queue.writeBuffer(buffer, 0, slots, 0, (count - 1) * SLOT / 4 + 40);
+            }
         },
 
         destroy: (): void => { buffer.destroy(); },

@@ -13,7 +13,7 @@ import { canvasTargetFor, presentToCanvas, releaseUnusedCanvasTargets } from './
 import { bindMultisampled, releaseUnusedMultisampled, resolveMultisampled } from './multisample';
 import { writeFrameUniforms } from './write_frame_uniforms';
 import { anyLit2d } from '../../shared/lighting_2d';
-import { drawMesh, writeMeshLights } from '../mesh/draw_meshes';
+import { drawMesh, endMeshRun, prepareMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
 import { applyStencil, beginStencil, createMaskPrograms, drawFilterLayer, drawMaskLayer, drawMaskRun, endStencil } from '../mask/mask_programs';
 import { createFilterDepth } from '../mask/filter_depth';
 import { deepLayerOrder } from '../../shared/deep_layer_order';
@@ -198,6 +198,8 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
         return;
     }
     const { gl } = state;
+    // A frame that stopped half way through a run of models (it threw) left its state set.
+    endMeshRun(gl, state.meshes);
     state.gpuPasses?.run('before', ctx.time, ctx.delta ?? 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     // Said once here rather than by each draw: a set of bones is filled once however many models
     // wear it and however many passes they are drawn in.
@@ -253,6 +255,7 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
         }
         // And whatever a plugin's kind casts into it, into the map still bound.
         if (casting !== null && casting.length > 0) {
+            state.shadowPipeline.rest();
             drawCustomShadowsGl(state, casting, s);
         }
         state.shadowPipeline.end();
@@ -357,6 +360,8 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
         }
         let masking: TDrawStencil | null = null;
         writeSpriteInstances(gl, state.sprites, drawables, cameraIndex, stencil, cuts);
+        // And every model's numbers, in one write, before any of them is drawn.
+        prepareMeshSlots(gl, state.meshes, drawables, viewIndex, spaces, judges, views3d, flatSpace);
 
         // Counted and reserved before anything is drawn, so the buffer cannot be swapped out from
         // under a draw that was already pointed at it.
@@ -404,6 +409,11 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
         };
         for (let i = 0; i < drawables.length; i++) {
             const item = drawables[i];
+            // Models drawn one after another set only what changes (`TMeshRun`): anything else drawn
+            // now, a layer that waited or effects cut in included, finds the card as it expects.
+            if (item.type !== 'mesh' || layWaiting !== null || (cuts !== null && nextCut < cuts.length && cuts[nextCut]!.at === i)) {
+                endMeshRun(gl, state.meshes);
+            }
             if (layWaiting !== null && i > 0) {
                 layWaiting(i - 1);
             }
@@ -464,9 +474,9 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
             }
             if (item.type === 'mesh') {
                 const index = viewIndex[i] ?? -1;
-                // Nothing of it on this view's screen: skipped before it costs a thing. Per view,
-                // because what one camera leaves out another can see.
-                if (!meshInView(item, judges[index] ?? flatSpace.viewProjection, spaces[index] ?? flatSpace)) {
+                // Not in its view: given no slot (`prepareMeshSlots`), and skipped.
+                const slot = state.meshes.slots[i]!;
+                if (slot < 0) {
                     continue;
                 }
                 const view = views3d[index] ?? null;
@@ -476,7 +486,7 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
                     litShadow = its?.map ?? null;
                     litView = index;
                 }
-                drawMesh(gl, state.meshes, item, spaces[index] ?? flatSpace, view?.lights ?? [], width, height, ctx.time, view !== null ? litShadow : null);
+                drawMesh(gl, state.meshes, item, spaces[index] ?? flatSpace, width, height, ctx.time, view !== null ? litShadow : null, slot);
                 // Its program left none of the sprite state set.
                 spritesReady = false;
                 continue;
@@ -552,6 +562,7 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
             run++;
         }
 
+        endMeshRun(gl, state.meshes);
         if (layWaiting !== null && drawables.length > 0) {
             layWaiting(drawables.length - 1);
         }
