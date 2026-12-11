@@ -50,7 +50,7 @@ fn effect(color: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     let grid = mu.resolution / size;
     let snapped = (floor(uv * grid) + vec2<f32>(0.5)) / grid;
     let sampled = sampleTexture(snapped);
-    return vec4<f32>(mix(sampled.rgb, mu.color.rgb, amount * amount), color.a);
+    return mix(sampled, vec4<f32>(mu.color.rgb, 1.0), amount * amount);
 }
 `,
     fragmentGlsl: /* glsl */ `${COVER_AMOUNT_GLSL}
@@ -62,7 +62,7 @@ vec4 effect(vec4 color, vec2 uv) {
     vec2 grid = mu.resolution / size;
     vec2 snapped = (floor(uv * grid) + vec2(0.5)) / grid;
     vec4 sampled = sampleTexture(snapped);
-    return vec4(mix(sampled.rgb, mu.color.rgb, amount * amount), color.a);
+    return mix(sampled, vec4(mu.color.rgb, 1.0), amount * amount);
 }
 `,
 });

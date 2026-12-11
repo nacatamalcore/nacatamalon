@@ -43,6 +43,11 @@ export type TProjectSettings = {
      */
     background: TColor;
     /**
+     * Whether the page shows through where nothing is drawn, as see-through as the background's
+     * alpha says. See `TGameOptions.transparent`.
+     */
+    transparent: boolean;
+    /**
      * Which backend draws: `'AUTO'`, or one named on purpose.
      */
     renderer: TRendererType;

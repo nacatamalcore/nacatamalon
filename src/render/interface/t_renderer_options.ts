@@ -24,6 +24,12 @@ export type TRendererOptions = {
      */
     background?: TColor;
     /**
+     * Whether the canvas lets the page show through where its alpha is below 1. What is drawn is
+     * blended into it already multiplied by its alpha, which is how the page reads it. `false`
+     * (default) is opaque. Chosen once, when the renderer starts.
+     */
+    transparent?: boolean;
+    /**
      * How textures are filtered when scaled. `false` (nearest) keeps pixel art crisp; `true`
      * (linear) blends neighbouring texels. Chosen once, when the renderer starts.
      */

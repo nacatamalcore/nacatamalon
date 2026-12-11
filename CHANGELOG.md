@@ -3,6 +3,20 @@
 What changed in the current release of `nacatamalon`, and what is waiting for the next one. Earlier
 releases are in [changelog/](./changelog/), one file each.
 
+## Unreleased
+
+### Added
+
+- **A game can let the page show through** (`transparent: true`, in `createGame` and in a project):
+  for a game set into a web page. The canvas is see-through where nothing is drawn, as much as the
+  background's alpha says; a game that says `transparent` and no background has none. Without it the
+  screen is opaque as before, and the background's alpha still does not count. Chosen when the game
+  starts, on WebGPU and WebGL2 alike. Its screen effects change only what is there, and a photo or a
+  clip of it is see-through where the screen is.
+- **`fade`, `dissolve` and `pixelate` cover in alpha too**: once whole, their colour hides what was
+  see-through behind it (in a picture, or the page behind a `transparent` game). An opaque screen
+  looks as before.
+
 ## 0.8.8 — 2026-12-03
 
 ### Added

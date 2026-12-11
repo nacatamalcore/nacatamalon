@@ -63,6 +63,28 @@ export type TGameOptions = {
      */
     background?: TColorOption;
     /**
+     * Whether the page shows through the game where nothing is drawn: for a game set into a web
+     * page, over its own picture or text. `false` (default) is an opaque screen, and the background's
+     * alpha does not count.
+     *
+     * With `true` the background is drawn as see-through as its alpha says, and left out it is not
+     * drawn at all (`'transparent'`): what the game draws is all there is. `'rgba(0, 0, 0, 0.5)'`
+     * darkens the page behind it by half. The edges of what is drawn blend with the page as they
+     * would with a background. Screen effects change only what is there (a grain or a palette never
+     * lights up the page), and one that paints every pixel (a CRT) covers it, as a `fade` or a
+     * `dissolve` to a colour does once it is whole. What is drawn adding its light (`blend: 'additive'`)
+     * over a see-through part adds it to the page, as browsers show it.
+     *
+     * Chosen when the game starts: it decides how the canvas is made. The background can still change
+     * while it runs.
+     *
+     * @example
+     * ```ts
+     * createGame('#banner', { width: 320, height: 90, transparent: true })({ Banner });
+     * ```
+     */
+    transparent?: boolean;
+    /**
      * Which backend draws.
      *
      * - `'AUTO'` (default): tries WebGPU and falls back to WebGL2 if it fails to start.

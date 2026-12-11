@@ -84,6 +84,10 @@ const Game = () => {
 createGame('#app', { width: 480, height: 320, background: '#12102b' })({ Game });
 ```
 
+A game set into a web page, with the page showing through where nothing is drawn, says
+`transparent: true` (and then no `background`, or one with alpha). A `background: 'transparent'`
+alone is still an opaque screen.
+
 ## Where to import from
 
 `nacatamalon` has what almost every game uses: the game, scenes, sprites, text, models, cameras, input,

@@ -198,6 +198,7 @@ describe('gameOptionsFromProject', () => {
             width: 400,
             height: 300,
             background: settings.background,
+            transparent: settings.transparent,
             renderer: settings.renderer,
             seed: 3,
             smooth: settings.smooth,

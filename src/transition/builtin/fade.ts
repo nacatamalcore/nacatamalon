@@ -30,12 +30,12 @@ export const fade = (duration = 0.3, color: TColorOption = BLACK): TTransition =
     uniformSig: { color: 'vec4<f32>' },
     fragment: /* wgsl */ `${COVER_AMOUNT_WGSL}
 fn effect(color: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
-    return vec4<f32>(mix(color.rgb, mu.color.rgb, coverAmount()), color.a);
+    return mix(color, vec4<f32>(mu.color.rgb, 1.0), coverAmount());
 }
 `,
     fragmentGlsl: /* glsl */ `${COVER_AMOUNT_GLSL}
 vec4 effect(vec4 color, vec2 uv) {
-    return vec4(mix(color.rgb, mu.color.rgb, coverAmount()), color.a);
+    return mix(color, vec4(mu.color.rgb, 1.0), coverAmount());
 }
 `,
 });

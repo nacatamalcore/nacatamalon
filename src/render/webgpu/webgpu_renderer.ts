@@ -39,7 +39,10 @@ export const createWebGPURenderer = async (
 ): Promise<IRenderer> => {
 
     const { device } = await createDevice();
-    const { context, format } = configureCanvas(canvas, device);
+    // See-through, the canvas holds colours already multiplied by their alpha: what the blending
+    // of every pass leaves over a cleared screen.
+    const alphaMode: GPUCanvasAlphaMode = options.transparent === true ? 'premultiplied' : 'opaque';
+    const { context, format } = configureCanvas(canvas, device, alphaMode);
 
     // WebGPU offers 1 and 4 and nothing in between, and every card has 4 for the canvas's format.
     const samples = options.msaa === 4 ? 4 : 1;
@@ -90,6 +93,7 @@ export const createWebGPURenderer = async (
         lost: false,
         canvases: new WeakMap(),
         clearColor,
+        transparent: options.transparent === true,
         format,
         // Built on the first frame that has an effect, and never before: see `TWebGPUState.post`.
         post: null,
@@ -120,7 +124,7 @@ export const createWebGPURenderer = async (
             destroyCustoms(gpu.customs);
         },
         restore: (next) => {
-            context.configure({ device: next, format, alphaMode: 'opaque' });
+            context.configure({ device: next, format, alphaMode });
             gpu.device = next;
             // The other canvases are told of the new device the next time each is drawn on.
             gpu.canvases = new WeakMap();

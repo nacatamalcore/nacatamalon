@@ -95,6 +95,7 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
         width,
         height,
         background,
+        transparent,
         renderer,
         seed: _seed,
         smooth,
@@ -190,7 +191,7 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
             }
             // Not named `renderer`: that one is already taken by the destructuring above, where
             // it is the REQUEST ('AUTO' | 'WEBGPU' | 'WEBGL2'). This is the instance that won.
-            const rendererInstance = await createRenderer(screen.canvas, { renderer, msaa, background, smooth });
+            const rendererInstance = await createRenderer(screen.canvas, { renderer, msaa, background, transparent, smooth });
             // Destroyed while the renderer was starting: checked before anything else is made, so
             // there is no store, no keyboard listening on the window, nothing left alive but this
             // renderer, which goes too. A tool waiting on `editorHandleOf` hears why instead of

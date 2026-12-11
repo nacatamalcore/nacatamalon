@@ -58,11 +58,14 @@ const COPY: readonly TPostEffect[] = [{
 /**
  * Every screen-wide effect this game has compiled on this card, and the pictures they pass between.
  *
+ * `seeThrough`: the canvas lets the page through, so every effect is built as a filter's step is,
+ * what it gives back kept to its own alpha: a grain or a contrast cannot light up the page.
+ *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const createPostPipelines = (gl: WebGL2RenderingContext) => {
+export const createPostPipelines = (gl: WebGL2RenderingContext, seeThrough = false) => {
     const compiled = new Map<string, TCompiled>();
     const values = new Float32Array(MAX_MATERIAL_FLOATS);
     const targets = new Map<ITexture, WebGLFramebuffer>();
@@ -459,7 +462,7 @@ export const createPostPipelines = (gl: WebGL2RenderingContext) => {
 
             for (let j = 0; j < planned.length; j++) {
                 const step = planned[j]!;
-                const entry = compiledFor(effect, runnable ? step.fragmentGlsl : null, !screen);
+                const entry = compiledFor(effect, runnable ? step.fragmentGlsl : null, !screen || seeThrough);
                 if (entry.program === null) {
                     continue;
                 }

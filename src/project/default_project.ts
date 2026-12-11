@@ -24,6 +24,7 @@ export const DEFAULT_PROJECT_SETTINGS: TProjectSettings = {
     width: DEFAULT_GAME_OPTIONS.width!,
     height: DEFAULT_GAME_OPTIONS.height!,
     background: getColor(DEFAULT_GAME_OPTIONS.background!),
+    transparent: DEFAULT_GAME_OPTIONS.transparent!,
     smooth: DEFAULT_GAME_OPTIONS.smooth!,
     msaa: DEFAULT_GAME_OPTIONS.msaa!,
     renderer: DEFAULT_GAME_OPTIONS.renderer!,

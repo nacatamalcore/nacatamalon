@@ -10,7 +10,7 @@ export type CanvasContext = {
  * @returns `{ context: GPUCanvasContext, format: GPUTextureFormat }`
  * @since 1.0.0
  */
-export const configureCanvas = (canvas: HTMLCanvasElement, device: GPUDevice): CanvasContext => {
+export const configureCanvas = (canvas: HTMLCanvasElement, device: GPUDevice, alphaMode: GPUCanvasAlphaMode = 'opaque'): CanvasContext => {
     const context = canvas.getContext('webgpu');
     if (!context) {
         throw new Error('the canvas gave no WebGPU context');
@@ -21,7 +21,7 @@ export const configureCanvas = (canvas: HTMLCanvasElement, device: GPUDevice): C
     context.configure({
         device,
         format,
-        alphaMode: 'opaque',
+        alphaMode,
     });
 
     return { context, format };

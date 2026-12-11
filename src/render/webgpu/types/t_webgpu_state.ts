@@ -23,6 +23,12 @@ export type TWebGPUState = {
     canvases: WeakMap<HTMLCanvasElement, GPUCanvasContext>;
     clearColor: TColor;
     /**
+     * Whether the canvas lets the page through (the game's `transparent`): the screen's effects then
+     * keep what they give back to its own alpha, as a filter's do, so none lights up what is not
+     * there.
+     */
+    transparent: boolean;
+    /**
      * Shared by every pipeline and written once per frame: the game's resolution and the views
      * sprites are drawn through (the screen, then each scene's camera).
      */

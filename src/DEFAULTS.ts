@@ -17,6 +17,8 @@ export const DEFAULT_GAME_OPTIONS: TGameOptions = {
     width: 800,
     height: 600,
     background: /* @__PURE__ */ getColor('darkviolet'),
+    // An opaque screen: a see-through one is asked for.
+    transparent: false,
     renderer: 'AUTO',
     seed: undefined,
     smooth: false,

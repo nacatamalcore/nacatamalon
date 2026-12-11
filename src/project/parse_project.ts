@@ -80,6 +80,7 @@ export const parseProject = (value: unknown): TProjectSettings => {
         console.warn(`[NacatamalOn] parseProject: this project was written by a newer version (${raw.version}). Anything unknown in it is ignored.`);
     }
     const pixelSnap = pixelSnapOf(raw.pixelSnap);
+    const transparent = asBoolean(raw.transparent, DEFAULT_PROJECT_SETTINGS.transparent);
 
     return {
         format: FORMAT,
@@ -88,7 +89,9 @@ export const parseProject = (value: unknown): TProjectSettings => {
         name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name : DEFAULT_PROJECT_SETTINGS.name,
         width: asInt(raw.width, DEFAULT_PROJECT_SETTINGS.width, 1, 16384),
         height: asInt(raw.height, DEFAULT_PROJECT_SETTINGS.height, 1, 16384),
-        background: asColor(raw.background, DEFAULT_PROJECT_SETTINGS.background),
+        // A see-through game that names no background has none, as in `createGame`.
+        background: asColor(raw.background, transparent ? { r: 0, g: 0, b: 0, a: 0 } : DEFAULT_PROJECT_SETTINGS.background),
+        transparent,
         smooth: asBoolean(raw.smooth, DEFAULT_PROJECT_SETTINGS.smooth),
         // Absent follows `smooth`, so it is kept absent rather than given a default of its own.
         ...(pixelSnap !== undefined ? { pixelSnap } : {}),

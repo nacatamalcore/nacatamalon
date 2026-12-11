@@ -23,6 +23,7 @@ const nothing = (): unknown => new Proxy(() => ({}), { get: () => nothing() });
 const stateWithEverything = (): TWebGL2State => ({
     gl: nothing() as WebGL2RenderingContext,
     clearColor: { r: 0, g: 0, b: 0, a: 1 },
+    transparent: false,
     frameUniforms: { data: new Float32Array(4), buffer: {} as WebGLBuffer },
     sprites: { defaultSmooth: false } as TWebGL2State['sprites'],
     tilemaps: nothing() as TWebGL2State['tilemaps'],

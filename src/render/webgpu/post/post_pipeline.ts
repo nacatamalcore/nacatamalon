@@ -106,11 +106,14 @@ type TCompiled = {
  * Built the first time a frame actually has an effect in it, never at boot: it owns pictures the
  * size of the canvas, and a game with no effects should not keep two of those for its whole life.
  *
+ * `seeThrough`: the canvas lets the page through, so every effect is built as a filter's step is,
+ * what it gives back kept to its own alpha: a grain or a contrast cannot light up the page.
+ *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const createPostPipelines = (device: GPUDevice, format: GPUTextureFormat) => {
+export const createPostPipelines = (device: GPUDevice, format: GPUTextureFormat, seeThrough = false) => {
     const compiled = new Map<string, TCompiled>();
     const groups = new Map<string, GPUBindGroup>();
     const values = new Float32Array(SLOT_FLOATS);
@@ -398,15 +401,20 @@ export const createPostPipelines = (device: GPUDevice, format: GPUTextureFormat)
     };
 
     /**
+     * Where a step is kept once compiled: by what it says and not by which object said it, so two
+     * effects running the same shader compile once. A filter's step is built apart, with its own ending.
+     */
+    const keyOf = (effect: TPostEffect, fragment: string, filtered: boolean): string =>
+        `${JSON.stringify(effect.uniformSig)} ${fragment}${filtered ? ' filtered' : ''}`;
+
+    /**
      * One step of an effect, compiled. A pass is compiled exactly like a hook, with the same uniforms.
      */
     const compiledFor = (effect: TPostEffect, fragment: string | null, filtered = false): TCompiled => {
         if (fragment === null) {
             return identityFor();
         }
-        // By what it says and not by which object said it, so two effects running the same shader
-        // compile once. A filter's step is built apart, with its own ending.
-        const key = `${JSON.stringify(effect.uniformSig)} ${fragment}${filtered ? ' filtered' : ''}`;
+        const key = keyOf(effect, fragment, filtered);
         let entry = compiled.get(key);
         if (entry === undefined) {
             entry = build({ name: effect.name, id: effect.id, fragment, uniformSig: effect.uniformSig }, false, filtered);
@@ -418,8 +426,8 @@ export const createPostPipelines = (device: GPUDevice, format: GPUTextureFormat)
     /**
      * Whether a step's own hook is still being compiled, and so drawn as the identity meanwhile.
      */
-    const stillCompiling = (effect: TPostEffect, fragment: string | null): boolean =>
-        fragment !== null && compiled.get(`${JSON.stringify(effect.uniformSig)} ${fragment}`)?.pending === true;
+    const stillCompiling = (effect: TPostEffect, fragment: string | null, filtered: boolean): boolean =>
+        fragment !== null && compiled.get(keyOf(effect, fragment, filtered))?.pending === true;
 
     /**
      * What `sampleOutgoing` reads, in the slot a history has: the picture of the scene going out for
@@ -558,14 +566,15 @@ export const createPostPipelines = (device: GPUDevice, format: GPUTextureFormat)
 
             for (let j = 0; j < steps.length; j++) {
                 const step = steps[j]!;
-                const entry = compiledFor(effect, step.fragment, !screen);
+                const filtered = !screen || seeThrough;
+                const entry = compiledFor(effect, step.fragment, filtered);
                 if (entry.pipeline === null) {
                     continue;
                 }
                 const own = j === steps.length - 1;
                 // Drawn with its picture and its own hook: the swap may come. One whose hook will
                 // not compile counts too, or the change would wait for a hook that never comes.
-                if (own && effect.outgoing === 'take' && !stillCompiling(effect, step.fragment)) {
+                if (own && effect.outgoing === 'take' && !stillCompiling(effect, step.fragment, filtered)) {
                     effect.outgoing = 'taken';
                 }
 

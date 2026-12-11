@@ -68,9 +68,26 @@ export const captureScreen = async (
 
         // After the frame and not inside it: the picture outlives its pass, so nothing here has to reach
         // into the loop.
-        return await renderer.readTexture(target);
+        return unpremultiplied(await renderer.readTexture(target));
     } finally {
         // Read or failed, nothing will look at it again: the next capture is framed by its own options.
         renderer.destroyTexture(target);
     }
+};
+
+/**
+ * The picture's colours as a picture keeps them, apart from their alpha. Drawn over a cleared picture
+ * they come out multiplied by it (the clear is too, see `fill_frame_context`), which is the same
+ * where the picture is whole and darker at a see-through edge.
+ */
+const unpremultiplied = <T extends { data: Uint8Array }>(picture: T): T => {
+    const data = picture.data;
+    for (let i = 0; i < data.length; i += 4) {
+        const alpha = data[i + 3]!;
+        if (alpha === 255 || alpha === 0) continue;
+        data[i] = Math.min(255, Math.round((data[i]! * 255) / alpha));
+        data[i + 1] = Math.min(255, Math.round((data[i + 1]! * 255) / alpha));
+        data[i + 2] = Math.min(255, Math.round((data[i + 2]! * 255) / alpha));
+    }
+    return picture;
 };

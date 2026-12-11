@@ -127,6 +127,7 @@ const TEST_CONFIG: TGameConfig = {
     height: 224,
     background: { r: 0, g: 0, b: 0, a: 1 },
     renderer: 'WEBGPU',
+    transparent: false,
     smooth: false,
     smoothScaling: null,
     // Off here, where checks read where things are drawn to the fraction; tests of the rounding

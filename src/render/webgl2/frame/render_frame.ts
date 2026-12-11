@@ -210,7 +210,7 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
     const chain = ctx.post ?? null;
     // A filter's chain runs through the same programs.
     if (chain !== null || ctx.passes.some((pass) => pass.filter !== undefined)) {
-        state.post ??= createPostPipelines(gl);
+        state.post ??= createPostPipelines(gl, state.transparent);
     }
 
     // Drawn before anything that reads them, once for the whole frame, a map for each view that

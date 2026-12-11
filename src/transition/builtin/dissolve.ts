@@ -76,7 +76,7 @@ fn effect(color: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     let edge = max(mu.softness, 0.004);
     let at = coverAmount() * (1.0 + edge);
     let covered = 1.0 - smoothstep(at - edge, at, level);
-    return vec4<f32>(mix(color.rgb, mu.color.rgb, covered), color.a);
+    return mix(color, vec4<f32>(mu.color.rgb, 1.0), covered);
 }
 `,
     fragmentGlsl: /* glsl */ `${COVER_AMOUNT_GLSL}
@@ -85,7 +85,7 @@ vec4 effect(vec4 color, vec2 uv) {
     float edge = max(mu.softness, 0.004);
     float at = coverAmount() * (1.0 + edge);
     float covered = 1.0 - smoothstep(at - edge, at, level);
-    return vec4(mix(color.rgb, mu.color.rgb, covered), color.a);
+    return mix(color, vec4(mu.color.rgb, 1.0), covered);
 }
 `,
 });

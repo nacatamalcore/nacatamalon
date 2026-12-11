@@ -1054,6 +1054,21 @@ const picturePasses = new WeakMap<TBox, TRenderPass>();
 const screenPasses = new WeakMap<TFrameContext, TRenderPass>();
 
 /**
+ * What a see-through screen is cleared to: the background multiplied by its alpha, as the canvas
+ * reads every colour in it and as the blending leaves what is drawn over it. Kept for the last
+ * background, so a frame makes no colour of its own.
+ */
+const cleared = { from: { r: 0, g: 0, b: 0, a: 0 }, to: { r: 0, g: 0, b: 0, a: 0 } };
+const seeThroughClear = (background: TColor): TColor => {
+    const from = cleared.from;
+    if (from.r !== background.r || from.g !== background.g || from.b !== background.b || from.a !== background.a) {
+        cleared.from = { ...background };
+        cleared.to = { r: background.r * background.a, g: background.g * background.a, b: background.b * background.a, a: background.a };
+    }
+    return cleared.to;
+};
+
+/**
  * Every picture drawn this frame, with its pass, in the order found.
  */
 const pictureEntries: Array<{ pass: TRenderPass; record: TSpriteTexture }> = [];
@@ -1372,21 +1387,27 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     for (const pass of orderPicturePasses(pictureEntries)) {
         pushPass(ctx.passes, pass);
     }
-    // After the pictures, like the screen, so they show them as they are this frame.
+    // A see-through game's screen is cleared as the canvas reads it, its colours multiplied by their
+    // alpha. A preview's canvas is opaque, and keeps the background as it is.
+    const config = store.get('config');
+    const clearOf = (background: TColor): TColor => config.transparent ? seeThroughClear(background) : background;
+    // After the pictures, like the screen, so they show them as they are this frame. A capture is
+    // read back as a picture (`captureScreen` divides its alpha out again), so it is cleared that way
+    // whatever the game: the same where its background is whole.
     const capture = store.get('capture').request;
     if (capture !== null) {
-        const pass = secondPass(store, capture, capture.background, { width: capture.width, height: capture.height, pixelRatio: 1 }, capture.effects);
+        const pass = secondPass(store, capture, seeThroughClear(capture.background), { width: capture.width, height: capture.height, pixelRatio: 1 }, capture.effects);
         pass.renderTarget = capture.target;
         pushPass(ctx.passes, pass);
     }
     const preview = store.get('viewport').preview;
     if (preview !== null) {
-        const pass = secondPass(store, preview, store.get('config').background, { width: preview.canvas.width, height: preview.canvas.height, pixelRatio: 1 });
+        const pass = secondPass(store, preview, config.background, { width: preview.canvas.width, height: preview.canvas.height, pixelRatio: 1 });
         pass.targetCanvas = preview.canvas;
         pushPass(ctx.passes, pass);
     }
 
-    screen.clearColor = store.get('config').background;
+    screen.clearColor = clearOf(config.background);
     const canvas = store.get('screen').canvas;
     finishPass(screen, lists, { width: canvas.width, height: canvas.height, pixelRatio: screenSizeOf(canvas).pixelRatio });
     // This is the pass a person is looking at, whether or not anything is laid over it.

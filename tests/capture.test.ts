@@ -54,7 +54,8 @@ const driven = () => {
     };
     renderer.readTexture = async (texture) => {
         read.push(texture);
-        return { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) };
+        // A whole pixel, and one half see-through as the card leaves it: its colour times its alpha.
+        return { width: 2, height: 1, data: new Uint8Array([1, 2, 3, 255, 32, 64, 0, 128]) };
     };
 
     const ctx = createFrameContext();
@@ -105,7 +106,8 @@ describe('a capture', () => {
         expect(pass!.postProcess).toBe(true);
         expect(pass!.clearColor).toEqual(store.get('config').background);
 
-        expect(await settles(shot)).toEqual({ width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) });
+        // Read back as a picture keeps its colours, apart from their alpha.
+        expect(await settles(shot)).toEqual({ width: 2, height: 1, data: new Uint8Array([1, 2, 3, 255, 64, 128, 0, 128]) });
         expect(read).toEqual([made[0].texture]);
     });
 

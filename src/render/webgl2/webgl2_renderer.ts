@@ -29,7 +29,7 @@ export const createWebGL2Renderer = async (
     canvas: HTMLCanvasElement,
     options: TRendererOptions = {},
 ): Promise<IRenderer> => {
-    const gl = createContext(canvas);
+    const gl = createContext(canvas, options.transparent === true);
 
     // Black when nobody said, like the WebGPU backend: `createGame` always passes one.
     const clearColor = options.background ?? getColor('black');
@@ -38,6 +38,7 @@ export const createWebGL2Renderer = async (
     const state: TWebGL2State = {
         gl,
         clearColor,
+        transparent: options.transparent === true,
         frameUniforms: { data: new Float32Array(FRAME_UNIFORM_FLOATS), buffer: frameUniformBuffer },
         sprites,
         tilemaps,

@@ -32,6 +32,7 @@ export const gameOptionsFromProject = (settings: TProjectSettings): TGameOptions
     width: settings.width,
     height: settings.height,
     background: settings.background,
+    transparent: settings.transparent,
     renderer: settings.renderer,
     seed: settings.seed,
     smooth: settings.smooth,

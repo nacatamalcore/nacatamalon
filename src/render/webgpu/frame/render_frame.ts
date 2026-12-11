@@ -132,7 +132,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         }
     }
     if (steps > 0) {
-        gpu.post ??= createPostPipelines(gpu.device, gpu.format);
+        gpu.post ??= createPostPipelines(gpu.device, gpu.format, gpu.transparent);
         gpu.post.beginFrame(steps);
     }
 
