@@ -165,6 +165,58 @@ describe('the keyboard', () => {
         expect(keys.justReleased('ArrowRight')).toBe(true);
     });
 
+    it('keeps the page still under the keys that scroll it, only while the game is the thing in use', () => {
+        const view = new EventTarget();
+        const canvas = { ownerDocument: { defaultView: view } } as unknown as HTMLCanvasElement;
+        const field = { tagName: 'TEXTAREA', isContentEditable: false };
+        const elsewhere = { tagName: 'DIV', isContentEditable: false };
+        // As a browser sends them: aimed at something, the first step of the event's path.
+        const aim = (event: Event, target: unknown) => {
+            Object.defineProperty(event, 'target', { value: target });
+            Object.defineProperty(event, 'composedPath', { value: () => [target, view] });
+        };
+        const pointAt = (target: unknown) => {
+            const event = new Event('pointerdown');
+            aim(event, target);
+            view.dispatchEvent(event);
+        };
+        // Whether the page was kept from doing what it does with the key.
+        const held = (key: string, target: unknown = canvas, more: Record<string, unknown> = {}) => {
+            const event = Object.assign(new Event('keydown', { cancelable: true }), { key, code: `k${key}${Math.random()}`, ...more });
+            aim(event, target);
+            view.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+        const keys = createKeyboard(canvas);
+
+        // Not clicked yet: the page scrolls as ever.
+        expect(held(' ')).toBe(false);
+        pointAt(canvas);
+        expect(held(' ')).toBe(true);
+        expect(held('ArrowDown')).toBe(true);
+        expect(held('PageDown')).toBe(true);
+        // Keys that do not scroll, a shortcut, and anything typed into a field stay the page's.
+        expect(held('a')).toBe(false);
+        expect(held(' ', canvas, { metaKey: true })).toBe(false);
+        expect(held(' ', field)).toBe(false);
+        // Clicked elsewhere: the keys go back to the page.
+        pointAt(elsewhere);
+        expect(held(' ')).toBe(false);
+        // Inside a web component the window is told the component; what was clicked is still found.
+        const host = { tagName: 'GAME-BOX', isContentEditable: false };
+        const inComponent = new Event('pointerdown');
+        Object.defineProperty(inComponent, 'target', { value: host });
+        Object.defineProperty(inComponent, 'composedPath', { value: () => [canvas, host, view] });
+        view.dispatchEvent(inComponent);
+        expect(held(' ', host)).toBe(true);
+        pointAt(elsewhere);
+        // The game hears them either way.
+        expect(keys.justPressed(' ')).toBe(true);
+        keys.destroy();
+        pointAt(canvas);
+        expect(held(' ')).toBe(false);
+    });
+
     it('stops listening once destroyed', () => {
         const { canvas, send } = fakeCanvas();
         const keys = createKeyboard(canvas);

@@ -4,6 +4,30 @@ import { normalizeKey } from './normalize_key';
 import type { TKeyboardSource } from './types/t_keyboard';
 
 /**
+ * The keys a browser scrolls its page with, by the name an event gives them.
+ */
+const SCROLLING_KEYS: ReadonlySet<string> = new Set([' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
+
+/**
+ * What an event was really aimed at: inside a web component the window is told the component, and
+ * the first step of its path is what was clicked or typed into.
+ */
+const aimedAt = (event: Event): EventTarget | null =>
+    (typeof event.composedPath === 'function' ? event.composedPath()[0] : undefined) ?? event.target;
+
+/**
+ * Whether an event is headed for something that is typed into: a field, a text box, a list, or
+ * anything editable. A key there is the page's, never the game's to hold back.
+ */
+const typedInto = (target: EventTarget | null): boolean => {
+    const element = target as { tagName?: unknown; isContentEditable?: unknown } | null;
+    if (element === null || typeof element.tagName !== 'string') {
+        return false;
+    }
+    return element.isContentEditable === true || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT';
+};
+
+/**
  * Listens to one window's keys and answers questions about them per frame.
  *
  * Push in, poll out. The DOM delivers events whenever it likes, which is the wrong shape for a
@@ -44,6 +68,17 @@ export const createKeyboard = (canvas: HTMLCanvasElement): TKeyboardSource => {
     let rawListeners: Array<(key: string) => void> = [];
 
     /**
+     * Whether the game is the thing in use on its page: its canvas was the last thing clicked,
+     * touched or focused. While it is, the keys a page scrolls with are the game's, and the page is
+     * kept still: a game in a page that has more to scroll would otherwise jump away under Space or
+     * an arrow. Anything else clicked or focused gives the keys back to the page.
+     */
+    let engaged = false;
+    const onEngage = (event: Event): void => {
+        engaged = aimedAt(event) === canvas;
+    };
+
+    /**
      * The physical key an event is about. An event with no `code` (made by hand, or by a host that
      * only knows names) stands for the key of its name.
      */
@@ -62,6 +97,10 @@ export const createKeyboard = (canvas: HTMLCanvasElement): TKeyboardSource => {
 
     const onKeyDown = (event: Event): void => {
         const keyEvent = event as KeyboardEvent;
+        // Before the repeats are left out: a held key scrolls the page on every repeat too.
+        if (engaged && SCROLLING_KEYS.has(keyEvent.key) && !keyEvent.ctrlKey && !keyEvent.metaKey && !keyEvent.altKey && !typedInto(aimedAt(keyEvent))) {
+            keyEvent.preventDefault();
+        }
         const key = normalizeKey(keyEvent.key);
         // A copy: one that stops listening while being told must not make the next one skip.
         for (const listener of [...rawListeners]) {
@@ -109,6 +148,9 @@ export const createKeyboard = (canvas: HTMLCanvasElement): TKeyboardSource => {
     view.addEventListener('keydown', onKeyDown);
     view.addEventListener('keyup', onKeyUp);
     view.addEventListener('blur', onBlur);
+    // Caught on the way down, so a page that stops the event on its way up still lets the game know.
+    view.addEventListener('pointerdown', onEngage, true);
+    view.addEventListener('focusin', onEngage, true);
 
     return {
         isDown: (key) => held.has(normalizeKey(key)),
@@ -130,6 +172,8 @@ export const createKeyboard = (canvas: HTMLCanvasElement): TKeyboardSource => {
             view.removeEventListener('keydown', onKeyDown);
             view.removeEventListener('keyup', onKeyUp);
             view.removeEventListener('blur', onBlur);
+            view.removeEventListener('pointerdown', onEngage, true);
+            view.removeEventListener('focusin', onEngage, true);
             rawListeners = [];
             held.clear();
             down.clear();
