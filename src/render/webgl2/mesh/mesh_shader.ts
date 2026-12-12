@@ -70,8 +70,8 @@ layout(std140) uniform Lights {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const MESH_UNIFORMS_GLSL = /* glsl */ `
-layout(std140) uniform Uniforms {
+const meshUniformsGlsl = (batch: number): string => /* glsl */ `
+${batch > 0 ? batchedUniformsGlsl(batch) : `layout(std140) uniform Uniforms {
     mat4 mvp;
     mat4 model;
     mat4 normalMatrix;
@@ -79,7 +79,7 @@ layout(std140) uniform Uniforms {
     vec4 emissive;
     vec4 cameraPosition;
     vec4 specular;
-} uniforms;
+} uniforms;`}
 
 ${LIGHTS_GLSL}
 
@@ -105,6 +105,28 @@ vec3 ambientAt(float sky) {
     return mix(lights.ground.rgb, lights.ambient.rgb, sky);
 }
 `;
+
+/**
+ * The twin of the batched numbers in webgpu/mesh/mesh_shader.ts: the block holds the slots of a run,
+ * from its first, and each model copies its own out at the top of each stage into the name every
+ * function already reads. This card has no first instance to start from, so the run's block is
+ * pointed at its first slot instead, and a model's place in it is its instance.
+ */
+const batchedUniformsGlsl = (batch: number): string => /* glsl */ `struct MeshNumbers {
+    mat4 mvp;
+    mat4 model;
+    mat4 normalMatrix;
+    vec4 tint;
+    vec4 emissive;
+    vec4 cameraPosition;
+    vec4 specular;
+};
+layout(std140) uniform Uniforms {
+    MeshNumbers slot[${batch}];
+} meshSlots;
+MeshNumbers uniforms;`;
+
+export const MESH_UNIFORMS_GLSL = meshUniformsGlsl(0);
 
 /**
  * How much of a place is lost in the fog, for the corners and, when a material lights every pixel,
@@ -144,7 +166,7 @@ float fogAt(vec3 worldPos) {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const MESH_VERTEX_ATTRIBUTES_GLSL = /* glsl */ `#version 300 es
+const meshVertexAttributesGlsl = (batch: number): string => /* glsl */ `#version 300 es
 precision highp float;
 
 layout(location = 0) in vec3 aPosition;
@@ -153,7 +175,7 @@ layout(location = 2) in vec2 aUv;
 // The colour painted on the corner: four bytes the card hands over as 0 to 1.
 layout(location = 5) in vec4 aColor;
 
-${MESH_UNIFORMS_GLSL}
+${meshUniformsGlsl(batch)}
 
 // A corner put on a coarse grid of the screen, the way the PlayStation drew. The twin of
 // snapToPixels in webgpu/mesh/mesh_shader.ts: the grid (columns and rows) rides in the two spare
@@ -172,6 +194,8 @@ vec3 affineUv(vec2 uv, vec4 clip) {
 }
 
 ${FOG_AT_GLSL}`;
+
+export const MESH_VERTEX_ATTRIBUTES_GLSL = meshVertexAttributesGlsl(0);
 
 /**
  * What the built-in vertex hands on. A material declares a wider set of its own, and pays for it.
@@ -435,8 +459,8 @@ out vec2 vUv2;
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshVertexHeadGlsl = (cull: TCullMode, secondUv = false): string =>
-    MESH_VERTEX_ATTRIBUTES_GLSL + meshVertexVaryingsGlsl(cull) + (secondUv ? SECOND_UV_GLSL : '') + MESH_SAMPLE_LIGHT_GLSL + (cull === 'none' ? LIT_BY_GLSL : '');
+export const meshVertexHeadGlsl = (cull: TCullMode, secondUv = false, batch = 0): string =>
+    meshVertexAttributesGlsl(batch) + (batch > 0 ? 'flat out int vSlot;\n' : '') + meshVertexVaryingsGlsl(cull) + (secondUv ? SECOND_UV_GLSL : '') + MESH_SAMPLE_LIGHT_GLSL + (cull === 'none' ? LIT_BY_GLSL : '');
 
 export const MESH_VERTEX_HEAD_GLSL = meshVertexHeadGlsl('back');
 
@@ -490,14 +514,17 @@ export const meshVertexLightGlsl = (cull: TCullMode, secondUv = false, color = '
 export const MESH_VERTEX_LIGHT_GLSL = meshVertexLightGlsl('back');
 
 /**
- * What draws a model that does not bend.
+ * What draws a model that does not bend. `batch`, when more than zero, is the twin that draws a run
+ * of up to that many models alike in one go (see `meshUniformsGlsl`).
  *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshVertexGlsl = (cull: TCullMode, secondUv = false): string => meshVertexHeadGlsl(cull, secondUv) + /* glsl */ `
-void main() {
+export const meshVertexGlsl = (cull: TCullMode, secondUv = false, batch = 0): string => meshVertexHeadGlsl(cull, secondUv, batch) + /* glsl */ `
+void main() {${batch > 0 ? `
+    uniforms = meshSlots.slot[gl_InstanceID];
+    vSlot = gl_InstanceID;` : ''}
     gl_Position = snapToPixels(uniforms.mvp * vec4(aPosition, 1.0));
 
     vec3 worldPos = (uniforms.model * vec4(aPosition, 1.0)).xyz;
@@ -556,10 +583,10 @@ vec3 litWithShadow(vec3 light, vec3 casterLight, vec4 coord) {
 }
 `;
 
-export const MESH_FRAGMENT_HEAD_GLSL = /* glsl */ `#version 300 es
+const meshFragmentHeadGlsl = (batch: number): string => /* glsl */ `#version 300 es
 precision highp float;
 
-${MESH_UNIFORMS_GLSL}
+${meshUniformsGlsl(batch)}
 
 uniform sampler2D meshTexture;
 // The picture the glow comes through, read the colour's way. White when there is none.
@@ -576,6 +603,8 @@ float occlusionAt(vec2 uv) {
 }
 `;
 
+export const MESH_FRAGMENT_HEAD_GLSL = meshFragmentHeadGlsl(0);
+
 /**
  * The built-in fragment: the picture, the light it got, the shine and the glow.
  *
@@ -583,12 +612,12 @@ float occlusionAt(vec2 uv) {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshFragmentGlsl = (cull: TCullMode, secondUv = false): string => {
+export const meshFragmentGlsl = (cull: TCullMode, secondUv = false, batch = 0): string => {
     // A model drawn on both sides reads the light of the side it is; any other has one.
     const [light, shine, casterLight, casterShine] = cull === 'none'
         ? ['sideLight', 'sideShine', 'sideCasterLight', 'sideCasterShine']
         : ['vLight', 'vShine', 'vCasterLight', 'vCasterShine'];
-    return MESH_FRAGMENT_HEAD_GLSL + /* glsl */ `
+    return meshFragmentHeadGlsl(batch) + (batch > 0 ? 'flat in int vSlot;\n' : '') + /* glsl */ `
 in vec3 vUv;
 in vec3 vLight;
 in vec3 vShine;
@@ -599,7 +628,13 @@ in vec4 vColor;
 in vec2 vFog;
 ${cull === 'none' ? TWO_SIDED_VARYINGS_GLSL('in') : ''}${secondUv ? 'in vec2 vUv2;\n' : ''}out vec4 fragColor;
 
-void main() {${cull === 'none' ? FACED_LIGHT_GLSL : ''}
+void main() {${batch > 0 ? `
+    // Only what this ending reads, as its twin in WGSL does.
+    uniforms.tint = meshSlots.slot[vSlot].tint;
+    uniforms.emissive = meshSlots.slot[vSlot].emissive;
+    uniforms.normalMatrix[0].w = meshSlots.slot[vSlot].normalMatrix[0].w;
+    uniforms.normalMatrix[2].w = meshSlots.slot[vSlot].normalMatrix[2].w;
+    uniforms.normalMatrix[3].z = meshSlots.slot[vSlot].normalMatrix[3].z;` : ''}${cull === 'none' ? FACED_LIGHT_GLSL : ''}
     vec2 uv = vUv.xy / vUv.z;
     vec4 texColor = texture(meshTexture, uv);
     // Its glow, through its picture when it has one: lit windows on a dark wall.

@@ -39,6 +39,17 @@ export type TMeshPipeline = {
      */
     instanced: (cull: 'back' | 'front' | 'none', secondUv: boolean) => WebGLProgram;
     /**
+     * The one that draws a run of models alike in one go (`TMeshBatch`), up to `size` of them (one of
+     * `BATCH_SIZES`, no more than `batchSize`), for each side thrown away and for an occlusion laid
+     * out by the second picture coordinate or not. Built the first time a run that size is drawn.
+     */
+    batched: (cull: 'back' | 'front' | 'none', secondUv: boolean, size: number) => WebGLProgram;
+    /**
+     * How many models a run drawn together holds at most: as many slots as one block can hold. Zero
+     * on a card whose slots are further apart than one model's numbers, which draws every model alone.
+     */
+    batchSize: number;
+    /**
      * Each skeleton's bones as a picture, filled once a frame however many models wear them.
      */
     joints: TJointTextures;
@@ -69,7 +80,10 @@ export type TMeshPipeline = {
     slotBytes: number;
     /** How many slots `uniformData` has room for. */
     slotsHeld: number;
-    /** How many slots the block on the card has room for. */
+    /**
+     * How many slots the block on the card has room for, past the `batchSize` more it always keeps
+     * so a run starting at the last slot still has a whole block to point at.
+     */
     slotsOnCard: number;
     /** For each item of the pass being drawn, its model's slot, or -1: not a model, or not in view. */
     slots: Int32Array;
@@ -123,6 +137,38 @@ export type TMeshRun = {
     additive: boolean | undefined;
     /** Whether the models' two blocks are on their binding points. */
     blocks: boolean;
+    /** The run of models alike being gathered, drawn when the next one is not like it. */
+    batch: TMeshBatch;
+};
+
+/**
+ * A run of models alike being gathered to be drawn in one go, the twin of the one in
+ * webgpu/mesh/mesh_batch.ts: what it is drawn with, so the next model can be told apart, and where
+ * its slots start. The draw is held back until a model that is not like it comes, or the run of
+ * models ends (`endMeshRun`).
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TMeshBatch = {
+    count: number;
+    first: number;
+    /** The program one of them is drawn with alone, which says its side and its coordinate. */
+    program: WebGLProgram | null;
+    secondUv: boolean;
+    vao: WebGLVertexArrayObject | null;
+    texture: WebGLTexture | null;
+    sampler: WebGLSampler | null;
+    glow: WebGLTexture | null;
+    crease: WebGLTexture | null;
+    creaseSampler: WebGLSampler | null;
+    shadow: WebGLTexture | null;
+    depthWrite: boolean;
+    cull: 'back' | 'front' | 'none';
+    additive: boolean;
+    indexCount: number;
+    indexType: number;
 };
 
 import type { TMeshMaterials } from '../../material/mesh_materials';

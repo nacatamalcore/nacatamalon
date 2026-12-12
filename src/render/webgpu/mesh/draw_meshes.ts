@@ -8,7 +8,8 @@ import { toGpuBuffer } from '../resources';
 import { groupSetElsewhere, setGroupOnce, setIndexOnce, setPipelineOnce, setVertexOnce } from '../frame/pass_state';
 import { toGpuTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
-import { LIGHT_STRIDE, MESH_STRIDE } from './create_mesh_pipeline';
+import { LIGHT_STRIDE, meshSlotsUsage, MESH_STRIDE } from './create_mesh_pipeline';
+import { flushMeshBatch, slotGroupOf } from './mesh_batch';
 import type { TCameraSpace } from '../../shared/compute_mvp_3d';
 import type { TDrawLight, TDrawMesh, TDrawView3d } from '../../interface';
 import { shadowOf } from '../../shared/fill_light_uniforms';
@@ -90,17 +91,27 @@ export const laidOutBySecondUv = (mesh: TDrawMesh): boolean =>
 /**
  * Makes room for more of something than the buffer holds, doubling so it settles after a frame or two.
  */
-const grow = (device: GPUDevice, slots: TMeshPipeline['meshes'], needed: number, stride: number, label: string): void => {
+const grow = (
+    device: GPUDevice,
+    slots: { buffer: GPUBuffer; data: Float32Array; capacity: number; bindGroups: GPUBindGroup[]; slotsGroup?: GPUBindGroup | null },
+    needed: number,
+    stride: number,
+    label: string,
+    usage: number = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+): void => {
     let capacity = slots.capacity;
     while (capacity < needed) {
         capacity *= 2;
     }
     slots.buffer.destroy();
-    slots.buffer = device.createBuffer({ label, size: capacity * stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    slots.buffer = device.createBuffer({ label, size: capacity * stride, usage });
     slots.data = new Float32Array(capacity * stride / 4);
     slots.capacity = capacity;
     // The groups that are gone pointed at the buffer that just went.
     slots.bindGroups = [];
+    if (slots.slotsGroup !== undefined) {
+        slots.slotsGroup = null;
+    }
 };
 
 /**
@@ -172,7 +183,7 @@ export const writeMeshLights = (
  */
 export const reserveMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, needed: number): void => {
     if (needed > meshes.meshes.capacity) {
-        grow(device, meshes.meshes, needed, MESH_STRIDE, 'mesh uniforms');
+        grow(device, meshes.meshes, needed, MESH_STRIDE, 'mesh uniforms', meshSlotsUsage());
     }
 };
 
@@ -219,6 +230,10 @@ const jointBindGroup = (device: GPUDevice, meshes: TMeshPipeline, skeleton: NonN
  * A slot per **draw** and not per model: a model drawn in two passes is two sets of numbers, and
  * one slot would have the second overwrite the first before either had been sent.
  *
+ * One with nothing of its own but its numbers is not drawn at once: it joins the run of models alike
+ * before it, or opens one (`TMeshBatch`), and the run is drawn in one go. Whoever draws anything
+ * else in the pass, or ends it, draws the run first (`flushMeshBatch`).
+ *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
@@ -259,14 +274,6 @@ export const drawMesh = (
     // it is submitted. A write per model was the most expensive thing a scene of many models did.
     fillMeshUniforms(meshes.meshes.data, at, mesh, space, lights);
 
-    if (meshes.meshes.bindGroups[slot] === undefined) {
-        meshes.meshes.bindGroups[slot] = device.createBindGroup({
-            label: `mesh uniforms ${slot}`,
-            layout: meshes.layouts.uniforms,
-            entries: [{ binding: 0, resource: { buffer: meshes.meshes.buffer, offset: slot * MESH_STRIDE, size: MESH_UNIFORM_FLOATS * 4 } }],
-        });
-    }
-
     // Drawn as many: the run of its instances, which is the last thing its pipeline reads.
     const many = drawnAsMany;
 
@@ -306,6 +313,60 @@ export const drawMesh = (
     // detail run. A shape with no detail run has no second coordinate of its own, and its first
     // stands in, as it does for a material's `ctx.uv2`.
     const secondUv = effect === null && laidOutBySecondUv(mesh);
+    // Drawn together with the models alike beside it: one with nothing of its own on the card but its
+    // numbers, which its slot holds. One that bends, is drawn as many already, or has a material of its
+    // own, alone. So is every model of a pass with more slots than a list the card can read at once,
+    // which only half a million models in one pass reach.
+    const together = effect === null && many === null && !bends
+        && meshes.meshes.capacity * MESH_STRIDE <= device.limits.maxStorageBufferBindingSize;
+    // One that adds its colour takes the see-through one's twin that adds, made the first time.
+    const adds = surface.blend === 'additive';
+    // Its own scene's lights. A model always belongs to one: a scene with models had its lighting
+    // worked out when the frame was put together.
+    const lit = meshes.lights.bindGroups[Math.max(viewSlot, 0)]!;
+    const pictures = textureBindGroup(device, meshes, mesh);
+    const corners = toGpuBuffer(geometry.vertexBuffer);
+    const colors = toGpuBuffer(geometry.colorBuffer);
+    const points = toGpuBuffer(geometry.indexBuffer);
+    // The built-in set for its side and coordinate, made the first time it is asked for.
+    const setOf = () => secondUv ? meshes.secondUv(cull) : cull === 'back' ? meshes : meshes.sided(cull);
+    if (together) {
+        const set = setOf();
+        let alone = glass ? set.transparentPipeline : set.pipeline;
+        if (adds) {
+            alone = addingTwinOf(device, alone);
+        }
+        const detail = secondUv ? toGpuBuffer(geometry.detailBuffer!) : null;
+        const batch = meshes.batch;
+        // The run open is drawn with exactly this, and this model's slot is the next one: it joins. The
+        // pipeline alone stands for the way of drawing: its side, its coordinate, see-through, adding.
+        if (batch.pass === pass && batch.first + batch.count === slot && batch.alone === alone && batch.lights === lit
+            && batch.pictures === pictures && batch.corners === corners && batch.colors === colors && batch.detail === detail
+            && batch.points === points && batch.indexFormat === geometry.indexType && batch.indexCount === geometry.indexCount) {
+            batch.count++;
+            return true;
+        }
+        flushMeshBatch(meshes);
+        batch.device = device;
+        batch.pass = pass;
+        batch.first = slot;
+        batch.count = 1;
+        batch.indexCount = geometry.indexCount;
+        batch.alone = alone;
+        batch.cull = cull;
+        batch.secondUv = secondUv;
+        batch.glass = glass;
+        batch.adds = adds;
+        batch.lights = lit;
+        batch.pictures = pictures;
+        batch.corners = corners;
+        batch.colors = colors;
+        batch.detail = detail;
+        batch.points = points;
+        batch.indexFormat = geometry.indexType;
+        return true;
+    }
+
     let pipeline: GPURenderPipeline;
     if (effect !== null) {
         pipeline = (glass ? effect.transparentPipeline : effect.pipeline)!;
@@ -313,24 +374,24 @@ export const drawMesh = (
         const pair = meshes.instanced(cull, secondUv);
         pipeline = glass ? pair.transparentPipeline : pair.pipeline;
     } else {
-        const set = secondUv ? meshes.secondUv(cull) : cull === 'back' ? meshes : meshes.sided(cull);
+        const set = setOf();
         pipeline = bends
             ? (glass ? set.transparentSkinnedPipeline : set.skinnedPipeline)
             : (glass ? set.transparentPipeline : set.pipeline);
     }
-    // One that adds its colour takes the see-through one's twin that adds, made the first time.
-    if (surface.blend === 'additive') {
+    if (adds) {
         pipeline = addingTwinOf(device, pipeline);
     }
+
+    // Drawn alone: the run gathered so far goes first.
+    flushMeshBatch(meshes);
     const state = meshes.drawState;
     setPipelineOnce(state, pass, pipeline);
-    // Its own scene's lights. A model always belongs to one: a scene with models had its lighting
-    // worked out when the frame was put together.
-    setGroupOnce(state, pass, 0, meshes.lights.bindGroups[Math.max(viewSlot, 0)]!);
-    setGroupOnce(state, pass, 1, textureBindGroup(device, meshes, mesh));
-    setGroupOnce(state, pass, 2, meshes.meshes.bindGroups[slot]!);
-    setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
-    setVertexOnce(state, pass, 1, toGpuBuffer(geometry.colorBuffer));
+    setGroupOnce(state, pass, 0, lit);
+    setGroupOnce(state, pass, 1, pictures);
+    setGroupOnce(state, pass, 2, slotGroupOf(device, meshes, slot));
+    setVertexOnce(state, pass, 0, corners);
+    setVertexOnce(state, pass, 1, colors);
 
     if (bends) {
         setVertexOnce(state, pass, 2, toGpuBuffer(geometry.skinBuffer!));
@@ -352,7 +413,7 @@ export const drawMesh = (
         setGroupOnce(state, pass, 3, jointBindGroup(device, meshes, mesh.skeleton!));
     }
 
-    setIndexOnce(state, pass, toGpuBuffer(geometry.indexBuffer), geometry.indexType);
+    setIndexOnce(state, pass, points, geometry.indexType);
     if (many !== null) {
         // After everything its corners have: the detail run when a material or a second picture
         // coordinate reads it.

@@ -13,7 +13,7 @@ import { canvasTargetFor, presentToCanvas, releaseUnusedCanvasTargets } from './
 import { bindMultisampled, releaseUnusedMultisampled, resolveMultisampled } from './multisample';
 import { writeFrameUniforms } from './write_frame_uniforms';
 import { anyLit2d } from '../../shared/lighting_2d';
-import { drawMesh, endMeshRun, prepareMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
+import { drawMesh, endMeshRun, flushMeshBatch, prepareMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
 import { applyStencil, beginStencil, createMaskPrograms, drawFilterLayer, drawMaskLayer, drawMaskRun, endStencil } from '../mask/mask_programs';
 import { createFilterDepth } from '../mask/filter_depth';
 import { deepLayerOrder } from '../../shared/deep_layer_order';
@@ -198,7 +198,9 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
         return;
     }
     const { gl } = state;
-    // A frame that stopped half way through a run of models (it threw) left its state set.
+    // A frame that stopped half way through a run of models (it threw) left its state set, and maybe
+    // models gathered to draw together: they belonged to that frame and are dropped, not drawn here.
+    state.meshes.run.batch.count = 0;
     endMeshRun(gl, state.meshes);
     state.gpuPasses?.run('before', ctx.time, ctx.delta ?? 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     // Said once here rather than by each draw: a set of bones is filled once however many models
@@ -443,6 +445,10 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
                 litView = -1;
             }
             if (stencil !== null) {
+                // A run of models gathered under other masks is drawn under them.
+                if (stencil[i] !== masking) {
+                    flushMeshBatch(gl, state.meshes);
+                }
                 masking = applyStencil(gl, stencil[i]!, masking, ratio, target.width, target.height);
             }
             if (item.type === 'mask-layer') {
@@ -482,6 +488,8 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
                 const view = views3d[index] ?? null;
                 if (view !== null && index !== litView) {
                     const its = shadowOf(shadows, view);
+                    // The run of models gathered is lit by the lights about to be replaced.
+                    flushMeshBatch(gl, state.meshes);
                     writeMeshLights(gl, state.meshes, view, its?.uniforms ?? null);
                     litShadow = its?.map ?? null;
                     litView = index;

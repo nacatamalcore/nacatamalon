@@ -6,6 +6,7 @@ import { SKINNED_SHADER, skinnedShaderFor } from './skinned_shader';
 import { createJointPalette } from './joint_palette';
 import { createMeshMaterials } from '../material/mesh_materials';
 import { instancedShaderFor } from './instanced_shader';
+import { newMeshBatch } from './mesh_batch';
 import { describeMeshPipeline, makeMeshPipeline, MESH_BONES, MESH_COLORS, MESH_CORNERS, MESH_DETAIL, MESH_INSTANCES } from './pipeline_state';
 import type { TInstancedMeshPipelines, TMeshPipeline, TSidedMeshPipelines } from './types/t_mesh_pipeline';
 import { TEXTURE_WRAPS, wrapKey } from '../../shared/texture_wrap';
@@ -28,6 +29,14 @@ export const MESH_STRIDE = 256;
 export const LIGHT_STRIDE = Math.ceil((LIGHT_UNIFORM_FLOATS * 4) / 256) * 256;
 
 const INITIAL_MESHES = 16;
+
+/**
+ * What the models' slots are: read one at a time as a uniform block by a model drawn alone, all at
+ * once as a list by a run drawn together, and written from the CPU.
+ *
+ * @internal
+ */
+export const meshSlotsUsage = (): number => GPUBufferUsage.UNIFORM | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
 
 /**
  * The card's name for each thing a picture can do past its edge.
@@ -93,6 +102,11 @@ export const createMeshPipeline = (
         label: 'mesh uniforms layout',
         entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }],
     });
+    // Every slot at once, for models drawn together: each reads its own by its instance number.
+    const slotsLayout = device.createBindGroupLayout({
+        label: 'mesh slots layout',
+        entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } }],
+    });
     const jointsLayout = device.createBindGroupLayout({
         label: 'skeleton layout',
         entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } }],
@@ -115,7 +129,7 @@ export const createMeshPipeline = (
     const BONES = MESH_BONES;
 
     const module = device.createShaderModule({ label: 'mesh shader', code: MESH_SHADER });
-    const layouts = { lights: lightsLayout, texture: textureLayout, uniforms: uniformsLayout, joints: jointsLayout };
+    const layouts = { lights: lightsLayout, texture: textureLayout, uniforms: uniformsLayout, joints: jointsLayout, slots: slotsLayout };
 
     const meshLayout = device.createPipelineLayout({ bindGroupLayouts: [lightsLayout, textureLayout, uniformsLayout] });
     const pipeline = makeMeshPipeline(device, describe('mesh pipeline', module, meshLayout, [CORNERS, COLORS]));
@@ -186,6 +200,25 @@ export const createMeshPipeline = (
         return made;
     };
 
+    // And a pair for a run of models alike drawn in one go, each an instance reading its own slot,
+    // by the side thrown away and the second picture coordinate. Made the first time a run is drawn.
+    const batchedLayout = device.createPipelineLayout({ bindGroupLayouts: [lightsLayout, textureLayout, slotsLayout] });
+    const batchedSets = new Map<string, TInstancedMeshPipelines>();
+    const batched = (cull: 'back' | 'front' | 'none', bySecondUv: boolean): TInstancedMeshPipelines => {
+        const key = `${cull}${bySecondUv ? ' second uv' : ''}`;
+        let made = batchedSets.get(key);
+        if (made === undefined) {
+            const together = device.createShaderModule({ label: `batched mesh shader, cull ${key}`, code: meshShaderFor(cull, bySecondUv, true) });
+            const runs = bySecondUv ? [CORNERS, COLORS, MESH_DETAIL] : [CORNERS, COLORS];
+            made = {
+                pipeline: makeMeshPipeline(device, describe(`batched mesh pipeline, cull ${key}`, together, batchedLayout, runs, true, cull)),
+                transparentPipeline: makeMeshPipeline(device, describe(`see-through batched mesh pipeline, cull ${key}`, together, batchedLayout, runs, false, cull)),
+            };
+            batchedSets.set(key, made);
+        }
+        return made;
+    };
+
     // One step of depth, bound wherever a scene casts no shadow. Four bytes, and what they buy is
     // that there is one layout and one pipeline instead of two of each: the shader is told there is
     // nothing to read by the `-1` in its numbers and never looks at this at all.
@@ -209,10 +242,11 @@ export const createMeshPipeline = (
     };
 
     const meshes = {
-        buffer: device.createBuffer({ label: 'mesh uniforms', size: INITIAL_MESHES * MESH_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+        buffer: device.createBuffer({ label: 'mesh uniforms', size: INITIAL_MESHES * MESH_STRIDE, usage: meshSlotsUsage() }),
         data: new Float32Array(INITIAL_MESHES * MESH_STRIDE / 4),
         capacity: INITIAL_MESHES,
         bindGroups: [] as GPUBindGroup[],
+        slotsGroup: null,
     };
 
     const textureGroups = (texture: GPUTexture) => ({
@@ -264,6 +298,8 @@ export const createMeshPipeline = (
         sided,
         secondUv,
         instanced,
+        batched,
+        batch: newMeshBatch(),
         layouts,
         materials: createMeshMaterials(device, format, samples, layouts, whiteTexture, wrapSamplers),
         joints: createJointPalette(device),

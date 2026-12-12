@@ -65,6 +65,16 @@ export type TMeshPipeline = {
      */
     instanced: (cull: 'back' | 'front' | 'none', secondUv: boolean) => TInstancedMeshPipelines;
     /**
+     * The pair that draws a run of models alike in one go (`TMeshBatch`), each an instance reading
+     * its own slot, for each side thrown away and for an occlusion laid out by the second picture
+     * coordinate or not. Built the first time a run is drawn.
+     */
+    batched: (cull: 'back' | 'front' | 'none', secondUv: boolean) => TInstancedMeshPipelines;
+    /**
+     * The run being gathered: drawn when the next model is not like it, or before anything else is.
+     */
+    batch: TMeshBatch;
+    /**
      * Spelled out and shared, so a bind group made once works with either pipeline. Worked out from
      * each shader instead, they would be two sets that look identical and are not interchangeable.
      */
@@ -77,6 +87,7 @@ export type TMeshPipeline = {
         texture: GPUBindGroupLayout;
         uniforms: GPUBindGroupLayout;
         joints: GPUBindGroupLayout;
+        slots: GPUBindGroupLayout;
     };
     /**
      * Each skeleton's bones on the card, written once a frame however many models wear them.
@@ -130,7 +141,17 @@ export type TMeshPipeline = {
     /**
      * One slot per model drawn this frame, not per model in the game.
      */
-    meshes: { buffer: GPUBuffer; data: Float32Array; capacity: number; bindGroups: GPUBindGroup[] };
+    meshes: {
+        buffer: GPUBuffer;
+        data: Float32Array;
+        capacity: number;
+        bindGroups: GPUBindGroup[];
+        /**
+         * Every slot as one list, for a run drawn together. `null` until the first run, and again
+         * once the buffer it points at grew and went.
+         */
+        slotsGroup: GPUBindGroup | null;
+    };
     /**
      * What the pass models are being drawn in already has set, so a model like the one before it
      * does not set it all again. See `TPassState`.
@@ -140,3 +161,4 @@ export type TMeshPipeline = {
 
 import type { TPassState } from '../../frame/pass_state';
 import type { TMeshMaterials } from '../../material/mesh_materials';
+import type { TMeshBatch } from '../mesh_batch';

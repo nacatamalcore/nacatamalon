@@ -1,4 +1,4 @@
-import { newMeshRun } from './draw_meshes';
+import { BATCH_SIZES, newMeshRun } from './draw_meshes';
 import { compileProgram } from '../utils/compile_program';
 import { createMeshMaterials } from '../material/mesh_materials';
 import { LIGHT_UNIFORM_FLOATS, MESH_UNIFORM_FLOATS } from '../../shared';
@@ -123,13 +123,32 @@ export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { neare
         return made;
     };
 
+    // And one for a run of models alike drawn together, each reading its own slot by its instance.
+    const batchedPrograms = new Map<string, WebGLProgram>();
+    const batched = (cull: 'back' | 'front' | 'none', bySecondUv: boolean, size: number): WebGLProgram => {
+        const key = `${cull}${bySecondUv ? ' second uv' : ''} ${size}`;
+        let made = batchedPrograms.get(key);
+        if (made === undefined) {
+            made = compileProgram(gl, meshVertexGlsl(cull, bySecondUv, size), meshFragmentGlsl(cull, bySecondUv, size), `batched mesh, cull ${key}`);
+            prepare(made, false);
+            batchedPrograms.set(key, made);
+        }
+        return made;
+    };
+
     // Every model of a pass in one block, each in a slot of its own read through `bindBufferRange`:
     // a slot starts where the card lets a range start, asked once here.
     const align = Math.max(1, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number);
     const slotBytes = Math.ceil((MESH_UNIFORM_FLOATS * 4) / align) * align;
+    // A run drawn together reads its slots as one list, which has no gaps: only where a slot is
+    // exactly one model's numbers. The largest of the sizes a run comes in that one block holds.
+    const blockHolds = Math.floor((gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) as number) / slotBytes);
+    const batchSize = slotBytes === MESH_UNIFORM_FLOATS * 4
+        ? BATCH_SIZES.filter((size) => size <= blockHolds).at(-1) ?? 0
+        : 0;
     const uniforms = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, uniforms);
-    gl.bufferData(gl.UNIFORM_BUFFER, slotBytes * FIRST_SLOTS, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.UNIFORM_BUFFER, slotBytes * (FIRST_SLOTS + batchSize), gl.DYNAMIC_DRAW);
 
     const lights = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, lights);
@@ -164,6 +183,8 @@ export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { neare
         sided,
         secondUv,
         instanced,
+        batched,
+        batchSize,
         joints: createJointTextures(gl),
         skinnedVertexArrays: new WeakMap(),
         vertexArrays: new WeakMap(),

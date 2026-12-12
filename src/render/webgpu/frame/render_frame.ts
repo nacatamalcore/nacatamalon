@@ -26,6 +26,7 @@ import { NO_EYE } from '../../shared/eye';
 import { cameraSpacesFor, fillCameraSpace, newCameraSpace } from '../../shared/compute_mvp_3d';
 import { cullingMatricesFor, meshInView } from '../../shared/mesh_in_view';
 import { drawMesh, flushMeshSlots, reserveMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
+import { flushMeshBatch } from '../mesh/mesh_batch';
 import { forgetPassState } from './pass_state';
 import { createMaskPipelines } from '../mask/mask_pipelines';
 import { applyStencil, drawFilterLayer, drawMaskLayer, drawMaskRun } from '../mask/draw_masks';
@@ -400,6 +401,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 const j = waiting[laid]!;
                 const slot = waitingSlots[laid++]!;
                 const layer = drawables[j] as TDrawFilterLayer;
+                flushMeshBatch(gpu.meshes);
                 state = applyStencil(gpuPass, stencil![j]!, state, ratio, target.width, target.height);
                 drawFilterLayer(gpuPass, gpu.masks!, layer, slot, target.width, target.height, gpu.filterDepth, gpu.filterDepth!.layerGroup(layer.picture), LAYER_PARTS_LATER);
                 forgetPassState(gpu.meshes.drawState);
@@ -407,10 +409,15 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
             }
         };
         forgetPassState(gpu.meshes.drawState);
+        // A run left by a frame that stopped half way (it threw) belonged to a pass that is gone.
+        gpu.meshes.batch.pass = null;
+        gpu.meshes.batch.count = 0;
         for (let i = 0; i < drawables.length; i++) {
             const item = drawables[i];
             // Anything else drawn in this pass sets state of its own the models do not know of.
+            // And the run of models gathered is drawn before it (see `TMeshBatch`).
             if (item.type !== 'mesh') {
+                flushMeshBatch(gpu.meshes);
                 forgetPassState(gpu.meshes.drawState);
             }
             if (layWaiting !== null && i > 0) {
@@ -420,6 +427,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
             // drew, and it starts again with what they made drawn back in. Sent at once, since every
             // run of the chain writes its parameters from the first slot.
             while (cuts !== null && nextCut < cuts.length && cuts[nextCut]!.at === i) {
+                flushMeshBatch(gpu.meshes);
                 layWaiting?.();
                 gpuPass.end();
                 const through = cuts[nextCut++]!.through;
@@ -435,6 +443,10 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 spritesReady = false;
             }
             if (stencil !== null) {
+                // A run gathered under other masks is drawn under them.
+                if (stencil[i] !== state) {
+                    flushMeshBatch(gpu.meshes);
+                }
                 state = applyStencil(gpuPass, stencil[i]!, state, ratio, target.width, target.height);
             }
             if (item.type === 'mask-layer') {
@@ -526,6 +538,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
             );
             run++;
         }
+        flushMeshBatch(gpu.meshes);
         if (layWaiting !== null && drawables.length > 0) {
             layWaiting(drawables.length - 1);
         }

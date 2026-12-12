@@ -13,7 +13,7 @@ import type { IBuffer, TDrawMesh, TDrawView3d } from '../../interface';
 import type { TDrawItem } from '../../interface/draw/t_draw_item';
 import type { Mat4 } from '../../../math/mat4';
 import type { TShadowUniforms } from '../../shared/fill_light_uniforms';
-import type { TMeshPipeline, TMeshRun } from './types/t_mesh_pipeline';
+import type { TMeshBatch, TMeshPipeline, TMeshRun } from './types/t_mesh_pipeline';
 
 /**
  * The vertex array for a shape, made the first time it is drawn.
@@ -197,7 +197,84 @@ export const newMeshRun = (): TMeshRun => ({
     depthWrite: undefined,
     additive: undefined,
     blocks: false,
+    batch: {
+        count: 0, first: 0, program: null, secondUv: false, vao: null, texture: null, sampler: null, glow: null, crease: null, creaseSampler: null,
+        shadow: null, depthWrite: true, cull: 'back', additive: false, indexCount: 0, indexType: 0,
+    },
 });
+
+/**
+ * The fewest models a run is drawn together for, as on the other card (see
+ * webgpu/mesh/mesh_batch.ts): below it each is drawn alone with what they share set once.
+ *
+ * @internal
+ */
+export const FEWEST_TOGETHER = 4;
+
+/**
+ * The sizes a run drawn together comes in: the smallest that holds it is used, because the card is
+ * pointed at a whole block of that many slots, and on some cards that costs as much as its size.
+ *
+ * @internal
+ */
+export const BATCH_SIZES = [4, 16, 64, 256] as const;
+
+/**
+ * The program for a run of `size` models, or `null` when the card cannot build one. Built the first
+ * time a run that size is drawn; a card that refuses (it says it holds a block that big and then
+ * cannot link one indexed by instance) draws every model alone from then on, rather than nothing.
+ */
+const batchedProgramOf = (meshes: TMeshPipeline, cull: TMeshBatch['cull'], secondUv: boolean, size: number): WebGLProgram | null => {
+    try {
+        return meshes.batched(cull, secondUv, size);
+    } catch (error) {
+        console.warn('[NacatamalOn] WebGL2: models alike are drawn one by one on this card.', error);
+        meshes.batchSize = 0;
+        return null;
+    }
+};
+
+/**
+ * Draws the run of models alike gathered, if there is one, and leaves none (see `TMeshBatch`): fewer
+ * than `FEWEST_TOGETHER` the way a model alone always was, more in one go from a block the smallest
+ * size that holds them.
+ *
+ * Its program and its slots are set here, now that it is known how many it holds; the rest of its
+ * state is still the card's, but for the vertex array, which making one for a model that joined
+ * leaves unbound, and is bound again.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const flushMeshBatch = (gl: WebGL2RenderingContext, meshes: TMeshPipeline): void => {
+    const run = meshes.run;
+    const batch = run.batch;
+    const count = batch.count;
+    if (count === 0) {
+        return;
+    }
+    // Left with none before anything that can throw, so a frame that stops here does not leave it
+    // to the next.
+    batch.count = 0;
+    const size = count < FEWEST_TOGETHER ? 1 : BATCH_SIZES.find((held) => held >= count)!;
+    const together = size === 1 ? null : batchedProgramOf(meshes, batch.cull, batch.secondUv, size);
+    const alone = together === null;
+    gl.useProgram(alone ? batch.program : together);
+    if (run.vao !== batch.vao) {
+        gl.bindVertexArray(batch.vao);
+        run.vao = batch.vao;
+    }
+    if (alone) {
+        for (let k = 0; k < count; k++) {
+            gl.bindBufferRange(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms, (batch.first + k) * meshes.slotBytes, MESH_UNIFORM_FLOATS * 4);
+            gl.drawElements(gl.TRIANGLES, batch.indexCount, batch.indexType, 0);
+        }
+    } else {
+        gl.bindBufferRange(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms, batch.first * meshes.slotBytes, size * meshes.slotBytes);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.indexCount, batch.indexType, 0, count);
+    }
+};
 
 /**
  * Opens a run of models: what every model draws with, set once, and nothing of the rest known.
@@ -239,6 +316,8 @@ const openRun = (gl: WebGL2RenderingContext, run: TMeshRun): void => {
  * @author Francisco Pereira Alvarado
  */
 export const endMeshRun = (gl: WebGL2RenderingContext, meshes: TMeshPipeline): void => {
+    // The run of models alike gathered is drawn first, with the state it set.
+    flushMeshBatch(gl, meshes);
     const run = meshes.run;
     if (!run.open) {
         return;
@@ -338,7 +417,8 @@ export const prepareMeshSlots = (
     }
     gl.bindBuffer(gl.UNIFORM_BUFFER, meshes.uniforms);
     if (meshes.slotsOnCard < meshes.slotsHeld) {
-        gl.bufferData(gl.UNIFORM_BUFFER, meshes.slotsHeld * meshes.slotBytes, gl.DYNAMIC_DRAW);
+        // And a whole block more, so a run that starts at the last slot has one to point at.
+        gl.bufferData(gl.UNIFORM_BUFFER, (meshes.slotsHeld + meshes.batchSize) * meshes.slotBytes, gl.DYNAMIC_DRAW);
         meshes.slotsOnCard = meshes.slotsHeld;
     }
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, meshes.uniformData, 0, (count - 1) * stride + MESH_UNIFORM_FLOATS);
@@ -420,22 +500,77 @@ export const drawMesh = (
     const crease = surface.occlusion?.texture;
     const creaseReady = crease !== undefined && crease.status === 'ready' && crease.gpu !== null;
     const secondUv = effect === null && surface.occlusion?.uv === 'uv2' && creaseReady && mesh.geometry.detailBuffer !== null;
+    // Drawn together with the models alike beside it: one with nothing of its own on the card but its
+    // numbers, which its slot holds. One that bends, is drawn as many already, or has a material of its
+    // own, alone.
+    const together = effect === null && many === null && !bends && meshes.batchSize > 0;
+    let program: WebGLProgram;
     if (effect !== null) {
-        gl.useProgram(effect.program!);
+        program = effect.program!;
     } else if (many !== null) {
-        gl.useProgram(meshes.instanced(cull, secondUv));
+        program = meshes.instanced(cull, secondUv);
     } else {
         const set = secondUv ? meshes.secondUv(cull) : cull === 'back' ? meshes : meshes.sided(cull);
-        gl.useProgram(bends ? set.skinnedProgram : set.program);
+        program = bends ? set.skinnedProgram : set.program;
     }
+
+    const ready = mesh.material.texture !== null && mesh.material.texture.status === 'ready' && mesh.material.texture.gpu !== null;
+    const texture = (ready ? toGlTexture(mesh.material.texture!.gpu!) : null) ?? meshes.whiteTexture;
+    // Read the way it asked: its filter, and what it does past its edge each way.
+    const filter = (mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest';
+    const { u, v } = textureWrapOf(mesh.material);
+    const sampler = meshes.wrapSamplers.get(wrapKey(filter, u, v))!;
+    // The picture its glow comes through, read the same way. White when there is none or it has
+    // not arrived; in that second case the glow was already written as black with the uniforms, so
+    // the white never spreads it over the whole model.
+    const glow = mesh.material.emissiveTexture;
+    const glowReady = glow !== null && glow !== undefined && glow.status === 'ready' && glow.gpu !== null;
+    const glowTexture = glowReady ? toGlTexture(glow.gpu!) : meshes.whiteTexture;
+    // Where the light from all around is kept out. White when there is none or it has not arrived,
+    // which is wide open. Its own edges, which a model file may give it apart from the colour's; the
+    // same filter.
+    const creaseTexture = creaseReady ? toGlTexture(crease.gpu!) : meshes.whiteTexture;
+    const shutWrap = occlusionWrapOf(mesh.material);
+    const creaseSampler = meshes.wrapSamplers.get(wrapKey(filter, shutWrap.u, shutWrap.v))!;
+    // The map, or one step of depth when there is none. Always one of the two: a comparing sampler
+    // with nothing bound is undefined on this card rather than blank.
+    const shadow = shadowMap ?? meshes.blankShadow;
+    // A see-through model is still hidden by what is in front of it, but writes nothing: it is drawn
+    // after everything solid, and its distance would throw away whatever comes later behind it.
+    const depthWrite = !isTransparentMesh(mesh);
+    // One that adds its colour (`blend: 'additive'`).
+    const additive = mesh.material.blend === 'additive';
+    // Wide triangle points are part of WebGL2 itself: it was WebGL1 that needed an extension asked
+    // for, and this backend would not be running at all without the one that has them.
+    const indexType = mesh.geometry.indexType === 'uint32' ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+
+    const batch = run.batch;
+    if (together) {
+        // The run open is drawn with exactly this, has room, and this model's slot is the next one:
+        // it joins, and nothing is set.
+        if (batch.count > 0 && batch.count < meshes.batchSize && batch.first + batch.count === slot && batch.program === program
+            && batch.vao === vao && batch.texture === texture && batch.sampler === sampler && batch.glow === glowTexture
+            && batch.crease === creaseTexture && batch.creaseSampler === creaseSampler && batch.shadow === shadow
+            && batch.depthWrite === depthWrite && batch.cull === cull && batch.additive === additive
+            && batch.indexCount === mesh.geometry.indexCount && batch.indexType === indexType) {
+            batch.count++;
+            return true;
+        }
+    }
+    // Anything else is set from here on: the run gathered so far goes first, with the state it set.
+    flushMeshBatch(gl, meshes);
+
+    gl.useProgram(program);
     // Depth tested, blended: set once for the run.
     openRun(gl, run);
     if (!run.blocks) {
         gl.bindBufferBase(gl.UNIFORM_BUFFER, MESH_LIGHTS_BINDING, meshes.lights);
         run.blocks = true;
     }
-    // Its numbers, sent with the pass's (`prepareMeshSlots`).
-    gl.bindBufferRange(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms, slot * meshes.slotBytes, MESH_UNIFORM_FLOATS * 4);
+    // Its numbers, sent with the pass's (`prepareMeshSlots`). A run's are pointed at when it is drawn.
+    if (!together) {
+        gl.bindBufferRange(gl.UNIFORM_BUFFER, MESH_UNIFORMS_BINDING, meshes.uniforms, slot * meshes.slotBytes, MESH_UNIFORM_FLOATS * 4);
+    }
 
     if (effect !== null) {
         meshes.materials.bind(effect, surface.uniforms ?? {}, null, time, width, height, surface.uvTransform);
@@ -458,38 +593,16 @@ export const drawMesh = (
         bindUnitSampler(gl, run, MESH_JOINTS_UNIT, null);
     }
 
-    // The map, or one step of depth when there is none. Always one of the two: a comparing sampler
-    // with nothing bound is undefined on this card rather than blank.
-    bindUnit(gl, run, MESH_SHADOW_UNIT, shadowMap ?? meshes.blankShadow);
+    bindUnit(gl, run, MESH_SHADOW_UNIT, shadow);
     // Its own comparison lives on the texture, so no sampler object must be left over it.
     bindUnitSampler(gl, run, MESH_SHADOW_UNIT, null);
-
-    const ready = mesh.material.texture !== null && mesh.material.texture.status === 'ready' && mesh.material.texture.gpu !== null;
-    const texture = ready ? toGlTexture(mesh.material.texture!.gpu!) : null;
-    bindUnit(gl, run, MESH_TEXTURE_UNIT, texture ?? meshes.whiteTexture);
-    // Read the way it asked: its filter, and what it does past its edge each way.
-    const { u, v } = textureWrapOf(mesh.material);
-    const sampler = meshes.wrapSamplers.get(wrapKey((mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest', u, v))!;
+    bindUnit(gl, run, MESH_TEXTURE_UNIT, texture);
     bindUnitSampler(gl, run, MESH_TEXTURE_UNIT, sampler);
-
-    // The picture its glow comes through, read the same way. White when there is none or it has
-    // not arrived; in that second case the glow was already written as black with the uniforms, so
-    // the white never spreads it over the whole model.
-    const glow = mesh.material.emissiveTexture;
-    const glowReady = glow !== null && glow !== undefined && glow.status === 'ready' && glow.gpu !== null;
-    bindUnit(gl, run, MESH_EMISSIVE_UNIT, glowReady ? toGlTexture(glow.gpu!) : meshes.whiteTexture);
+    bindUnit(gl, run, MESH_EMISSIVE_UNIT, glowTexture);
     bindUnitSampler(gl, run, MESH_EMISSIVE_UNIT, sampler);
+    bindUnit(gl, run, MESH_OCCLUSION_UNIT, creaseTexture);
+    bindUnitSampler(gl, run, MESH_OCCLUSION_UNIT, creaseSampler);
 
-    // Where the light from all around is kept out. White when there is none or it has not arrived,
-    // which is wide open.
-    bindUnit(gl, run, MESH_OCCLUSION_UNIT, creaseReady ? toGlTexture(crease.gpu!) : meshes.whiteTexture);
-    // Its own edges, which a model file may give it apart from the colour's; the same filter.
-    const shutWrap = occlusionWrapOf(mesh.material);
-    bindUnitSampler(gl, run, MESH_OCCLUSION_UNIT, meshes.wrapSamplers.get(wrapKey((mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest', shutWrap.u, shutWrap.v))!);
-
-    // A see-through model is still hidden by what is in front of it, but writes nothing: it is drawn
-    // after everything solid, and its distance would throw away whatever comes later behind it.
-    const depthWrite = !isTransparentMesh(mesh);
     if (run.depthWrite !== depthWrite) {
         gl.depthMask(depthWrite);
         run.depthWrite = depthWrite;
@@ -506,9 +619,8 @@ export const drawMesh = (
         }
         run.cull = cull;
     }
-    // One that adds its colour (`blend: 'additive'`) adds it as far as its alpha says and leaves the
-    // alpha behind it alone, as additive sprites and particles do; it is already drawn see-through.
-    const additive = mesh.material.blend === 'additive';
+    // One that adds its colour adds it as far as its alpha says and leaves the alpha behind it alone,
+    // as additive sprites and particles do; it is already drawn see-through.
     if (run.additive !== additive) {
         if (additive) {
             gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
@@ -522,9 +634,26 @@ export const drawMesh = (
         gl.bindVertexArray(vao);
         run.vao = vao;
     }
-    // Wide triangle points are part of WebGL2 itself: it was WebGL1 that needed an extension asked
-    // for, and this backend would not be running at all without the one that has them.
-    const indexType = mesh.geometry.indexType === 'uint32' ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    if (together) {
+        // Opened, not drawn: the models alike after it join it (see `TMeshBatch`).
+        batch.count = 1;
+        batch.first = slot;
+        batch.program = program;
+        batch.secondUv = secondUv;
+        batch.vao = vao;
+        batch.texture = texture;
+        batch.sampler = sampler;
+        batch.glow = glowTexture;
+        batch.crease = creaseTexture;
+        batch.creaseSampler = creaseSampler;
+        batch.shadow = shadow;
+        batch.depthWrite = depthWrite;
+        batch.cull = cull;
+        batch.additive = additive;
+        batch.indexCount = mesh.geometry.indexCount;
+        batch.indexType = indexType;
+        return true;
+    }
     if (many !== null) {
         gl.drawElementsInstanced(gl.TRIANGLES, mesh.geometry.indexCount, indexType, 0, many.count);
     } else {

@@ -83,7 +83,7 @@ struct Lights {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const MESH_SHADER_TYPES = /* wgsl */ `
+const meshShaderTypes = (batched: boolean): string => /* wgsl */ `
 struct Uniforms {
     mvp: mat4x4<f32>,
     model: mat4x4<f32>,
@@ -111,7 +111,7 @@ ${LIGHTS_WGSL}
 // filter, and its own edges. White when there is none.
 @group(1) @binding(3) var meshOcclusion: texture_2d<f32>;
 @group(1) @binding(4) var occlusionSampler: sampler;
-@group(2) @binding(0) var<uniform> uniforms: Uniforms;
+${batched ? BATCHED_UNIFORMS : '@group(2) @binding(0) var<uniform> uniforms: Uniforms;'}
 
 // How open a place is to the light from all around: 1 wide open, 0 shut in, from the occlusion
 // picture's red and how much of it the material asks for. The amount rides in a spare number of the
@@ -340,6 +340,36 @@ fn litWithShadow(light: vec3<f32>, casterLight: vec3<f32>, coord: vec4<f32>) -> 
 `;
 
 /**
+ * What the built-in ending reads of a model drawn together, and nothing else: its colour, its glow,
+ * and three spare numbers of its turning matrix (its occlusion, whether it adds, its cutoff). Copying
+ * all its numbers at every pixel cost the card time it showed; every other one is the corner's.
+ */
+const BATCHED_FRAGMENT_READ = /* wgsl */ `
+    uniforms.tint = meshSlots[in.slot].tint;
+    uniforms.emissive = meshSlots[in.slot].emissive;
+    uniforms.normalMatrix[0].w = meshSlots[in.slot].normalMatrix[0].w;
+    uniforms.normalMatrix[2].w = meshSlots[in.slot].normalMatrix[2].w;
+    uniforms.normalMatrix[3].z = meshSlots[in.slot].normalMatrix[3].z;`;
+
+/**
+ * How a model drawn together with the ones like it reads its numbers: every slot of the pass, read
+ * as one list, and its own copied out at the top of each stage, into the name every function of the
+ * shader already reads. The corner knows its slot as its instance; the pixel is handed it, flat.
+ */
+const BATCHED_UNIFORMS = /* wgsl */ `@group(2) @binding(0) var<storage, read> meshSlots: array<Uniforms>;
+var<private> uniforms: Uniforms;`;
+
+/**
+ * What every model shader declares first: its numbers, the scene's lights, and the functions that
+ * light a corner. See {@link meshShaderFor} for what `batched` changes.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const MESH_SHADER_TYPES = meshShaderTypes(false);
+
+/**
  * What the vertex hands the fragment for an ordinary model: where it landed, which texel to read,
  * and how lit it came out.
  *
@@ -351,7 +381,7 @@ fn litWithShadow(light: vec3<f32>, casterLight: vec3<f32>, coord: vec4<f32>) -> 
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-const meshVertexOutput = (cull: TCullMode, secondUv: boolean): string => /* wgsl */ `struct VertexOutput {
+const meshVertexOutput = (cull: TCullMode, secondUv: boolean, batched = false): string => /* wgsl */ `struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     // Where in the picture, times a depth to undo the card's correction with (see affineUv).
     @location(0) uv: vec3<f32>,
@@ -372,7 +402,9 @@ const meshVertexOutput = (cull: TCullMode, secondUv: boolean): string => /* wgsl
     // The second picture coordinate, for an occlusion laid out by it, times the same depth as the
     // first (see affineUv), so it stretches as the colour does. Only a model whose occlusion asks for
     // it carries it.
-    @location(${cull === 'none' ? 11 : 8}) uv2: vec2<f32>,` : ''}
+    @location(${cull === 'none' ? 11 : 8}) uv2: vec2<f32>,` : ''}${batched ? `
+    // Which slot this model's numbers are in, the same for every pixel of it.
+    @location(${(cull === 'none' ? 11 : 8) + (secondUv ? 1 : 0)}) @interpolate(flat) slot: u32,` : ''}
 };
 
 `;
@@ -507,8 +539,8 @@ export const worldNormalOf = (cull: TCullMode, facing: string): string =>
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshShaderCommon = (cull: TCullMode, secondUv = false): string =>
-    MESH_SHADER_TYPES + meshVertexOutput(cull, secondUv) + (cull === 'none' ? FACED_LIGHT : '');
+export const meshShaderCommon = (cull: TCullMode, secondUv = false, batched = false): string =>
+    meshShaderTypes(batched) + meshVertexOutput(cull, secondUv, batched) + (cull === 'none' ? FACED_LIGHT : '');
 
 export const MESH_SHADER_COMMON = meshShaderCommon('back');
 
@@ -523,12 +555,12 @@ export const MESH_SHADER_COMMON = meshShaderCommon('back');
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshFragment = (cull: TCullMode, secondUv = false): string => {
+export const meshFragment = (cull: TCullMode, secondUv = false, batched = false): string => {
     // A model drawn on both sides reads the light of the side it is; any other has one.
     const lit = cull === 'none' ? 'side' : 'in';
     return /* wgsl */ `
 @fragment
-fn fs(in: VertexOutput${cull === 'none' ? ', @builtin(front_facing) front: bool' : ''}) -> @location(0) vec4<f32> {${cull === 'none' ? `
+fn fs(in: VertexOutput${cull === 'none' ? ', @builtin(front_facing) front: bool' : ''}) -> @location(0) vec4<f32> {${batched ? BATCHED_FRAGMENT_READ : ''}${cull === 'none' ? `
     let side = facedLight(in, front);` : ''}
     let uv = in.uv.xy / in.uv.z;
     let texColor = textureSample(meshTexture, meshSampler, uv);
@@ -569,20 +601,28 @@ export const MESH_SHADER_FRAGMENT = meshFragment('back');
  * What draws a model that does not bend. See {@link MESH_SHADER_COMMON} for the whole of it, and
  * {@link meshShaderCommon} for `secondUv`.
  *
+ * `batched` is the twin that draws a run of models alike in one go, each one an instance: the shape,
+ * the pictures and the way it is drawn are the run's, and everything else (where it is, its colour,
+ * the lights that reach it) is its own, read from its slot by its instance number. It says the same
+ * thing word for word once those numbers are read.
+ *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const meshShaderFor = (cull: TCullMode, secondUv = false): string => meshShaderCommon(cull, secondUv) + /* wgsl */ `
+export const meshShaderFor = (cull: TCullMode, secondUv = false, batched = false): string => meshShaderCommon(cull, secondUv, batched) + /* wgsl */ `
 @vertex
 fn vs(
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(5) color: vec4<f32>,${secondUv ? `
-    @location(7) uv2: vec2<f32>,` : ''}
+    @location(7) uv2: vec2<f32>,` : ''}${batched ? `
+    @builtin(instance_index) slot: u32,` : ''}
 ) -> VertexOutput {
-    var out: VertexOutput;
+    var out: VertexOutput;${batched ? `
+    uniforms = meshSlots[slot];
+    out.slot = slot;` : ''}
     out.position = snapToPixels(uniforms.mvp * vec4<f32>(position, 1.0));
 
     let worldPos = (uniforms.model * vec4<f32>(position, 1.0)).xyz;
@@ -602,6 +642,6 @@ fn vs(
     return out;
 }
 
-` + meshFragment(cull, secondUv);
+` + meshFragment(cull, secondUv, batched);
 
 export const MESH_SHADER = meshShaderFor('back');
