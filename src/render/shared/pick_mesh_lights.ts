@@ -18,7 +18,12 @@ const PER_NUMBER = 4;
 /** Ahead of every lamp, however strong: a sun reaches everything, so it is always among the eight. */
 const SUN = 1e9;
 
+/** One per light that reaches, kept from one model to the next so picking makes nothing new. */
+const pool: Array<{ index: number; score: number }> = [];
 const chosen: Array<{ index: number; score: number }> = [];
+
+/** What is handed back, read straight away by the one caller, and written again by the next. */
+const packed: [number, number] = [0, 0];
 
 /**
  * How far a point is from a box in the world, zero inside it.
@@ -48,70 +53,96 @@ const distanceToBox = (
  * @param lights - The scene's lights, as they sit in its block.
  * @param model - Where the model is in the world.
  * @param bounds - The box around its shape, in its own space.
- * @returns Two numbers, four lights' places in each, `0` where the list has ended.
+ * @returns Two numbers, four lights' places in each, `0` where the list has ended: the same pair
+ * every time, written again by the next call, so read them before picking for another model.
  *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
 export const pickMeshLights = (lights: readonly TDrawLight[], model: Mat4, bounds: TBounds | null): [number, number] => {
-    // The box in the world: its middle moved, and its half sizes as far as the turn spreads them.
-    let minX = model[12];
-    let minY = model[13];
-    let minZ = model[14];
-    let maxX = minX;
-    let maxY = minY;
-    let maxZ = minZ;
-    if (bounds !== null) {
-        const cx = (bounds.min.x + bounds.max.x) / 2;
-        const cy = (bounds.min.y + bounds.max.y) / 2;
-        const cz = (bounds.min.z + bounds.max.z) / 2;
-        const ex = (bounds.max.x - bounds.min.x) / 2;
-        const ey = (bounds.max.y - bounds.min.y) / 2;
-        const ez = (bounds.max.z - bounds.min.z) / 2;
-        const wx = model[0] * cx + model[4] * cy + model[8] * cz + model[12];
-        const wy = model[1] * cx + model[5] * cy + model[9] * cz + model[13];
-        const wz = model[2] * cx + model[6] * cy + model[10] * cz + model[14];
-        const hx = Math.abs(model[0]) * ex + Math.abs(model[4]) * ey + Math.abs(model[8]) * ez;
-        const hy = Math.abs(model[1]) * ex + Math.abs(model[5]) * ey + Math.abs(model[9]) * ez;
-        const hz = Math.abs(model[2]) * ex + Math.abs(model[6]) * ey + Math.abs(model[10]) * ez;
-        minX = wx - hx;
-        minY = wy - hy;
-        minZ = wz - hz;
-        maxX = wx + hx;
-        maxY = wy + hy;
-        maxZ = wz + hz;
+    packed[0] = 0;
+    packed[1] = 0;
+    if (lights.length === 0) {
+        return packed;
     }
+
+    // The box in the world, worked out at the first lamp: a scene lit only by suns never needs it.
+    let boxed = false;
+    let minX = 0;
+    let minY = 0;
+    let minZ = 0;
+    let maxX = 0;
+    let maxY = 0;
+    let maxZ = 0;
 
     chosen.length = 0;
     for (let index = 0; index < lights.length; index++) {
         const light = lights[index]!;
         const strength = Math.max(light.color.r, light.color.g, light.color.b) * light.intensity;
+        let score: number;
         if (light.type === 'directional') {
-            chosen.push({ index, score: SUN + strength });
-            continue;
+            score = SUN + strength;
+        } else {
+            const range = light.range ?? 0;
+            if (range <= 0) {
+                continue;
+            }
+            if (!boxed) {
+                boxed = true;
+                // Its middle moved, and its half sizes as far as the turn spreads them.
+                minX = model[12];
+                minY = model[13];
+                minZ = model[14];
+                maxX = minX;
+                maxY = minY;
+                maxZ = minZ;
+                if (bounds !== null) {
+                    const cx = (bounds.min.x + bounds.max.x) / 2;
+                    const cy = (bounds.min.y + bounds.max.y) / 2;
+                    const cz = (bounds.min.z + bounds.max.z) / 2;
+                    const ex = (bounds.max.x - bounds.min.x) / 2;
+                    const ey = (bounds.max.y - bounds.min.y) / 2;
+                    const ez = (bounds.max.z - bounds.min.z) / 2;
+                    const wx = model[0] * cx + model[4] * cy + model[8] * cz + model[12];
+                    const wy = model[1] * cx + model[5] * cy + model[9] * cz + model[13];
+                    const wz = model[2] * cx + model[6] * cy + model[10] * cz + model[14];
+                    const hx = Math.abs(model[0]) * ex + Math.abs(model[4]) * ey + Math.abs(model[8]) * ez;
+                    const hy = Math.abs(model[1]) * ex + Math.abs(model[5]) * ey + Math.abs(model[9]) * ez;
+                    const hz = Math.abs(model[2]) * ex + Math.abs(model[6]) * ey + Math.abs(model[10]) * ez;
+                    minX = wx - hx;
+                    minY = wy - hy;
+                    minZ = wz - hz;
+                    maxX = wx + hx;
+                    maxY = wy + hy;
+                    maxZ = wz + hz;
+                }
+            }
+            const place = light.transform;
+            // A panel shines from its nearest point, up to its half diagonal away from its middle.
+            const spread = light.type === 'rect' ? Math.hypot(light.width ?? 1, light.height ?? 1) / 2 : 0;
+            const distance = Math.max(0, distanceToBox(place.x, place.y, place.z, minX, minY, minZ, maxX, maxY, maxZ) - spread);
+            if (distance >= range) {
+                continue;
+            }
+            score = strength * (1 - distance / range);
         }
-        const range = light.range ?? 0;
-        const place = light.transform;
-        // A panel shines from its nearest point, up to its half diagonal away from its middle.
-        const spread = light.type === 'rect' ? Math.hypot(light.width ?? 1, light.height ?? 1) / 2 : 0;
-        const distance = Math.max(0, distanceToBox(place.x, place.y, place.z, minX, minY, minZ, maxX, maxY, maxZ) - spread);
-        if (range <= 0 || distance >= range) {
-            continue;
-        }
-        chosen.push({ index, score: strength * (1 - distance / range) });
+        const k = chosen.length;
+        const pick = pool[k] ?? (pool[k] = { index: 0, score: 0 });
+        pick.index = index;
+        pick.score = score;
+        chosen.push(pick);
     }
 
+    // Taken in the scene's order, so they are in it already unless some had to be left out.
     if (chosen.length > MAX_LIGHTS) {
         chosen.sort((a, b) => b.score - a.score || a.index - b.index);
         chosen.length = MAX_LIGHTS;
+        chosen.sort((a, b) => a.index - b.index);
     }
-    chosen.sort((a, b) => a.index - b.index);
 
-    const packed: [number, number] = [0, 0];
-    chosen.forEach(({ index }, k) => {
-        const slot = Math.floor(k / PER_NUMBER);
-        packed[slot]! += (index + 1) * 2 ** (BITS * (k % PER_NUMBER));
-    });
+    for (let k = 0; k < chosen.length; k++) {
+        packed[Math.floor(k / PER_NUMBER) as 0 | 1] += (chosen[k]!.index + 1) * 2 ** (BITS * (k % PER_NUMBER));
+    }
     return packed;
 };

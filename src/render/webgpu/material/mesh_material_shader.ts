@@ -437,11 +437,17 @@ fn vs(${cornerInputs(skinned, instanced)}) -> VertexOutput {${restOf(instanced, 
     let worldNormal = ${worldNormalOf(cull, 'facing')};
     let viewDir = viewDirOf(worldPos);
 
-    let surface = litBy(worldPos, worldNormal, viewDir);
+    // Worked out at the corner only for a material that does not work it out again at every pixel
+    // (perPixel, two more in that number): that one never reads it, and the corner's lights are the
+    // dearest thing it does. Left at nothing otherwise, which no one reads.
+    var surface: LitSurface;
+    if (uniforms.normalMatrix[1].w < 1.5) {
+        surface = litBy(worldPos, worldNormal, viewDir);${cull === 'none' ? TWO_SIDED_WRITE : ''}
+    }
     out.light = surface.diffuse;
     out.shine = surface.shine;
     out.casterLight = surface.casterDiffuse;
-    out.casterShine = surface.casterShine;${cull === 'none' ? TWO_SIDED_WRITE : ''}
+    out.casterShine = surface.casterShine;
     out.uv = affineUv(uv, out.position);
     // The second picture coordinate stretched the way the first is, so whatever is laid out by it
     // stays on what the first lays out when the material is affine.

@@ -386,25 +386,34 @@ void main() {${restOf(instanced, sig)}${CORNER_CONTEXT}${normal}${skinned ? SKIN
     vec3 casterDiffuse = vec3(0.0);
     vec3 casterShine = vec3(0.0);
     int caster = int(lights.shadowParams.w);
-    for (int k = 0; k < ${MAX_LIGHTS}; k++) {
-        int named = meshLight(k);
-        if (named == 0) break;
-        int i = named - 1;
-        vec3 d;
-        vec3 s;
-        sampleLight(i, worldPos, worldNormal, viewDir, d, s);
-        diffuse += d;
-        shine += s;
-        if (i == caster) {
-            casterDiffuse = d;
-            casterShine = s;
-        }
+    // Worked out at the corner only for a material that does not work it out again at every pixel
+    // (perPixel, two more in that number): the twin of the same choice in
+    // webgpu/material/mesh_material_shader.ts. Left at nothing otherwise, which no one reads.
+    bool cornerLit = uniforms.normalMatrix[1].w < 1.5;${cull === 'none' ? `
+    vBack0 = vec4(0.0);
+    vBack1 = vec4(0.0);
+    vBack2 = vec4(0.0);` : ''}
+    if (cornerLit) {
+        for (int k = 0; k < ${MAX_LIGHTS}; k++) {
+            int named = meshLight(k);
+            if (named == 0) break;
+            int i = named - 1;
+            vec3 d;
+            vec3 s;
+            sampleLight(i, worldPos, worldNormal, viewDir, d, s);
+            diffuse += d;
+            shine += s;
+            if (i == caster) {
+                casterDiffuse = d;
+                casterShine = s;
+            }
+        }${cull === 'none' ? TWO_SIDED_WRITE_GLSL : ''}
     }
 
     vLight = diffuse;
     vShine = shine;
     vCasterLight = casterDiffuse;
-    vCasterShine = casterShine;${cull === 'none' ? TWO_SIDED_WRITE_GLSL : ''}
+    vCasterShine = casterShine;
     vUv = affineUv(restUv, gl_Position);
     // The second picture coordinate stretched the way the first is, as its twin does.
     vec2 stretched2 = affineUv(aUv2, gl_Position).xy;

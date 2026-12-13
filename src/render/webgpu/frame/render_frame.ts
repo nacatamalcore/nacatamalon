@@ -283,13 +283,16 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 clearValue: drawn.clearColor ?? gpu.clearColor,
             }],
             // Cleared to the far plane: everything is in front of nothing.
+            // The depth is kept only for what reads it after: a filter's layer laid with it, or the
+            // pass started again after a cut. Otherwise it is let go, which spares the card writing
+            // it out to memory at the end of every pass.
             // The stencil, which only masks write, starts at 0 and is not kept unless the pass is
             // started again after a cut: nothing else reads it after.
             depthStencilAttachment: {
                 view: depthView,
                 depthClearValue: 1,
                 depthLoadOp: again ? 'load' : 'clear',
-                depthStoreOp: 'store',
+                depthStoreOp: keptDepth !== null || cuts !== null ? 'store' : 'discard',
                 stencilClearValue: 0,
                 stencilLoadOp: again ? 'load' : 'clear',
                 stencilStoreOp: cuts !== null ? 'store' : 'discard',
