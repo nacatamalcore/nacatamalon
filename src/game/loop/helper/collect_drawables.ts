@@ -316,7 +316,7 @@ const customInSight = (drawable: Extract<TDrawable, { type: 'custom' }>, sight: 
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const inSight = (drawable: TDrawable, sight: TSight): boolean => {
+export const inSight = (drawable: TDrawable, sight: TSight, at?: TTransform2d): boolean => {
     if (drawable.type === 'custom') {
         return drawable.space !== '2d' || customInSight(drawable, sight);
     }
@@ -344,7 +344,7 @@ export const inSight = (drawable: TDrawable, sight: TSight): boolean => {
         height = layout.height;
         pad = height;
     }
-    const base = drawable.worldTransform ?? drawable.transform;
+    const base = at ?? drawable.worldTransform ?? drawable.transform;
     const anchor = drawable.anchor ?? (drawable.type === 'text' ? TOP_LEFT : MIDDLE);
     const held = drawable.pivot ?? anchor;
     const place = pivotPlace(base, drawable, anchor, width, height, pivotScratch);
@@ -389,6 +389,38 @@ const snapToPixels = (drawable: TDrawable, perUnit: number, prior?: TTransform2d
     out.scaleX = base.scaleX;
     out.scaleY = base.scaleY;
     drawable.worldTransform = out;
+};
+
+/**
+ * Where a drawing is looked at before a view copies it, and the view's sight a little wider.
+ */
+const lookPlace: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+const lookSight: TSight = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+
+/**
+ * Whether a sprite or a panel a view walks past is wholly outside its sight, asked before the view
+ * copies it (`standInFor`). A view keeps a copy of each drawing it places and refreshes it every
+ * frame; one of a big world would refresh a copy of everything in it to draw the few it sees.
+ *
+ * The drawing is placed as the walk will place it, into a place of its own: the drawing itself is
+ * only read. Asked only of what has no parallax, and with the sight two pixels wider, so the pixels
+ * the walk puts it on afterwards can never bring into sight one judged out here. Whatever it keeps
+ * is judged again, as always, once it is placed.
+ */
+const outOfView = (record: TDrawable, world: TWorld, sight: TSight, perUnit: number): boolean => {
+    if (record.type !== 'sprite' && record.type !== 'nine-slice') {
+        return false;
+    }
+    // Two pixels: putting it on pixels moves it by less than one, and the rest is room for rounding.
+    const margin = perUnit > 0 ? 2 / perUnit : 0;
+    lookSight.minX = sight.minX - margin;
+    lookSight.minY = sight.minY - margin;
+    lookSight.maxX = sight.maxX + margin;
+    lookSight.maxY = sight.maxY + margin;
+    if (world === null) {
+        return !inSight(record, lookSight, record.transform);
+    }
+    return !inSight(record, lookSight, composeTransform2d(world.flat, record.transform, lookPlace));
 };
 
 const placedFlat = new WeakMap<object, TPlacedCollider2d>();
@@ -578,6 +610,10 @@ export const collectDrawables = (
         }
         const filtered = walk !== null && !viewKeeps(walk, record, box);
         if (filtered && shapes === null) {
+            continue;
+        }
+        // Out of a view's sight before it is copied for the view: see `outOfView`.
+        if (walk !== null && sight !== null && shapes === null && ((record as { parallax?: { x: number; y: number } }).parallax ?? parallax) === null && outOfView(record, world, sight, perUnit)) {
             continue;
         }
         const drawable = walk === null ? record : standInFor(walk, record);

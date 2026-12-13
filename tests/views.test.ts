@@ -226,6 +226,66 @@ describe('a view of the world', () => {
         expect(placed(standIn)).toEqual(placed(sprite));
     });
 
+    it('does not copy what is wholly outside its sight, and still draws what is in it, turned objects and pixel steps included', () => {
+        const { store } = createTestGame({ pixelSnap: 'screen' } as never);
+        let view!: TTexture;
+        const reads = new Map<TSprite, number>();
+        // A field of its own on each sprite, counted when read: copying a drawing for a view reads
+        // every field it has.
+        const watched = (sprite: TSprite): TSprite => {
+            reads.set(sprite, 0);
+            Object.defineProperty(sprite, 'watched', { enumerable: true, configurable: true, get: () => { reads.set(sprite, reads.get(sprite)! + 1); return true; } });
+            return sprite;
+        };
+        let near!: TSprite;
+        let edge!: TSprite;
+        let far!: TSprite;
+        let turnedIn!: TSprite;
+        let turnedOut!: TSprite;
+        const Turned = () => {
+            useTransform({ x: 20, y: 20, rotation: Math.PI / 2, scaleX: 2, scaleY: 2 });
+            turnedIn = watched(createSprite({ width: 4, height: 4, transform: { x: 5, y: -5 } }));
+            turnedOut = watched(createSprite({ width: 4, height: 4, transform: { x: 500, y: 0 } }));
+        };
+        const Eye = () => {
+            const own = useCamera2d();
+            own.transform.x = 0;
+            own.transform.y = 0;
+        };
+        startTestScene(store, 'Level', () => {
+            near = watched(createSprite({ width: 8, height: 8, transform: { x: 16, y: 16 } }));
+            // Its right edge at -1.4, a little past the view's sight (which reaches -1): put on the
+            // screen's pixels (-5, corner -9) it reaches -1 and is drawn, and the check before the
+            // copy keeps it for that.
+            edge = watched(createSprite({ width: 8, height: 8, transform: { x: -5.4, y: 16 } }));
+            far = watched(createSprite({ width: 8, height: 8, transform: { x: 4000, y: 4000 } }));
+            useSpawn(Turned)();
+            view = createSpriteTexture({ width: 64, height: 64, sees: 'world' }, Eye);
+            return createScene();
+        });
+        for (const sprite of reads.keys()) reads.set(sprite, 0);
+        const ctx = frameOf(store);
+        const drawn = (passFor(ctx, view).drawables ?? []).filter((item) => item.type === 'sprite') as TSprite[];
+        const copied = (sprite: TSprite) => drawn.some((item) => item !== sprite && item.transform === sprite.transform);
+
+        expect(copied(near)).toBe(true);
+        expect(copied(edge)).toBe(true);
+        expect(copied(turnedIn)).toBe(true);
+        expect(copied(far)).toBe(false);
+        expect(copied(turnedOut)).toBe(false);
+        // Left out before the copy: the view never read them.
+        const readsByView = (sprite: TSprite) => reads.get(sprite)!;
+        expect(readsByView(far)).toBe(0);
+        expect(readsByView(turnedOut)).toBe(0);
+        expect(readsByView(near)).toBeGreaterThan(0);
+        // And the view only reads them: the screen's place of one left out is the screen's, the same
+        // object frame after frame.
+        const placed = far.worldTransform;
+        frameOf(store);
+        expect(far.worldTransform).toBe(placed);
+        expect(readsByView(far)).toBe(0);
+    });
+
     it('lets go of what is taken off a drawing, as the drawing does', () => {
         const { store } = createTestGame();
         let view!: TTexture;
