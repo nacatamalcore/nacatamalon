@@ -1,5 +1,6 @@
 import { bitmapFontGlyphs, uploadFontAtlas } from '../../loaders';
 import { layoutTextOf } from './layout_text';
+import { styleOf } from './text_wrap';
 import type { TTextLayout } from './layout_text';
 import { layoutFontText } from './layout_font_text';
 import type { TDrawSprite } from '../../render/interface';
@@ -148,7 +149,9 @@ const newGlyphSprite = (text: TText): TGlyphSprite => {
  * @author Francisco Pereira Alvarado
  */
 export const expandText = (text: TText): readonly TDrawSprite[] => {
-    const { font, style } = text;
+    const { font } = text;
+    // With the width a UI wraps it at, when it is in one.
+    const style = styleOf(text);
     // Where the block ends up, so a text inside a box that moved takes its characters with it.
     const transform = worldOf(text);
     const vector = font.type === 'font';

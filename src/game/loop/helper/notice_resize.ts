@@ -1,3 +1,4 @@
+import { layoutUi } from '../../../ui/layout_ui';
 import { gameMoment } from '../../../signal/game_moments';
 import { screenSizeOf } from '../../../DOM/screen_size';
 import { noteAnchorScreens } from '../../../box/anchor_screen';
@@ -33,6 +34,9 @@ export const noticeResize = (store: TRuntimeStore): void => {
         return;
     }
     seen.set(store, { width, height });
+    // Every UI laid out for the new size before whoever listens asks where one of its boxes is. The
+    // frame lays them out anyway before drawing; this is only for the moment of the change.
+    layoutUi(store, store.get('world').scenes);
     if (last !== undefined) {
         gameMoment<TGameResizeEvent>(store, 'resized').emit({ width, height });
     }

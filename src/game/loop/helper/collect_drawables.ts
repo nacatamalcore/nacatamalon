@@ -4,6 +4,7 @@ import { computeModelMatrix } from '../../../render/shared/compute_mvp_3d';
 import { placeCollider2d, placeCollider3d } from '../../../gameobjects/particles/collide';
 import type { TBox } from '../../../box';
 import { anchorShiftOf } from '../../../box/anchor_screen';
+import { uiDrawableShift, uiPlace3d } from '../../../ui/ui_place';
 import type { TPlacedCollider2d, TPlacedCollider3d, TSceneColliders } from '../../../gameobjects/particles/collide';
 import type { TDrawable } from '../../../gameobjects/types';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
@@ -57,7 +58,9 @@ const localScratch = mat.create();
  * Boxes that only group things pass their parent's straight through and allocate nothing.
  */
 const worldOfBox = (parent: TWorld, box: TBox, depth: number): TWorld => {
-    if (box.transform === null) {
+    // Its transform, with the corner a UI's layout gave it added before it (see `uiPlace3d`).
+    const place = box.ui === null ? box.transform : uiPlace3d(box, box.transform);
+    if (place === null) {
         return parent;
     }
 
@@ -70,22 +73,59 @@ const worldOfBox = (parent: TWorld, box: TBox, depth: number): TWorld => {
     const here = levels[depth];
 
     if (parent === null) {
-        computeModelMatrix(box.transform, here.matrix);
+        computeModelMatrix(place, here.matrix);
         // Copied rather than pointed at. Pointing at the box's own placement would put an object
         // the game owns where this walk writes, and the next box at this level would compose into
         // it: an author's transform silently overwritten by the frame that was reading it.
-        here.flat.x = box.transform.x;
-        here.flat.y = box.transform.y;
-        here.flat.rotation = box.transform.rotation;
-        here.flat.scaleX = box.transform.scaleX;
-        here.flat.scaleY = box.transform.scaleY;
+        here.flat.x = place.x;
+        here.flat.y = place.y;
+        here.flat.rotation = place.rotation;
+        here.flat.scaleX = place.scaleX;
+        here.flat.scaleY = place.scaleY;
         return here;
     }
 
-    computeModelMatrix(box.transform, localScratch);
+    computeModelMatrix(place, localScratch);
     mat.multiply(parent.matrix, localScratch, here.matrix);
-    here.flat = composeTransform2d(parent.flat, box.transform, here.flat);
+    here.flat = composeTransform2d(parent.flat, place, here.flat);
     return here;
+};
+
+/**
+ * The frame one drawable of a box in a UI is placed in: the box's, moved to where its rectangle puts
+ * that drawable (`uiDrawableShift`), in the box's own space. Good until the next one.
+ */
+const uiDrawWorld: { flat: TTransform2d; matrix: Float32Array } = { flat: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, matrix: mat.create() };
+const uiShiftPlace: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+
+const uiShiftedWorld = (world: TWorld, dx: number, dy: number): TWorld => {
+    uiShiftPlace.x = dx;
+    uiShiftPlace.y = dy;
+    if (world === null) {
+        uiDrawWorld.flat.x = dx;
+        uiDrawWorld.flat.y = dy;
+        uiDrawWorld.flat.rotation = 0;
+        uiDrawWorld.flat.scaleX = 1;
+        uiDrawWorld.flat.scaleY = 1;
+        mat.identity(uiDrawWorld.matrix);
+        uiDrawWorld.matrix[12] = dx;
+        uiDrawWorld.matrix[13] = dy;
+        return uiDrawWorld;
+    }
+    composeTransform2d(world.flat, uiShiftPlace, uiDrawWorld.flat);
+    const m = world.matrix;
+    uiDrawWorld.matrix.set(m);
+    // The column a matrix keeps its place in, moved by the shift as the box's own axes carry it.
+    uiDrawWorld.matrix[12] = m[0] * dx + m[4] * dy + m[12];
+    uiDrawWorld.matrix[13] = m[1] * dx + m[5] * dy + m[13];
+    uiDrawWorld.matrix[14] = m[2] * dx + m[6] * dy + m[14];
+    return uiDrawWorld;
+};
+
+/** The frame a drawable of a box in a UI is placed in: its box's, moved where its rectangle puts it. */
+const uiWorldOf = (box: TBox, drawable: TDrawable, world: TWorld): TWorld => {
+    const shift = uiDrawableShift(box, drawable);
+    return shift === null ? world : uiShiftedWorld(world, shift.x, shift.y);
 };
 
 /**
@@ -613,14 +653,18 @@ export const collectDrawables = (
             continue;
         }
         // Out of a view's sight before it is copied for the view: see `outOfView`.
-        if (walk !== null && sight !== null && shapes === null && ((record as { parallax?: { x: number; y: number } }).parallax ?? parallax) === null && outOfView(record, world, sight, perUnit)) {
+        if (walk !== null && sight !== null && shapes === null && ((record as { parallax?: { x: number; y: number } }).parallax ?? parallax) === null && outOfView(record, box.ui === null ? world : uiWorldOf(box, record, world), sight, perUnit)) {
             continue;
         }
         const drawable = walk === null ? record : standInFor(walk, record);
         // Where it was drawn last frame: its own, and what parallax and pixels write into again
         // rather than looking up the place kept for it, which a frame of thousands did one by one.
         const prior = (drawable as { worldTransform?: TTransform2d }).worldTransform;
-        placeDrawable(drawable, world);
+        if (box.ui === null) {
+            placeDrawable(drawable, world);
+        } else {
+            placeDrawable(drawable, uiWorldOf(box, drawable, world));
+        }
         const factor = pinned ? null : (drawable as { parallax?: { x: number; y: number } }).parallax ?? parallax;
         if (factor !== null && camera !== null) {
             // In a view of the world, its own size: a camera's `spare` is the screen's, not the view's.

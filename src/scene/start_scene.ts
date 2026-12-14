@@ -1,3 +1,4 @@
+import { layoutUi } from '../ui/layout_ui';
 import { newBox, teardownBox, trackBoxGame } from '../box';
 import { noteAnchorScreens } from '../box/anchor_screen';
 import { rememberAsked } from '../loaders/asked_by';
@@ -6,6 +7,7 @@ import { markSceneStopped } from './stopped_scenes';
 import type { TBox } from '../box';
 import { withActiveBox, withActiveGame } from '../store';
 import { flushReady } from './flush_ready';
+import { dropUiUnder } from '../ui/layout_ui';
 import type { TRuntimeStore } from '../store';
 
 /**
@@ -309,6 +311,18 @@ export const startScene = (store: TRuntimeStore, name: string, props: object = {
         if (name !== SPLASH_SCENE) {
             rememberAsked(store, root, name);
         }
+        // What it set aside for when it was ready never runs: the scene never is. Left in the queue,
+        // it would run inside the next scene's start and build under this one's abandoned root.
+        const { ready } = store.get('world');
+        for (let i = ready.length - 1; i >= 0; i--) {
+            let at: TBox | null = ready[i].box;
+            while (at !== null && at !== root) at = at.parent;
+            if (at === root) ready.splice(i, 1);
+        }
+        // Stopped, so a maker it kept (`useSpawn`) builds nothing more under it; and its UI never
+        // runs: the layout lets go of it rather than looking it over every frame.
+        markSceneStopped(root);
+        dropUiUnder(store, root);
         return error;
     };
     building.push(entry);
@@ -354,6 +368,12 @@ export const startScene = (store: TRuntimeStore, name: string, props: object = {
         return root;
     }
     store.setState('world', { scenes: arrange(store.get('world').scenes, entry) });
+    // Its UI laid out before anything asks where a box of it is: a `useReady`, a click on the first
+    // frame.
+    // The screen as it is now, the body done (it may have changed the game's size), and the UI laid
+    // out against it before `useReady` asks where anything is.
+    noteAnchorScreens(store, [root]);
+    layoutUi(store, [root]);
     // Before its `useReady`, which may itself start another scene in this one's place.
     listener?.built(root, true);
     // Whole now, children attached and listed: what `useReady` waited for. Unless this start is

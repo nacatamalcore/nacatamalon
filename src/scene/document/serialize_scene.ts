@@ -1,3 +1,5 @@
+import { parseUiStyle } from '../../ui/parse_ui_style';
+import { authoredNineSize, authoredRect, isUiClipMask } from '../../ui/layout_ui';
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
 import { pluginEntriesOf } from '../../loaders/plugin/asset_types';
@@ -513,8 +515,9 @@ const writeNineSlice = (panel: TNineSlice, writing: TWriting): TComponentDoc => 
             : { texture: panel.texture.key }),
         ...(window !== undefined && (window.uvOffset.x !== 0 || window.uvOffset.y !== 0) ? { uvOffset: point(window.uvOffset) } : {}),
         ...(window !== undefined && (window.uvScale.x !== 1 || window.uvScale.y !== 1) ? { uvScale: point(window.uvScale) } : {}),
-        width: panel.width,
-        height: panel.height,
+        // The size its author gave it, not the one a UI's layout stretched it to for this screen.
+        width: authoredNineSize(panel).width,
+        height: authoredNineSize(panel).height,
         slice: { ...panel.slice },
         ...(typeof mode === 'object' ? { mode: { ...mode } } : mode !== 'stretch' ? { mode } : {}),
         tint: { ...panel.tint },
@@ -536,7 +539,11 @@ const writeShapes = (shapes: TShapes): TComponentDoc => {
         type: 'shapes',
         id: shapes.id,
         ...(place !== undefined ? { transform: place } : {}),
-        shapes: (Array.isArray(shapes.shapes) ? shapes.shapes : []).map(writeShape).filter((shape): shape is TShape => shape !== null),
+        // A rectangle as its author drew it, not as a UI's layout stretched it for this screen.
+        shapes: (Array.isArray(shapes.shapes) ? shapes.shapes : [])
+            .map((shape) => (shape.type === 'rect' ? { ...shape, ...authoredRect(shape) } : shape))
+            .map(writeShape)
+            .filter((shape): shape is TShape => shape !== null),
         tint: { ...shapes.tint },
         ...(shapes.parallax !== undefined && (shapes.parallax.x !== 1 || shapes.parallax.y !== 1) ? { parallax: point(shapes.parallax) } : {}),
         ...unless('visible', shapes.visible, true),
@@ -1016,10 +1023,16 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         });
     }
 
+    // Its part in a UI: the style as it is now, only what was given.
+    if (box.ui !== null) {
+        components.push({ type: 'ui', id: box.ui.id, ...parseUiStyle(box.ui.style as Record<string, unknown>) });
+    }
+
     // Before the behaviours too: one that reaches for this object's mask finds it there. What it
     // keeps to is written as it is; a default is left out.
+    // The one its `overflow` gave it is not written: its `ui` makes it again.
     const mask = box.mask;
-    if (mask !== null) {
+    if (mask !== null && !isUiClipMask(box, mask)) {
         components.push({
             type: 'mask',
             id: mask.id,

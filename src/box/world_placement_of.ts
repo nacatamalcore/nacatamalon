@@ -3,6 +3,8 @@ import { placementOf } from './placement_of';
 import type { TBox } from './types/t_box';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import { anchorShiftOf } from './anchor_screen';
+import { uiCornerOf, uiDrawableShift, uiPlace2d } from '../ui/ui_place';
+import type { TDrawable } from '../gameobjects/types';
 
 const identity = (): TTransform2d => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
 
@@ -30,7 +32,7 @@ const parentFrame = (box: TBox): TTransform2d => {
         const at = chain[i];
         shiftBy(frame, anchorShiftOf(at, pinned));
         pinned ||= at.screenSpace;
-        const place = at.transform;
+        const place = at.ui === null ? at.transform : uiPlace2d(at, at.transform);
         if (place !== null) {
             composeTransform2d({ ...frame }, place, frame);
         }
@@ -66,7 +68,8 @@ const shiftBy = (frame: TTransform2d, shift: { x: number; y: number } | null): v
  */
 export const worldPlacementOf = (box: TBox): TTransform2d => {
     const frame = parentFrame(box);
-    const own = placementOf(box);
+    // A box in a UI is where its rectangle's corner is, with its transform on top.
+    const own = box.ui !== null && box.ui.laid ? uiPlace2d(box, box.transform) : placementOf(box);
     return own === null ? frame : composeTransform2d({ ...frame }, own, frame);
 };
 
@@ -90,10 +93,12 @@ export const localPositionFrom = (box: TBox, world: { x: number; y: number }): {
     const dy = world.y - frame.y;
     const cos = Math.cos(-frame.rotation);
     const sin = Math.sin(-frame.rotation);
-    // Turned back and then unscaled, which is the composition above read backwards, in that order.
+    // Turned back and then unscaled, which is the composition above read backwards, in that order;
+    // then the corner a UI's layout puts it at taken away, as it is added before its own placement.
+    const corner = uiCornerOf(box);
     return {
-        x: (dx * cos - dy * sin) / (frame.scaleX === 0 ? 1 : frame.scaleX),
-        y: (dx * sin + dy * cos) / (frame.scaleY === 0 ? 1 : frame.scaleY),
+        x: (dx * cos - dy * sin) / (frame.scaleX === 0 ? 1 : frame.scaleX) - (corner?.x ?? 0),
+        y: (dx * sin + dy * cos) / (frame.scaleY === 0 ? 1 : frame.scaleY) - (corner?.y ?? 0),
     };
 };
 
@@ -105,13 +110,19 @@ export const localPositionFrom = (box: TBox, world: { x: number; y: number }): {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const placementInside = (box: TBox | null, place: TTransform2d): TTransform2d => {
+export const placementInside = (box: TBox | null, place: TTransform2d, drawable?: TDrawable): TTransform2d => {
     if (box === null) {
         return { ...place };
     }
     const frame = parentFrame(box);
-    if (box.transform !== null) {
-        composeTransform2d({ ...frame }, box.transform, frame);
+    const own = box.ui === null ? box.transform : uiPlace2d(box, box.transform);
+    if (own !== null) {
+        composeTransform2d({ ...frame }, own, frame);
+    }
+    // Where the layout puts this drawable in its box's rectangle, when the box is in a UI.
+    const shift = box.ui === null || drawable === undefined ? null : uiDrawableShift(box, drawable);
+    if (shift !== null) {
+        composeTransform2d({ ...frame }, { x: shift.x, y: shift.y, rotation: 0, scaleX: 1, scaleY: 1 }, frame);
     }
     return composeTransform2d({ ...frame }, place, frame);
 };

@@ -31,6 +31,7 @@ const DOORS = {
     'nacatamalon/retro-physics2d': 'physics/retro2d/index.ts',
     'nacatamalon/speech': 'speech/index.ts',
     'nacatamalon/net': 'net/index.ts',
+    'nacatamalon/ui': 'ui/index.ts',
 };
 
 const OPTIONS: ts.CompilerOptions = {

@@ -61,6 +61,19 @@ const removeRole = (box: TBox, mask: TMask): void => {
     shapeCount--;
 };
 
+/** Masks the engine gave a box by itself (a UI that clips): one put in their place is not warned of. */
+const giving = new WeakSet<TMask>();
+
+/**
+ * Marks `mask` as one the engine gave a box by itself, so an author's mask put on that box takes its
+ * place without the warning about two masks.
+ *
+ * @internal
+ */
+export const markGivenMask = (mask: TMask): void => {
+    giving.add(mask);
+};
+
 /**
  * Makes a mask, owned by nothing yet: `useMask` gives it to the object it was asked for in, and a
  * scene document to the object it masks. Throws when it is told both a rectangle and a shape, which
@@ -106,7 +119,7 @@ export const createMask = (options: TMaskOptions = {}, id: string = nanoId()): T
                 return;
             }
             if (box.mask !== null) {
-                console.warn(`[NacatamalOn] useMask: '${box.name}' already had a mask, and this one takes its place. An object has one mask; for two, put one object inside the other, and each keeps to its own.`);
+                if (!giving.has(box.mask)) console.warn(`[NacatamalOn] useMask: '${box.name}' already had a mask, and this one takes its place. An object has one mask; for two, put one object inside the other, and each keeps to its own.`);
                 const other = box.mask;
                 other.remove(box);
             }

@@ -79,7 +79,7 @@ const turned = (place: TTransform2d, localX: number, localY: number, width: numb
 export const pictureRect = (picture: TPicture, owner: TBox | null, offsetX = 0, offsetY = 0, width?: number, height?: number): TTurnedRect => {
     const size = measure(picture);
     // Turned about its pivot when it has one, as it is drawn: held by the pivot then.
-    const place = pivotPlace(placementInside(owner, picture.transform), picture, size.anchor, size.width, size.height, {
+    const place = pivotPlace(placementInside(owner, picture.transform, picture), picture, size.anchor, size.width, size.height, {
         x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1,
     });
     const held = picture.pivot ?? size.anchor;

@@ -44,6 +44,7 @@ const OPTIONS: ts.CompilerOptions = {
         'nacatamalon/headless': [join(ROOT, 'headless', 'index.ts')],
         'nacatamalon/speech': [join(ROOT, 'speech', 'index.ts')],
         'nacatamalon/net': [join(ROOT, 'net', 'index.ts')],
+        'nacatamalon/ui': [join(ROOT, 'ui', 'index.ts')],
         'nacatamalon/physics2d': [join(ROOT, 'physics', 'box2d', 'index.ts')],
         'nacatamalon/physics3d': [join(ROOT, 'physics', 'box3d', 'index.ts')],
         'nacatamalon/retro-physics2d': [join(ROOT, 'physics', 'retro2d', 'index.ts')],

@@ -1,3 +1,4 @@
+import type { TUiStyle } from '../../../ui/types/t_ui';
 import type { TLightingLook, TStepLook } from '../../../shader_composer/surface/types';
 import type { TRule } from '../../../rules/types/t_rule';
 import type { TScriptProps } from '../../../scripts';
@@ -227,6 +228,7 @@ export type TComponentDoc =
     | TAudioListenerComponent
     | TMaskComponent
     | TFilterComponent
+    | TUiComponent
     | TShapesComponent
     | TStoreComponent
     | TPhysicsBody2dComponent
@@ -1049,6 +1051,21 @@ export type TMaskComponent = {
     /** Left out when on. */
     enabled?: boolean;
 };
+
+/**
+ * The box's part in a UI (`useUi`): its fields are the style, written flat, only those given. What is
+ * left out is its default (a column as big as what is in it). See `TUiStyle`.
+ *
+ * ```json
+ * { "type": "ui", "id": "ui-1", "direction": "row", "width": "100%", "gap": 4, "padding": [2, 6] }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiComponent = { type: 'ui'; id: string } & TUiStyle;
 
 /**
  * Shapes on a box, what `createShapes` makes: rectangles, circles, ellipses and slices of them,

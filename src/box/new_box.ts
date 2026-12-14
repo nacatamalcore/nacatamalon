@@ -67,6 +67,7 @@ export const newBox = (name: string): TBox => {
         filter: null,
         parallax: null,
         visible: true,
+        ui: null,
     } as unknown as TBox & { [NAME_SLOT]: string };
     // Out of sight: not copied by a spread, so a copy laid back onto a box (`Object.assign`, which
     // copies symbols after names) cannot write the old name over a new one.

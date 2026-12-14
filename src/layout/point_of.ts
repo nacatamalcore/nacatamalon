@@ -106,7 +106,7 @@ export const pointOf = (sprite: TSprite, name: string): { x: number; y: number }
 
     const { width, height } = spriteSize(sprite);
     const anchor = sprite.anchor ?? MIDDLE;
-    const place = pivotPlace(placementInside(ownerOfDrawable(sprite)?.box ?? null, sprite.transform), sprite, anchor, width, height, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
+    const place = pivotPlace(placementInside(ownerOfDrawable(sprite)?.box ?? null, sprite.transform, sprite), sprite, anchor, width, height, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
     const about = sprite.pivot ?? anchor;
     const x = (across - about.x) * width * place.scaleX;
     const y = (down - about.y) * height * place.scaleY;

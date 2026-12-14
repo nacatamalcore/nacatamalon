@@ -130,7 +130,7 @@ if (offline) {
     check(old.code === 0, `a game compiles against it (TypeScript ${OLD_TYPESCRIPT})`, old.out);
     // The other doors too, with no `@webgpu/types` installed: TypeScript 5 has no
     // WebGPU, and a door naming one of its types stops every project on it that loads the door.
-    writeFileSync(join(work, 'src', 'tool_doors.ts'), ['math', 'pixels', 'shader', 'effects', 'transitions', 'files', 'authoring', 'extend', 'headless', 'speech', 'net'].map((door, i) => `import * as tool${i} from 'nacatamalon/${door}';\nvoid tool${i};`).join('\n'));
+    writeFileSync(join(work, 'src', 'tool_doors.ts'), ['math', 'pixels', 'shader', 'effects', 'transitions', 'files', 'authoring', 'extend', 'headless', 'speech', 'net', 'ui'].map((door, i) => `import * as tool${i} from 'nacatamalon/${door}';\nvoid tool${i};`).join('\n'));
     writeFileSync(join(work, 'tsconfig.tools.json'), JSON.stringify({ extends: './tsconfig.json', include: ['src/tool_doors.ts'] }));
     const oldTools = run(['bunx', '-p', `typescript@${OLD_TYPESCRIPT}`, 'tsc', '-p', 'tsconfig.tools.json'], work);
     check(oldTools.code === 0, `the other doors compile against it (TypeScript ${OLD_TYPESCRIPT}, no WebGPU types)`, oldTools.out);

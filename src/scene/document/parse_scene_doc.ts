@@ -1,3 +1,4 @@
+import { parseUiStyle } from '../../ui/parse_ui_style';
 import { UV_PROJECTIONS } from '../../geometry/build/project_uvs';
 import { parseRules } from '../../rules/parse_rules';
 import type { TGeometryUvOptions, TUvProjection } from '../../geometry/build/project_uvs';
@@ -1275,6 +1276,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
         }
         case 'audio-listener':
             return { type: 'audio-listener', id, ...optionalBoolean(raw, 'enabled') };
+        case 'ui':
+            return { type: 'ui', id, ...parseUiStyle(raw) };
         case 'mask': {
             // A rectangle with a number missing is no rectangle, and a mask with neither one nor a
             // shape is kept as it is: it masks nothing until one is given.
@@ -1554,6 +1557,10 @@ const parseBox = (value: unknown, unknowns: TUnknowns): TBoxNode => {
     const unsupported: unknown[] = [];
     for (const entry of asArray(raw.components)) {
         const component = parseComponent(entry);
+        // A box takes part in a UI once: a second `ui` is left out rather than mixed into the first.
+        if (component !== null && component.type === 'ui' && components.some((kept) => kept.type === 'ui')) {
+            continue;
+        }
         if (component !== null) {
             components.push(component);
             continue;

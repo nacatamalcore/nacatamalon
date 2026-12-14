@@ -359,9 +359,25 @@ export type TPointerKind = 'down' | 'up' | 'move' | 'wheel';
 export type TPointerSource = {
     /**
      * Registers `listener` for `kind` on behalf of `box`: it stops when the box goes away and is
-     * skipped while its scene is paused. Returns the function that removes it earlier.
+     * skipped while its scene is paused. Returns the function that removes it earlier. A wheel
+     * listener given `wants` keeps the page from scrolling under the game only while it says yes,
+     * asked with where the wheel turns.
      */
-    on(kind: TPointerKind, box: TBox, listener: TPointerListener | TPointerWheelListener): () => void;
+    on(kind: TPointerKind, box: TBox, listener: TPointerListener | TPointerWheelListener, wants?: (info: TPointerInfo) => boolean): () => void;
+    /**
+     * Makes the press `pointerId` is doing no click when it is let go: a box that scrolls calls it
+     * once the press became a drag of it.
+     */
+    forgetPress(pointerId: number): void;
+    /**
+     * Called by a listener while it is told of a press: the press is its own, so what is under the
+     * pointer is not pressed by it (no click, no drag of it when it is let go).
+     */
+    claimPress(pointerId: number): void;
+    /** How far, in the game's screen pixels, a pointer of this kind moves before a press is a drag. */
+    dragSlop(pointerType: TPointerType): number;
+    /** Whether the press `pointerId` is doing is on a picture that can be dragged, started or not. */
+    isDragging(pointerId: number): boolean;
     /**
      * Waits for clicks on the boxes `claim` matches, for as long as `box` lives: with the same press,
      * release and covering as a sprite's `onClick`.

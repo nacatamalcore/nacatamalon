@@ -3,6 +3,26 @@
 What changed in the current release of `nacatamalon`, and what is waiting for the next one. Earlier
 releases are in [changelog/](./changelog/), one file each.
 
+## Unreleased
+
+### Added
+
+- **UI that lays itself out** (`nacatamalon/ui`, experimental): `useUi(style)` makes a box part of a
+  UI, and the boxes with `ui` under it are laid out in a column or a row, like a small flexbox:
+  sizes in pixels, `'50%'` or `'auto'`, limits, `padding`, `gap`, `justifyContent`, `alignItems`,
+  `alignSelf`, `grow`, `shrink` and `basis`. A pinned top box of `'100%'` is the screen, laid out
+  again when it changes size; a text that changes, a picture that loads or a child added or hidden
+  lays it out again, and nothing else does. The layout never writes a `transform`: it puts the box's
+  corner first and the transform is an extra on top. A nine-slice is stretched to its box, a text
+  wraps in it, a sprite keeps its size, and a rectangle of shapes is stretched to it (a flat
+  background). `overflow: 'clip'` cuts what does not fit at a box's edges; `'scroll'` cuts it and moves
+  it inside with the wheel, a drag or `ui.scrollX`/`ui.scrollY`, and `followEnd` keeps a chat or a log
+  at its end; `scrollAxis` limits it to one way, and its scroll bar (`scrollbar`, `scrollbarSize`,
+  `scrollbarColor`, `scrollbarTrack`) is drawn over its edge and dragged. `scrollUiTo` scrolls a box
+  to a place, at once or over a time, and `scrollUiToShow` brings a box inside one into view. In a
+  column, a box of its own height never shrinks below what it holds. `getUiRect(box)` is where it
+  went. Scene documents write it as a `ui` component.
+
 ## 0.8.9 — 2026-12-11
 
 ### Added

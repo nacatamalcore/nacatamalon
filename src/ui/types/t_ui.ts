@@ -1,0 +1,205 @@
+import type { TColorOption } from '../../color';
+
+/**
+ * A size in a UI: game pixels, a share of the room the parent gives (`'50%'`), or `'auto'`, what its
+ * content and children need.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiLength = number | `${number}%` | 'auto';
+
+/**
+ * Where something goes across its parent's direction. `'stretch'` gives a child whose size across
+ * is `'auto'` the whole room.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiAlign = 'start' | 'center' | 'end' | 'stretch';
+
+/**
+ * Where the children go along the direction, with the room left over.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiJustify = 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
+
+/**
+ * Room inside a box's edges: one number for all four, `[vertical, horizontal]`, or
+ * `[top, right, bottom, left]`.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiPadding = number | readonly [number, number] | readonly [number, number, number, number];
+
+/**
+ * How a box takes part in a UI: its size, how it lays out the boxes with `ui` under it, and how it
+ * is laid out by its parent. Every field is optional; what is left out is the default.
+ *
+ * The names are the ones CSS uses, but this is not CSS: only these fields, with these defaults.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiStyle = {
+    /** Its width. `'auto'` (the default) is what its content needs, or the parent's room when stretched. */
+    width?: TUiLength;
+    /** Its height. `'auto'` (the default) is what its content needs, or the parent's room when stretched. */
+    height?: TUiLength;
+    /** The narrowest it gets. */
+    minWidth?: number;
+    /** The widest it gets. A text inside wraps to stay within it. */
+    maxWidth?: number;
+    /** The shortest it gets. */
+    minHeight?: number;
+    /** The tallest it gets. */
+    maxHeight?: number;
+    /** How its children are laid out: one under another (`'column'`, the default) or side by side (`'row'`). */
+    direction?: 'row' | 'column';
+    /** Where its children go along the direction, with the room left over. `'start'` unless said. */
+    justifyContent?: TUiJustify;
+    /** Where its children go across the direction. `'stretch'` unless said. */
+    alignItems?: TUiAlign;
+    /** Where it goes across its parent's direction, over the parent's `alignItems`. */
+    alignSelf?: TUiAlign | 'auto';
+    /** Room between its children, in game pixels. */
+    gap?: number;
+    /** Room inside its edges, in game pixels. */
+    padding?: TUiPadding;
+    /** Its share of the room left over along its parent's direction. `0` unless said: it does not grow. */
+    grow?: number;
+    /** Its share of what is missing when its parent's children do not fit. `1` unless said. */
+    shrink?: number;
+    /** Its size along its parent's direction before it grows or shrinks. `'auto'` is its own size. */
+    basis?: number | 'auto';
+    /**
+     * What happens to what does not fit inside it. `'visible'` (the default): it is drawn past its
+     * edges. `'clip'`: what is outside its rectangle is not drawn nor touched. `'scroll'`: clipped too,
+     * and moved inside it with the mouse wheel, or by dragging it with a finger or the mouse, or by
+     * setting its `scrollX` and `scrollY`. A box that clips can be smaller than what is in it, and is
+     * given its size by its parent (a `height`, a `grow`, a `maxHeight`).
+     */
+    overflow?: TUiOverflow;
+    /**
+     * A box that scrolls starts at its end and stays there while what is in it grows (a chat, a log of
+     * messages), as long as it is left at the end: scrolled away it stays where it was put, and back at
+     * the end it follows again.
+     */
+    followEnd?: boolean;
+    /**
+     * Which way a box that scrolls scrolls: `'y'` down only (a list), `'x'` across only (a row of
+     * cards; the wheel scrolls it across too), `'both'` (the default).
+     */
+    scrollAxis?: TUiScrollAxis;
+    /**
+     * Its scroll bar, drawn over its edge (down the right, across the bottom) and dragged to scroll:
+     * shown only while there is something to scroll (`'auto'`, the default), always (`'always'`), or
+     * never (`'none'`, for a game that draws its own from `scrollY` and `contentHeight`).
+     */
+    scrollbar?: TUiScrollbar;
+    /** How thick the scroll bar is, in game pixels. Default `2`. */
+    scrollbarSize?: number;
+    /** The colour of the part of the bar that is dragged. Default white, half seen through. */
+    scrollbarColor?: TColorOption;
+    /** The colour of the bar's track, behind it. Default none: no track is drawn. */
+    scrollbarTrack?: TColorOption;
+};
+
+/**
+ * Which way a box that scrolls scrolls: across (`'x'`), down (`'y'`), or both.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiScrollAxis = 'x' | 'y' | 'both';
+
+/**
+ * When a box that scrolls shows its scroll bar: while there is something to scroll (`'auto'`),
+ * always (`'always'`), or never (`'none'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiScrollbar = 'auto' | 'always' | 'none';
+
+/**
+ * What happens to what does not fit inside a box: drawn past its edges (`'visible'`), cut at them
+ * (`'clip'`), or cut and moved inside it (`'scroll'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiOverflow = 'visible' | 'clip' | 'scroll';
+
+/**
+ * Where a box's layout put it: a rectangle in game pixels.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiRect = { x: number; y: number; width: number; height: number };
+
+/**
+ * A box's part in a UI while the game runs: the `style` it was given, which can be changed at any
+ * time (`ui.style.gap = 8`; the layout notices on the next frame), and what the layout made of it.
+ *
+ * What the layout made is read, never written: `x` and `y` are where its rectangle's top-left corner
+ * is in its parent's space, before its own `transform`, and `width`, `height` and `padding` its
+ * size and its room inside. All of them are `0` until it is first laid out (`laid`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUi = {
+    /** What names it in a scene document, the `id` of its `ui` component. */
+    readonly id: string;
+    /** What it was given. Change it to lay it out again. */
+    style: TUiStyle;
+    /** Whether it has been laid out yet. */
+    readonly laid: boolean;
+    /** Where its top-left corner is, across, in its parent's space. */
+    readonly x: number;
+    /** Where its top-left corner is, down, in its parent's space. */
+    readonly y: number;
+    /** How wide the layout made it. */
+    readonly width: number;
+    /** How tall the layout made it. */
+    readonly height: number;
+    /** Its padding, each side, as the layout read it. */
+    readonly padding: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+    /**
+     * How far what is in it is moved, across, by scrolling: `0` at the start. Set it to scroll there;
+     * it is kept between `0` and `contentWidth - width`. Moves nothing unless its `overflow` is
+     * `'scroll'`.
+     */
+    scrollX: number;
+    /** How far what is in it is moved, down, by scrolling: `0` at the top. Set it to scroll there. */
+    scrollY: number;
+    /** How wide what is in it is, its padding included: more than its `width` when it does not fit. */
+    readonly contentWidth: number;
+    /** How tall what is in it is, its padding included: more than its `height` when it does not fit. */
+    readonly contentHeight: number;
+};

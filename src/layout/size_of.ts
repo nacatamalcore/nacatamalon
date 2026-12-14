@@ -1,8 +1,11 @@
 import { spriteSize } from '../render/shared/sprite_size';
 import { layoutOfText } from './measure_text';
+import { ownerOfDrawable } from '../box/drawable_owner';
+import { uiDrawableShift } from '../ui/ui_place';
 import type { TSprite } from '../gameobjects/sprite/types/t_sprite';
 import type { TText } from '../gameobjects/text/types/t_text';
 import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
+import type { TDrawable } from '../gameobjects/types';
 
 /**
  * Something drawn flat that `sizeOf` and `boundsOf` measure: a sprite, a text or a panel.
@@ -88,7 +91,15 @@ export const sizeOf = (thing: TMeasurable): { width: number; height: number } =>
  */
 export const boundsOf = (thing: TMeasurable): { x: number; y: number; width: number; height: number } => {
     const { width, height } = unscaled(thing);
-    const { x, y, scaleX, scaleY } = thing.transform;
+    const { scaleX, scaleY } = thing.transform;
+    let { x, y } = thing.transform;
+    // In a box laid out by a UI, where in its rectangle the layout puts it.
+    const box = ownerOfDrawable(thing as TDrawable)?.box;
+    const shift = box === undefined || box.ui === null ? null : uiDrawableShift(box, thing as TDrawable);
+    if (shift !== null) {
+        x += shift.x;
+        y += shift.y;
+    }
     const anchor = thing.anchor ?? (thing.type === 'text' ? TOP_LEFT : MIDDLE);
     const pivot = thing.pivot ?? anchor;
     // The pivot stays where it is when it grows: it is the anchor's place, moved by how far apart

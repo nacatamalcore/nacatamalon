@@ -1,3 +1,4 @@
+import { layoutUi } from '../../ui/layout_ui';
 import { collectLighting2d } from './helper/collect_lights_2d';
 import { mayHaveLights2d, mayHaveUnlit2d } from '../../light/count_lights_2d';
 import { createCamera2d } from '../../camera/create_camera_2d';
@@ -1354,6 +1355,8 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     // until the next: the game's, or the one a tool shows it as.
     noteAnchorScreens(store, scenes);
     noteSpares(store, scenes);
+    // What the frame changed in a UI (a score's words, a child added), laid out before it is drawn.
+    layoutUi(store, scenes, delta);
     pictureEntries.length = 0;
 
     // Sorted one scene at a time, never across them: scenes stay stacked in the order they

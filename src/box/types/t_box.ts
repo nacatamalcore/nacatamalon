@@ -16,6 +16,7 @@ import type { TMotionAttachment } from '../../motion/types/t_motion';
 import type { THitbox, TCollisionListener } from '../../hitbox/types/t_hitbox';
 import type { TMask } from '../../mask/types/t_mask';
 import type { TFilter } from '../../filter/types/t_filter';
+import type { TUi } from '../../ui/types/t_ui';
 
 /**
  * One box at runtime: the engine's single composition primitive, a node in the tree. A scene
@@ -364,4 +365,10 @@ export type TBox = {
      * told to stop.
      */
     visible: boolean;
+    /**
+     * Its part in a UI (`useUi`, a `ui` component), or `null` for a box that is not in one, which is
+     * almost all of them. The layout writes where it goes and how big it is here, and adds that
+     * corner before its `transform`, the way `anchorTo` does: the transform stays as written.
+     */
+    ui: TUi | null;
 };

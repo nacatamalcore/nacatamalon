@@ -1,6 +1,7 @@
 import { bitmapFontGlyphs } from '../loaders/bitmap_font/bitmap_font_glyphs';
 import { parsedFontOf } from '../loaders/font/font_glyphs';
 import { layoutText, layoutTextOf } from '../gameobjects/text/layout_text';
+import { styleOf } from '../gameobjects/text/text_wrap';
 import { layoutFontText } from '../gameobjects/text/layout_font_text';
 import { layoutOutlineText } from '../gameobjects/text/layout_outline_text';
 import { builtinFontMeta, isBuiltinFont } from '../gameobjects/text/default_font';
@@ -68,7 +69,9 @@ const builtinGlyphs = new Map<string, Map<string, TBitmapFontGlyph>>();
  * @author Francisco Pereira Alvarado
  */
 export const layoutOfText = (text: TText): TTextLayout => {
-    const { font, style } = text;
+    const { font } = text;
+    // With the width a UI wraps it at, when it is in one.
+    const style = styleOf(text);
     if (font.type === 'font') {
         return layoutFontText(text.text, style, font);
     }

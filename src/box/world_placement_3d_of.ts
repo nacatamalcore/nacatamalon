@@ -4,6 +4,7 @@ import { placement3dOf } from './placement_3d_of';
 import type { TBox } from './types/t_box';
 import type { TTransform3d } from '../gameobjects/types/t_transform_3d';
 import { anchorShiftOf } from './anchor_screen';
+import { uiCornerOf, uiPlace3d } from '../ui/ui_place';
 
 /**
  * Where something is, which way it is turned and how big it is, in space and all at once.
@@ -125,7 +126,8 @@ const parentFrame = (box: TBox, withinPicture = false): TPose3d => {
         const at = chain[i];
         if (!withinPicture) shiftBy(frame, anchorShiftOf(at, pinned));
         pinned ||= at.screenSpace;
-        const place = at.transform;
+        // With the corner a UI's layout puts it at, as it is drawn.
+        const place = at.ui === null ? at.transform : uiPlace3d(at, at.transform);
         if (place !== null) {
             frame = compose(frame, poseOf(place));
         }
@@ -161,7 +163,7 @@ const shiftBy = (frame: TPose3d, shift: { x: number; y: number } | null): void =
  */
 export const worldPlacement3dOf = (box: TBox): TPose3d => {
     const frame = parentFrame(box);
-    const own = placement3dOf(box);
+    const own = box.ui !== null && box.ui.laid ? uiPlace3d(box, box.transform) : placement3dOf(box);
     return own === null ? frame : compose(frame, poseOf(own));
 };
 
@@ -176,7 +178,7 @@ export const worldPlacement3dOf = (box: TBox): TPose3d => {
  */
 export const placement3dInView = (box: TBox): TPose3d => {
     const frame = parentFrame(box, true);
-    const own = placement3dOf(box);
+    const own = box.ui !== null && box.ui.laid ? uiPlace3d(box, box.transform) : placement3dOf(box);
     return own === null ? frame : compose(frame, poseOf(own));
 };
 
@@ -203,10 +205,12 @@ export const localPosition3dFrom = (box: TBox, world: { x: number; y: number; z:
         z: world.z - frame.position.z,
     };
     const turned = rotateVec3(conjugate(frame.quaternion), moved);
-    // A size of zero has no way back, so it is treated as no resizing rather than as infinity.
+    // A size of zero has no way back, so it is treated as no resizing rather than as infinity. The
+    // corner a UI's layout puts it at is taken away last, as it is added before its own placement.
+    const corner = uiCornerOf(box);
     return {
-        x: turned.x / (frame.scale.x === 0 ? 1 : frame.scale.x),
-        y: turned.y / (frame.scale.y === 0 ? 1 : frame.scale.y),
+        x: turned.x / (frame.scale.x === 0 ? 1 : frame.scale.x) - (corner?.x ?? 0),
+        y: turned.y / (frame.scale.y === 0 ? 1 : frame.scale.y) - (corner?.y ?? 0),
         z: turned.z / (frame.scale.z === 0 ? 1 : frame.scale.z),
     };
 };
@@ -242,8 +246,9 @@ export const pose3dInside = (box: TBox | null, place: TTransform3d): TPose3d => 
         return poseOf(place);
     }
     let frame = parentFrame(box);
-    if (box.transform !== null) {
-        frame = compose(frame, poseOf(box.transform));
+    const own = box.ui === null ? box.transform : uiPlace3d(box, box.transform);
+    if (own !== null) {
+        frame = compose(frame, poseOf(own));
     }
     return compose(frame, poseOf(place));
 };

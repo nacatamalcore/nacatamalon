@@ -6,6 +6,7 @@ import { firstTimeIn, forgetOnPage } from '../../../utils/first_time_in';
 import type { TColor } from '../../../color';
 import type { TLight, TPunctualLight } from '../../../light';
 import type { TTransform3d } from '../../../gameobjects/types/t_transform_3d';
+import { uiPlace3d } from '../../../ui/ui_place';
 
 /**
  * What a scene's lighting comes out as: the ones that shine, and the level under them.
@@ -89,8 +90,10 @@ export const gatherLights = (box: TBox, out: TLight[], parent: TTransform3d | nu
     // Where this box ended up, which is what its own light is placed by: a light is part of the
     // thing holding it, exactly as its sprites are.
     let world = parent;
-    if (box.transform !== null) {
-        world = parent === null ? box.transform : placeAt(depth, parent, box.transform);
+    // With the corner a UI's layout puts it at, as it is drawn; copied, as that one is shared.
+    const own = box.ui === null ? box.transform : uiPlace3d(box, box.transform);
+    if (own !== null) {
+        world = parent === null ? (own === box.transform ? own : { ...own }) : placeAt(depth, parent, own);
     }
 
     for (const light of box.lights) {

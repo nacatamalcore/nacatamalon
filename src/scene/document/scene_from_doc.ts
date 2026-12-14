@@ -1,3 +1,5 @@
+import { attachUi } from '../../ui/layout_ui';
+import { parseUiStyle } from '../../ui/parse_ui_style';
 import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
 import { builtFrom } from './built_from';
 import { useRules } from '../../rules';
@@ -984,6 +986,13 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
         case 'rules':
             useRules(component.rules, { id: component.id });
             break;
+        case 'ui': {
+            // Owned by its box. Its style is the component's fields, copied so the document and the
+            // game never share one.
+            const { type: _type, id, ...style } = component;
+            attachUi(getActiveBox()!, parseUiStyle(style), id);
+            break;
+        }
         case 'mask': {
             // Owned by the object it masks, so it goes when that object goes. Its shape is found once
             // the whole document is built.

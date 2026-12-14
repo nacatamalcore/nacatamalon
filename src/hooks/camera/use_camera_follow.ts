@@ -138,7 +138,7 @@ const positionOf = (target: TCameraTarget): { x: number; y: number } => {
         return { x: place.x, y: place.y };
     }
     if (isDrawn(target)) {
-        const place = placementInside(ownerOfDrawable(target)?.box ?? null, target.transform);
+        const place = placementInside(ownerOfDrawable(target)?.box ?? null, target.transform, target);
         return { x: place.x, y: place.y };
     }
     return { x: target.x, y: target.y };

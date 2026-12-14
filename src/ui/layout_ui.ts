@@ -1,0 +1,1175 @@
+import type { TBox } from '../box/types/t_box';
+import type { TRuntimeStore } from '../store';
+import type { TText } from '../gameobjects/text/types/t_text';
+import type { TSprite } from '../gameobjects/sprite/types/t_sprite';
+import { anchorScreenOf } from '../box/anchor_screen';
+import { nanoId } from '../utils';
+import { layoutOfText } from '../layout/measure_text';
+import { spriteHeight, spriteWidth } from '../render/shared/sprite_size';
+import { solveUi, uiLayoutNode } from './solve_ui';
+import type { TUiLayoutNode } from './solve_ui';
+import type { TUi, TUiStyle } from './types/t_ui';
+import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
+import type { TShapeRect } from '../gameobjects/shapes/types/t_shapes';
+import { getActiveGame } from '../store/active_game';
+import { setTextWrap } from '../gameobjects/text/text_wrap';
+import { createMask, markGivenMask } from '../mask/create_mask';
+import type { TMask } from '../mask/types/t_mask';
+import type { TPointerInfo, TPointerSource, TPointerWheelInfo } from '../input/types/t_pointer';
+import { setUiOwnArea, uiDrawableShift } from './ui_place';
+import { barsOf, drawBars } from './ui_scrollbar';
+import { rootOf } from '../box/root_of';
+import { placementInside, worldPlacementOf } from '../box/world_placement_of';
+import { pivotPlace } from '../render/shared/pivot_place';
+import { unapplyView2d } from '../render/shared';
+import { cameraAsDrawn } from '../camera/camera_as_drawn';
+import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
+import { isBehindSplash } from '../splash/behind_splash';
+
+/**
+ * Every box with a `ui` that is alive, by the game it was made in. None for a game with no UI, which
+ * is what makes the layout cost such a game nothing, whatever other games of the page have:
+ * `layoutUi` looks for its own and leaves.
+ */
+const uiBoxesOf = new WeakMap<TRuntimeStore, Set<TBox>>();
+/** Those made with no game running (a tool, a test). */
+const looseBoxes = new Set<TBox>();
+
+type TWritableUi = { -readonly [K in keyof TUi]: TUi[K] };
+
+/**
+ * Gives a box its part in a UI, or changes the style it has. Owned by the box: it goes when the box
+ * goes.
+ *
+ * @internal
+ */
+export const attachUi = (box: TBox, style: TUiStyle, id: string = nanoId()): TUi => {
+    if (box.ui !== null) {
+        box.ui.style = style;
+        return box.ui;
+    }
+    const ui: TWritableUi = {
+        id, style, laid: false, x: 0, y: 0, width: 0, height: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        scrollX: 0, scrollY: 0, contentWidth: 0, contentHeight: 0,
+    };
+    box.ui = ui;
+    const store = getActiveGame();
+    let boxes = looseBoxes;
+    if (store !== null) {
+        boxes = uiBoxesOf.get(store) ?? new Set();
+        uiBoxesOf.set(store, boxes);
+    }
+    boxes.add(box);
+    box.cleanups.push(() => {
+        boxes.delete(box);
+        for (const drawable of box.drawables) {
+            if (drawable.type === 'text') setTextWrap(drawable, undefined);
+        }
+    });
+    return ui;
+};
+
+/**
+ * Lets go of the UI boxes of a tree that will never run: a scene whose body failed, whose boxes are
+ * not destroyed and whose cleanups never run.
+ *
+ * @internal
+ */
+export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
+    const boxes = uiBoxesOf.get(store);
+    const walk = (box: TBox): void => {
+        if (box.ui !== null) {
+            boxes?.delete(box);
+            looseBoxes.delete(box);
+        }
+        for (const child of box.children) walk(child);
+    };
+    walk(root);
+};
+
+/** What each root's layout was worked out from, last time: compared value by value, never copied. */
+const inputs = new WeakMap<TBox, unknown[]>();
+/** The layout's own view of each box, made once and kept. */
+const nodes = new WeakMap<TBox, TUiLayoutNode>();
+/** A rectangle of a box's shapes as its author drew it, and where the layout last stretched it. */
+const writtenRect = new WeakMap<TShapeRect, { x: number; y: number; width: number; height: number; wrote: { x: number; y: number; width: number; height: number } }>();
+/** A nine-slice's size as its author gave it, and the one the layout last stretched it to. */
+const writtenSize = new WeakMap<TNineSlice, { width: number; height: number; wroteWidth: number; wroteHeight: number }>();
+
+const STYLE_KEYS: ReadonlyArray<keyof TUiStyle> = [
+    'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
+    'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
+];
+
+/**
+ * Back from a width on the screen to one in a text's own space, the same way where it is measured and
+ * where it is wrapped: rounded up at the millionth, as dividing by its scale can land a hair under
+ * the width it was measured at and break a line that fits. Room of none still wraps, a letter a line
+ * (a `maxWidth` of 0 would mean no limit at all).
+ */
+const textRoom = (room: number, scale: number): number => Math.max(1e-6, Math.ceil((room / scale) * 1e6) / 1e6);
+
+/** The narrowest of its author's `maxWidth` (`0` or none: no limit) and the room it is given. */
+const wrapWidthOf = (text: TText, room: number | undefined): number | undefined => {
+    const own = text.style.maxWidth;
+    const limit = own === undefined || own <= 0 ? undefined : own;
+    return room === undefined ? limit : limit === undefined ? room : Math.min(limit, room);
+};
+
+const isContent = (drawable: { type: string; visible?: boolean }): drawable is TText | TSprite =>
+    (drawable.type === 'text' || drawable.type === 'sprite') && drawable.visible !== false;
+
+/**
+ * Walks a root's UI writing down everything its layout depends on, or comparing it with what was
+ * written last time. One pass, nothing allocated when nothing changed.
+ */
+class Inputs {
+    values: unknown[] = [];
+    at = 0;
+    same = true;
+    writing = false;
+
+    feed(value: unknown): void {
+        if (this.writing) {
+            this.values.push(value);
+        } else if (this.same) {
+            if (this.at >= this.values.length || this.values[this.at] !== value) {
+                this.same = false;
+            }
+            this.at += 1;
+        }
+    }
+}
+
+const feedBox = (box: TBox, into: Inputs): void => {
+    into.feed(box);
+    const ui = box.ui!;
+    const style = ui.style;
+    for (const key of STYLE_KEYS) {
+        into.feed(style[key]);
+    }
+    // Its mask, while it clips: one of the author's put on or taken off decides whether it can.
+    if (style.overflow === 'clip' || style.overflow === 'scroll') into.feed(box.mask);
+    const padding = style.padding;
+    if (typeof padding === 'object' && padding !== null) {
+        into.feed(padding.length);
+        for (const side of padding) into.feed(side);
+    } else {
+        into.feed(padding);
+    }
+    // While it scrolls, its growth and turn and those of the boxes above: they move where a
+    // picture's pivot puts it.
+    if (style.overflow === 'scroll') {
+        for (let at: TBox | null = box; at !== null; at = at.parent) {
+            // Which box, and whether it has a placement: one given to a box that had none counts.
+            into.feed(at);
+            into.feed(at.transform);
+            if (at.transform === null) continue;
+            into.feed(at.transform.scaleX);
+            into.feed(at.transform.scaleY);
+            into.feed(at.transform.rotation);
+        }
+    }
+    for (const drawable of box.drawables) {
+        if (drawable.type === 'shapes') {
+            // Its rectangles are stretched by the layout too: a background, a border.
+            into.feed(drawable);
+            into.feed(drawable.shapes.length);
+            for (const shape of drawable.shapes) {
+                if (shape.type !== 'rect') continue;
+                into.feed(shape);
+                into.feed(shape.x);
+                into.feed(shape.y);
+                into.feed(shape.width);
+                into.feed(shape.height);
+            }
+            continue;
+        }
+        if (drawable.type === 'nine-slice') {
+            // Stretched by the layout: one added, or sized by someone else, is stretched again.
+            into.feed(drawable);
+            into.feed(drawable.width);
+            into.feed(drawable.height);
+            continue;
+        }
+        if (!isContent(drawable)) continue;
+        into.feed(drawable);
+        into.feed(drawable.transform.scaleX);
+        into.feed(drawable.transform.scaleY);
+        // In a box that scrolls, where it reaches is scrolled through: moved or anchored elsewhere,
+        // it reaches elsewhere.
+        if (style.overflow === 'scroll') {
+            into.feed(drawable.transform.x);
+            into.feed(drawable.transform.y);
+            into.feed(drawable.anchor?.x);
+            into.feed(drawable.anchor?.y);
+            into.feed(drawable.pivot?.x);
+            into.feed(drawable.pivot?.y);
+            into.feed(drawable.transform.rotation);
+        }
+        if (drawable.type === 'text') {
+            into.feed(drawable.text);
+            into.feed(drawable.font);
+            into.feed(drawable.style.fontSize);
+            into.feed(drawable.style.letterSpacing);
+            into.feed(drawable.style.lineSpacing);
+            into.feed(drawable.style.maxWidth);
+            into.feed(drawable.style.align);
+            // A font that arrives measures for the first time: its `meta` is replaced when it loads,
+            // and a font file is ready only once its status says so.
+            into.feed(drawable.font.meta);
+            if (drawable.font.type === 'font') {
+                into.feed(drawable.font.status);
+                // And what a font file's text is measured by, for one changed in place.
+                into.feed(drawable.font.meta?.unitsPerEm);
+                into.feed(drawable.font.meta?.ascender);
+                into.feed(drawable.font.meta?.descender);
+                into.feed(drawable.font.meta?.lineGap);
+            } else {
+                // What a bitmap font's text is measured by, changed in place as its renderer allows.
+                into.feed(drawable.font.meta?.tracking);
+                into.feed(drawable.font.meta?.glyphHeight);
+            }
+        } else {
+            into.feed(spriteWidth(drawable));
+            into.feed(spriteHeight(drawable));
+        }
+    }
+    // Only the children that take part, in order: a decoration added or taken away changes nothing.
+    for (const child of box.children) {
+        if (child.ui !== null && child.visible) {
+            feedBox(child, into);
+        }
+    }
+    into.feed(null);
+};
+
+/** What a box's own text and pictures need, given at most a width. */
+const measureOf = (box: TBox): TUiLayoutNode['measure'] => {
+    let any = false;
+    for (const drawable of box.drawables) {
+        if (isContent(drawable)) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) return null;
+    return (maxWidth) => {
+        let width = 0;
+        let height = 0;
+        for (const drawable of box.drawables) {
+            if (!isContent(drawable)) continue;
+            const sx = Math.abs(drawable.transform.scaleX);
+            const sy = Math.abs(drawable.transform.scaleY);
+            let w: number;
+            let h: number;
+            if (drawable.type === 'text') {
+                const room = maxWidth === undefined || sx === 0 ? undefined : textRoom(maxWidth, sx);
+                const max = wrapWidthOf(drawable, room);
+                // As wide as its words when they fit: a limit is where they wrap, not how wide they are.
+                let laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: undefined } });
+                if (max !== undefined && laid.width > max) {
+                    laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: max } });
+                }
+                w = laid.width * sx;
+                h = laid.height * sy;
+            } else {
+                w = spriteWidth(drawable) * sx;
+                h = spriteHeight(drawable) * sy;
+            }
+            if (w > width) width = w;
+            if (h > height) height = h;
+        }
+        return { width, height };
+    };
+};
+
+/** The layout's view of a box and the boxes with `ui` under it, made again from the tree as it is. */
+const nodeOf = (box: TBox): TUiLayoutNode => {
+    let node = nodes.get(box);
+    if (node === undefined) {
+        node = uiLayoutNode(box.ui!.style);
+        nodes.set(box, node);
+    }
+    node.style = box.ui!.style;
+    node.measure = measureOf(box);
+    node.children = [];
+    for (const child of box.children) {
+        if (child.ui !== null && child.visible) {
+            node.children.push(nodeOf(child));
+        }
+    }
+    return node;
+};
+
+/**
+ * Writes what the layout made into the boxes, and sizes what they draw to it. `shiftX` and `shiftY` are
+ * how far its parent is scrolled: its corner moves back by that much.
+ */
+const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): void => {
+    const ui = box.ui as TWritableUi;
+    ui.x = node.x - shiftX;
+    ui.y = node.y - shiftY;
+    ui.width = node.width;
+    ui.height = node.height;
+    ui.padding = node.padding;
+    ui.laid = true;
+    // How far what is in it reaches, its padding past the farthest child: what it scrolls through.
+    let right = 0;
+    let bottom = 0;
+    for (const child of node.children) {
+        if (child.x + child.width > right) right = child.x + child.width;
+        if (child.y + child.height > bottom) bottom = child.y + child.height;
+    }
+    // Its own texts and pictures too, while it scrolls: a long text in it is scrolled through.
+    setUiOwnArea(box, null);
+    if (ui.style.overflow === 'scroll' && node.measure !== null) {
+        const reach = ownReach(box, node);
+        if (reach !== null) {
+            if (reach.right > right) right = reach.right;
+            if (reach.bottom > bottom) bottom = reach.bottom;
+        }
+    }
+    ui.contentWidth = Math.max(node.width, right + node.padding.right);
+    ui.contentHeight = Math.max(node.height, bottom + node.padding.bottom);
+    clipTo(box, ui);
+    settleScroll(box, ui);
+    const scrolls = ui.style.overflow === 'scroll';
+    const childShiftX = scrolls ? ui.scrollX : 0;
+    const childShiftY = scrolls ? ui.scrollY : 0;
+    for (const drawable of box.drawables) {
+        if (drawable.type === 'shapes') {
+            // Each rectangle a background of the whole box, from its corner: a flat panel, its border.
+            for (const shape of drawable.shapes) {
+                if (shape.type !== 'rect') continue;
+                const kept = writtenRect.get(shape);
+                if (kept === undefined) {
+                    writtenRect.set(shape, { x: shape.x, y: shape.y, width: shape.width, height: shape.height, wrote: { x: 0, y: 0, width: node.width, height: node.height } });
+                } else {
+                    if (shape.x !== kept.wrote.x) kept.x = shape.x;
+                    if (shape.y !== kept.wrote.y) kept.y = shape.y;
+                    if (shape.width !== kept.wrote.width) kept.width = shape.width;
+                    if (shape.height !== kept.wrote.height) kept.height = shape.height;
+                    kept.wrote = { x: 0, y: 0, width: node.width, height: node.height };
+                }
+                shape.x = 0;
+                shape.y = 0;
+                shape.width = node.width;
+                shape.height = node.height;
+            }
+            continue;
+        }
+        if (drawable.type === 'nine-slice') {
+            const kept = writtenSize.get(drawable);
+            if (kept === undefined) {
+                writtenSize.set(drawable, { width: drawable.width, height: drawable.height, wroteWidth: node.width, wroteHeight: node.height });
+            } else {
+                if (drawable.width !== kept.wroteWidth) kept.width = drawable.width;
+                if (drawable.height !== kept.wroteHeight) kept.height = drawable.height;
+                kept.wroteWidth = node.width;
+                kept.wroteHeight = node.height;
+            }
+            drawable.width = node.width;
+            drawable.height = node.height;
+        } else if (drawable.type === 'text' && drawable.visible !== false) {
+            // Wraps at the width it was measured at (before edges went on whole pixels), so it
+            // breaks its lines where the layout counted them. Kept apart from its style, which
+            // stays its author's.
+            const sx = Math.abs(drawable.transform.scaleX);
+            setTextWrap(drawable, wrapWidthOf(drawable, sx === 0 ? undefined : textRoom(node.innerWidth, sx)));
+        }
+    }
+    let at = 0;
+    for (const child of box.children) {
+        if (child.ui !== null && child.visible) {
+            write(child, node.children[at], childShiftX, childShiftY);
+            at += 1;
+        }
+    }
+};
+
+/**
+ * Where a box that scrolls has its own texts and pictures, as drawn with no scroll: each one's
+ * rectangle with its own offset, anchor, pivot, scale (a mirrored one reaches the other way) and
+ * turn, as `boundsOf` and the renderer place it. What
+ * starts above or left of the padding is moved down or right to start there, as a page's text
+ * starts at its top. Kept for `uiDrawableShift`; `null` when nothing of its own is shown.
+ */
+const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: number } | null => {
+    const area = node.measure!(node.innerWidth);
+    const kept = { width: area.width, height: area.height, x: 0, y: 0 };
+    setUiOwnArea(box, kept);
+    const ui = box.ui!;
+    // This box's rectangle in the world, to bring what it draws back into it.
+    const frame = worldPlacementOf(box);
+    const back = Math.cos(-frame.rotation);
+    const side = Math.sin(-frame.rotation);
+    const frameScaleX = frame.scaleX !== 0 ? frame.scaleX : 1;
+    const frameScaleY = frame.scaleY !== 0 ? frame.scaleY : 1;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const drawable of box.drawables) {
+        if (!isContent(drawable)) continue;
+        const sx = drawable.transform.scaleX;
+        let w: number;
+        let h: number;
+        if (drawable.type === 'text') {
+            const ax = Math.abs(sx);
+            const max = wrapWidthOf(drawable, ax === 0 ? undefined : textRoom(node.innerWidth, ax));
+            const laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: max } });
+            w = laid.width;
+            h = laid.height;
+        } else {
+            w = spriteWidth(drawable);
+            h = spriteHeight(drawable);
+        }
+        if (uiDrawableShift(box, drawable) === null) continue;
+        const fallback = drawable.type === 'text' ? 0 : 0.5;
+        const anchor = { x: drawable.anchor?.x ?? fallback, y: drawable.anchor?.y ?? fallback };
+        const hold = drawable.pivot ?? anchor;
+        // Where the renderer draws it (its placement inside this box and those above, held by its
+        // pivot), its four corners brought back into this box's space: the same sums, so what is
+        // turned or grown unevenly up the tree reaches where it is drawn.
+        const placed = pivotPlace(placementInside(box, drawable.transform, drawable), drawable, anchor, w, h, pivotScratch);
+        const cos = Math.cos(placed.rotation);
+        const sin = Math.sin(placed.rotation);
+        for (let corner = 0; corner < 4; corner++) {
+            const cx = ((corner === 1 || corner === 2 ? 1 : 0) - hold.x) * w * placed.scaleX;
+            const cy = ((corner >= 2 ? 1 : 0) - hold.y) * h * placed.scaleY;
+            const dx = placed.x + cx * cos - cy * sin - frame.x;
+            const dy = placed.y + cx * sin + cy * cos - frame.y;
+            // With no scroll: it was read with this frame's scroll in it.
+            const x = (dx * back - dy * side) / frameScaleX + ui.scrollX;
+            const y = (dx * side + dy * back) / frameScaleY + ui.scrollY;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+    }
+    if (minX === Infinity) {
+        setUiOwnArea(box, null);
+        return null;
+    }
+    const pad = ui.padding;
+    kept.x = minX < pad.left ? pad.left - minX : 0;
+    kept.y = minY < pad.top ? pad.top - minY : 0;
+    return { right: maxX + kept.x, bottom: maxY + kept.y };
+};
+
+/** No placement of its own: a box's frame, read through `placementInside`. */
+const IDENTITY: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+
+/** Written over by `ownReach`, one picture at a time. */
+const pivotScratch: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+
+/** The mask each box that clips was given, to cut what it holds at its edges. */
+const clipMasks = new WeakMap<TBox, TMask>();
+/**
+ * Whether `mask` is the one a box was given by its `overflow`, not one of its author's: a scene
+ * written down leaves it out, and its `ui` makes it again.
+ *
+ * @internal
+ */
+export const isUiClipMask = (box: TBox, mask: TMask): boolean => clipMasks.get(box) === mask;
+
+/** Boxes whose own mask was already there, said once. */
+const toldMasked = new WeakSet<TBox>();
+
+/** Cuts what a box holds at its rectangle while its `overflow` says so, with a mask of its own. */
+const clipTo = (box: TBox, ui: TUi): void => {
+    const clips = ui.style.overflow === 'clip' || ui.style.overflow === 'scroll';
+    let mask = clipMasks.get(box);
+    // Put aside for one of the author's since: theirs keeps the box, and the clip waits.
+    if (mask !== undefined && box.mask !== mask) {
+        mask.remove(box);
+        clipMasks.delete(box);
+        mask = undefined;
+    }
+    if (!clips) {
+        if (mask !== undefined) {
+            mask.remove(box);
+            clipMasks.delete(box);
+        }
+        return;
+    }
+    if (mask === undefined) {
+        if (box.mask !== null) {
+            if (!toldMasked.has(box)) {
+                toldMasked.add(box);
+                console.warn(`[NacatamalOn] useUi: '${box.name}' has a mask of its own, so its overflow '${ui.style.overflow}' does not cut what it holds. Put the mask on a box inside it.`);
+            }
+            return;
+        }
+        const made = createMask({ rect: { x: 0, y: 0, width: ui.width, height: ui.height } });
+        markGivenMask(made);
+        made.add(box);
+        clipMasks.set(box, made);
+        return;
+    }
+    const rect = mask.rect!;
+    rect.x = 0;
+    rect.y = 0;
+    rect.width = ui.width;
+    rect.height = ui.height;
+};
+
+/** Where a box's scrolling was last put, and whether it is following its end. */
+type TScrollState = { x: number; y: number; following: boolean; drag: TDrag | null; glide: TGlide | null };
+/**
+ * A press on a box that scrolls: of what it holds (`bar` null), dragged the other way, or of one of
+ * its scroll bars, dragged along it.
+ */
+type TDrag = { pointerId: number; startX: number; startY: number; screenX: number; screenY: number; fromX: number; fromY: number; started: boolean; bar: 'x' | 'y' | null };
+/** A scroll on its way somewhere, over a time (`scrollUiTo`). */
+type TGlide = { fromX: number; fromY: number; toX: number; toY: number; time: number; duration: number };
+const scrollStates = new WeakMap<TBox, TScrollState>();
+/** The boxes that scroll, by game: what the frame looks at to move what they hold. */
+const scrollersOf = new WeakMap<TRuntimeStore, Set<TBox>>();
+/** The game being laid out, for a box that starts scrolling to be heard by its pointer. */
+let layingOut: TRuntimeStore | null = null;
+
+/**
+ * Keeps a box's scrolling within what it holds, and at its end while it follows it; one that just
+ * started scrolling is made to listen to the wheel and to drags.
+ */
+const settleScroll = (box: TBox, ui: TWritableUi): void => {
+    const scrolls = ui.style.overflow === 'scroll';
+    let state = scrollStates.get(box);
+    if (!scrolls) {
+        if (state !== undefined) {
+            // Back to where a box that never scrolled is: scrolling it again starts at the top,
+            // following its end, and a drag that was going on is over.
+            ui.scrollX = 0;
+            ui.scrollY = 0;
+            state.x = 0;
+            state.y = 0;
+            state.following = true;
+            state.drag = null;
+            state.glide = null;
+        }
+        return;
+    }
+    if (state === undefined) {
+        state = { x: 0, y: 0, following: true, drag: null, glide: null };
+        scrollStates.set(box, state);
+        hear(box, state);
+    }
+    const { maxX, maxY } = scrollRange(ui);
+    // Moved by someone since it was last put (the game, a drag, the wheel): following again only if
+    // that left it at its end.
+    if (ui.scrollX !== state.x || ui.scrollY !== state.y) {
+        state.following = ui.scrollY >= maxY - 0.5 && ui.scrollX >= maxX - 0.5;
+    }
+    if (ui.style.followEnd === true && state.following) {
+        ui.scrollX = maxX;
+        ui.scrollY = maxY;
+    }
+    ui.scrollX = Math.min(maxX, Math.max(0, Number.isFinite(ui.scrollX) ? ui.scrollX : 0));
+    ui.scrollY = Math.min(maxY, Math.max(0, Number.isFinite(ui.scrollY) ? ui.scrollY : 0));
+    // Left at its end, by a hand or by what it holds shrinking under it: it follows the end again.
+    if (ui.scrollY >= maxY - 0.5 && ui.scrollX >= maxX - 0.5) state.following = true;
+    state.x = ui.scrollX;
+    state.y = ui.scrollY;
+};
+
+/**
+ * Whether a point is inside a box's rectangle, read in the space its UI is in (the screen when
+ * pinned) and brought into the box's own: a turned box is hit where it is drawn.
+ */
+const holds = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    const ui = box.ui;
+    if (ui === null || !ui.laid) return false;
+    const point = localPoint(store, box, info);
+    return point !== null && point.x >= 0 && point.x < ui.width && point.y >= 0 && point.y < ui.height;
+};
+
+/** A pointer's point in a box's own space, or `null` for a box grown to nothing. */
+const localPoint = (store: TRuntimeStore, box: TBox, info: TPointerInfo): { x: number; y: number } | null => {
+    const pinned = pinnedAt(box).pinned;
+    // Where the box itself is (its frame, which a mask is drawn in), not where its first picture is.
+    const frame = placementInside(box, IDENTITY);
+    // In the world, through its own scene's camera: the pointer's world is that of the scene
+    // whose listener was told, which may be another one, with a camera of its own.
+    const at = pinned ? { x: info.screenX, y: info.screenY } : unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), { x: info.screenX, y: info.screenY });
+    const dx = at.x - frame.x;
+    const dy = at.y - frame.y;
+    const cos = Math.cos(-frame.rotation);
+    const sin = Math.sin(-frame.rotation);
+    if (frame.scaleX === 0 || frame.scaleY === 0) return null;
+    return { x: (dx * cos - dy * sin) / frame.scaleX, y: (dx * sin + dy * cos) / frame.scaleY };
+};
+
+/**
+ * Whether a box's own mask, one its author put on it, lets the point be seen: a rectangle's, read in
+ * the box's space. A mask by a shape is not looked at (the point is taken as seen).
+ */
+const unmasked = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    const mask = box.mask;
+    if (mask === null || !mask.enabled || mask.rect === null || mask.by !== null || isUiClipMask(box, mask)) return true;
+    const point = localPoint(store, box, info);
+    if (point === null) return false;
+    const rect = mask.rect;
+    const inside = point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+    return inside !== mask.invert;
+};
+
+/** Whether a box's scene hears the pointer now: not paused, not held, not behind the splash. */
+const listens = (store: TRuntimeStore, box: TBox): boolean => {
+    const scene = rootOf(box);
+    return !scene.paused && !scene.held && !isBehindSplash(store, scene);
+};
+
+/** Whether a box and everything it is in are shown: one destroyed this frame, not cleaned yet, is not. */
+const shown = (box: TBox): boolean => {
+    for (let at: TBox | null = box; at !== null; at = at.parent) {
+        if (!at.visible || at.destroyed) return false;
+    }
+    return true;
+};
+
+/**
+ * Whether a point is on what can be seen of a box: inside it, inside every box it is in that cuts
+ * what it holds, and kept by the rectangle masks on it and above it.
+ */
+const reaches = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    if (!holds(store, box, info) || !unmasked(store, box, info)) return false;
+    for (let at = box.parent; at !== null; at = at.parent) {
+        const overflow = at.ui?.style.overflow;
+        // Only while its clip is on (and not turned off): a mask of its author's in its place decides instead.
+        if ((overflow === 'clip' || overflow === 'scroll') && at.mask !== null && at.mask.enabled && isUiClipMask(at, at.mask) && !holds(store, at, info)) return false;
+        if (!unmasked(store, at, info)) return false;
+    }
+    return true;
+};
+
+/** Whether one box is inside another. */
+const isInside = (box: TBox, outer: TBox): boolean => {
+    for (let at = box.parent; at !== null; at = at.parent) {
+        if (at === outer) return true;
+    }
+    return false;
+};
+
+/** Whether a point is on one of a box's scroll bars, track or the part dragged. */
+const onBar = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    const ui = box.ui;
+    if (ui === null || !ui.laid) return false;
+    const bars = barsOf(ui);
+    if (bars.x === null && bars.y === null) return false;
+    const point = localPoint(store, box, info);
+    if (point === null) return false;
+    const inside = (rect: { x: number; y: number; width: number; height: number }): boolean =>
+        point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+    return (bars.y !== null && inside(bars.y.track)) || (bars.x !== null && inside(bars.x.track));
+};
+
+/** How far a box can scroll, across and down: none along an axis its `scrollAxis` leaves out. */
+const scrollRange = (ui: TUi): { maxX: number; maxY: number } => {
+    const axis = ui.style.scrollAxis ?? 'both';
+    return {
+        maxX: axis === 'y' ? 0 : Math.max(0, ui.contentWidth - ui.width),
+        maxY: axis === 'x' ? 0 : Math.max(0, ui.contentHeight - ui.height),
+    };
+};
+
+/** Whether a box scrolls now and has something to scroll, across or down. */
+const canScroll = (box: TBox): boolean => {
+    const ui = box.ui;
+    if (ui === null || ui.style.overflow !== 'scroll' || box.destroyed) return false;
+    const { maxX, maxY } = scrollRange(ui);
+    return maxX > 0.5 || maxY > 0.5;
+};
+
+/** Where a box is in the order things are drawn: its scene's place, then its place in each box up. */
+const drawOrder = (store: TRuntimeStore, box: TBox): number[] => {
+    const order: number[] = [];
+    let at = box;
+    while (at.parent !== null) {
+        order.push(at.parent.children.indexOf(at));
+        at = at.parent;
+    }
+    order.push(store.get('world').scenes.indexOf(at));
+    return order.reverse();
+};
+
+/**
+ * Whether `box` is drawn after `other`, over it: in a later scene, inside it, or after it among
+ * the boxes they share.
+ */
+const drawnAfter = (store: TRuntimeStore, box: TBox, other: TBox): boolean => {
+    const a = drawOrder(store, box);
+    const b = drawOrder(store, other);
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+        if (a[i] !== b[i]) return a[i]! > b[i]!;
+    }
+    return a.length > b.length;
+};
+
+/**
+ * How many of the units a point is read in (the screen's when pinned, the world's otherwise) one of
+ * a box's UI is, across and down: a box drawn twice as big scrolls by half as much for the same drag.
+ */
+const unitsOf = (box: TBox): { x: number; y: number } => {
+    // Signed, as `getUiRect` grows it: a box turned upside down by a negative scale scrolls the way
+    // the finger goes on the screen.
+    const place = worldPlacementOf(box);
+    return { x: place.scaleX !== 0 ? place.scaleX : 1, y: place.scaleY !== 0 ? place.scaleY : 1 };
+};
+
+/**
+ * Makes a box that scrolls answer the wheel over it and a drag that starts on it. The innermost box
+ * under the pointer that can scroll is the one that does.
+ */
+const hear = (box: TBox, state: TScrollState): void => {
+    const store = layingOut;
+    if (store === null) return;
+    let scrollers = scrollersOf.get(store);
+    if (scrollers === undefined) {
+        scrollers = new Set();
+        scrollersOf.set(store, scrollers);
+    }
+    scrollers.add(box);
+    const own = scrollers;
+    box.cleanups.push(() => own.delete(box));
+    const pointer = store.get('input').pointer;
+    // Whether another box that scrolls, drawn over this one where the pointer is (one inside it, or
+    // after it: a window over a list), takes it: one gesture scrolls one box.
+    // Its scroll bar is drawn over all it holds: a box that scrolls inside it does not take a press
+    // on the bar, and a bar of a box it is in takes one over it.
+    const aboveTakes = (info: TPointerInfo): boolean => {
+        const onOwnBar = onBar(store, box, info);
+        for (const other of own) {
+            if (other === box || !shown(other) || !listens(store, other)) continue;
+            // A bar shown with nothing to scroll ('always') is still its box's: a press on it is no drag of another.
+            const onOtherBar = onBar(store, other, info);
+            if (isInside(box, other)) {
+                if (onOtherBar && reaches(store, other, info)) return true;
+                continue;
+            }
+            if (!canScroll(other) && !onOtherBar) continue;
+            if (onOwnBar && isInside(other, box)) continue;
+            if (reaches(store, other, info) && drawnAfter(store, other, box)) return true;
+        }
+        return false;
+    };
+    const answers = (info: TPointerInfo): boolean => canScroll(box) && shown(box) && reaches(store, box, info) && !aboveTakes(info);
+    pointer.on('wheel', box, (info: TPointerWheelInfo) => {
+        const ui = box.ui;
+        if (ui === null || !answers(info)) return;
+        // The wheel turns in the page's pixels: as many of the game's, so a notch moves the same
+        // part of the screen however big the game is shown.
+        // In the world, the camera's zoom too: a notch moves the same part of the screen.
+        const zoom = pinnedAt(box).pinned ? 1 : rootOf(box).camera2d?.zoom ?? 1;
+        const page = pageScale(store);
+        const lens = zoom > 0 ? zoom : 1;
+        const units = unitsOf(box);
+        state.glide = null;
+        // Scrolling only across, the wheel turned down scrolls it across too.
+        const across = (ui.style.scrollAxis ?? 'both') === 'x' && info.deltaX === 0 ? info.deltaY : info.deltaX;
+        ui.scrollX += across / (page.x * lens) / units.x;
+        if ((ui.style.scrollAxis ?? 'both') !== 'x') ui.scrollY += info.deltaY / (page.y * lens) / units.y;
+    }, (info: TPointerInfo) => {
+        // The page keeps its wheel while this box would not answer it, here. Asked between frames:
+        // what changed since the last one (rows added when something loaded, a panel over it shrunk)
+        // is laid out first, as the frame that hears the turn will.
+        if (!listens(store, box)) return false;
+        // Every scene: one over it that shrank since uncovers it.
+        layoutUi(store, store.get('world').scenes);
+        return answers(info);
+    });
+    pointer.on('down', box, (info: TPointerInfo) => {
+        const ui = box.ui;
+        // Only the main button drags, as it does a picture: the right one opens a menu.
+        if (ui === null || info.button !== 'main') return;
+        if (!answers(info)) {
+            // A bar shown with nothing to scroll ('always') still takes a press on it as its own.
+            if (!canScroll(box) && shown(box) && listens(store, box) && reaches(store, box, info) && onBar(store, box, info) && !aboveTakes(info)) {
+                pointer.claimPress(info.pointerId);
+            }
+            return;
+        }
+        // One finger drags it at a time: a second one on it leaves the first's drag going (and a
+        // second one on its bar is still the bar's, not a press of what is under it).
+        const going = state.drag;
+        if (going !== null && going.pointerId !== info.pointerId && pointer.touches().some((each) => each.pointerId === going.pointerId)) {
+            if (onBar(store, box, info)) pointer.claimPress(info.pointerId);
+            return;
+        }
+        const pinned = pinnedAt(box).pinned;
+        state.glide = null;
+        // On a scroll bar: its part that is dragged is taken at once (no click under it); its track
+        // elsewhere moves a page that way, as a page's bar does.
+        const point = localPoint(store, box, info);
+        const bars = barsOf(ui);
+        const on = (rect: { x: number; y: number; width: number; height: number }): boolean =>
+            point !== null && point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+        let bar: 'x' | 'y' | null = null;
+        for (const axis of ['y', 'x'] as const) {
+            const geometry = bars[axis];
+            if (geometry === null || bar !== null) continue;
+            if (on(geometry.thumb)) {
+                bar = axis;
+            } else if (on(geometry.track) && point !== null) {
+                pointer.claimPress(info.pointerId);
+                if (axis === 'y') ui.scrollY += point.y < geometry.thumb.y ? -ui.height : ui.height;
+                else ui.scrollX += point.x < geometry.thumb.x ? -ui.width : ui.width;
+                return;
+            }
+        }
+        state.drag = {
+            pointerId: info.pointerId,
+            startX: pinned ? info.screenX : info.worldX,
+            startY: pinned ? info.screenY : info.worldY,
+            screenX: info.screenX,
+            screenY: info.screenY,
+            fromX: ui.scrollX,
+            fromY: ui.scrollY,
+            started: bar !== null,
+            bar,
+        };
+        if (bar !== null) pointer.claimPress(info.pointerId);
+    });
+    pointer.on('move', box, (info: TPointerInfo) => {
+        const drag = state.drag;
+        const ui = box.ui;
+        if (drag === null || ui === null || info.pointerId !== drag.pointerId) return;
+        // Its release was missed (the scene was paused, the box hidden): the drag is over.
+        if (!stillPressing(pointer, drag.pointerId) || !canScroll(box) || !shown(box)) {
+            state.drag = null;
+            return;
+        }
+        const pinned = pinnedAt(box).pinned;
+        // How far it went, in the box's own space: a turned list scrolls along its own length.
+        const frame = worldPlacementOf(box);
+        const movedX = (pinned ? info.screenX : info.worldX) - drag.startX;
+        const movedY = (pinned ? info.screenY : info.worldY) - drag.startY;
+        const cos = Math.cos(-frame.rotation);
+        const sin = Math.sin(-frame.rotation);
+        const dx = (movedX * cos - movedY * sin) / (frame.scaleX !== 0 ? frame.scaleX : 1);
+        const dy = (movedX * sin + movedY * cos) / (frame.scaleY !== 0 ? frame.scaleY : 1);
+        if (!drag.started) {
+            // A press on a picture that can be dragged drags the picture, not the list it is in
+            // (a slot of an inventory, a card to put in order).
+            if (pointer.isDragging(drag.pointerId)) {
+                state.drag = null;
+                return;
+            }
+            // As far on the screen as a picture's drag waits for.
+            if (Math.hypot(info.screenX - drag.screenX, info.screenY - drag.screenY) < pointer.dragSlop(info.pointerType)) return;
+            drag.started = true;
+            // A drag is not a click: what it started on does not take the release as one.
+            pointer.forgetPress(drag.pointerId);
+        }
+        // A hand on it: a glide on its way gives way.
+        state.glide = null;
+        if (drag.bar !== null) {
+            // Along its bar: the whole of the track is the whole of what it holds.
+            const geometry = barsOf(ui)[drag.bar];
+            const { maxX, maxY } = scrollRange(ui);
+            if (geometry === null || geometry.travel <= 0) return;
+            if (drag.bar === 'y') ui.scrollY = drag.fromY + (dy * maxY) / geometry.travel;
+            else ui.scrollX = drag.fromX + (dx * maxX) / geometry.travel;
+            return;
+        }
+        ui.scrollX = drag.fromX - dx;
+        ui.scrollY = drag.fromY - dy;
+    });
+    pointer.on('up', box, (info: TPointerInfo) => {
+        if (state.drag !== null && info.pointerId === state.drag.pointerId) state.drag = null;
+    });
+};
+
+/**
+ * Whether the pointer a drag is by still presses: on the screen, and for a mouse with the main
+ * button (another one held after letting it go does not keep dragging).
+ */
+const stillPressing = (pointer: TPointerSource, pointerId: number): boolean => {
+    const touch = pointer.touches().find((each) => each.pointerId === pointerId);
+    if (touch === undefined) return false;
+    return touch.pointerType !== 'mouse' || pointer.isMouseDown('main');
+};
+
+/** How many of the page's pixels one of the game's is, across and down, as the game is shown now. */
+const pageScale = (store: TRuntimeStore): { x: number; y: number } => {
+    const canvas = store.get('screen').canvas as { clientWidth?: number; clientHeight?: number } | null;
+    const screen = anchorScreenOf(store);
+    const shownWidth = canvas?.clientWidth ?? 0;
+    const shownHeight = canvas?.clientHeight ?? 0;
+    // Each way apart: pixels that are not square are shown taller than wide, or the other way.
+    return {
+        x: shownWidth > 0 && screen !== null && screen.width > 0 ? shownWidth / screen.width : 1,
+        y: shownHeight > 0 && screen !== null && screen.height > 0 ? shownHeight / screen.height : 1,
+    };
+};
+
+/**
+ * Moves what each box that scrolls holds to where it is scrolled now, with no layout: only their
+ * corners move. Run every frame after the layout.
+ */
+const stepScrollers = (store: TRuntimeStore, delta: number): void => {
+    const scrollers = scrollersOf.get(store);
+    if (scrollers === undefined || scrollers.size === 0) return;
+    for (const box of scrollers) {
+        const ui = box.ui as TWritableUi | null;
+        const state = scrollStates.get(box);
+        if (ui === null || state === undefined || box.destroyed || !ui.laid) continue;
+        // A drag whose pointer is no longer pressing ended where nobody heard it.
+        if (state.drag !== null) {
+            if (!stillPressing(store.get('input').pointer, state.drag.pointerId)) state.drag = null;
+        }
+        // On its way somewhere: a step further, eased out, held while its scene is paused.
+        const glide = state.glide;
+        if (glide !== null && !rootOf(box).paused) {
+            glide.time = Math.min(glide.duration, glide.time + Math.max(0, delta));
+            const t = glide.duration > 0 ? glide.time / glide.duration : 1;
+            const eased = 1 - (1 - t) ** 3;
+            ui.scrollX = glide.fromX + (glide.toX - glide.fromX) * eased;
+            ui.scrollY = glide.fromY + (glide.toY - glide.fromY) * eased;
+            if (t >= 1) state.glide = null;
+        }
+        const beforeX = state.x;
+        const beforeY = state.y;
+        settleScroll(box, ui);
+        drawBars(store, box, ui);
+        if (ui.scrollX === beforeX && ui.scrollY === beforeY) continue;
+        const shiftX = ui.style.overflow === 'scroll' ? ui.scrollX : 0;
+        const shiftY = ui.style.overflow === 'scroll' ? ui.scrollY : 0;
+        for (const child of box.children) {
+            const node = child.ui === null ? undefined : nodes.get(child);
+            if (node === undefined || child.ui === null) continue;
+            (child.ui as TWritableUi).x = node.x - shiftX;
+            (child.ui as TWritableUi).y = node.y - shiftY;
+        }
+    }
+};
+
+/**
+ * Scrolls a box that scrolls to `x`, `y` (either left out stays), at once or over `duration`
+ * seconds, eased out. A wheel, a drag or another call on the way takes over.
+ *
+ * @internal
+ */
+export const scrollBoxTo = (box: TBox, to: { x?: number; y?: number }, duration: number): void => {
+    const ui = box.ui as TWritableUi | null;
+    if (ui === null || ui.style.overflow !== 'scroll') return;
+    const { maxX, maxY } = scrollRange(ui);
+    const toX = Math.min(maxX, Math.max(0, to.x ?? ui.scrollX));
+    const toY = Math.min(maxY, Math.max(0, to.y ?? ui.scrollY));
+    const state = scrollStates.get(box);
+    if (!(duration > 0) || state === undefined) {
+        if (state !== undefined) state.glide = null;
+        ui.scrollX = toX;
+        ui.scrollY = toY;
+        return;
+    }
+    state.glide = { fromX: ui.scrollX, fromY: ui.scrollY, toX, toY, time: 0, duration };
+};
+
+/**
+ * Scrolls the nearest box above `child` that scrolls as little as it takes for `child` to be seen
+ * whole inside it (its padding kept clear), at once or over `duration` seconds. Returns that box, or
+ * `null` when there is none or `child` is not laid out.
+ *
+ * @internal
+ */
+export const scrollBoxToShow = (child: TBox, duration: number): TBox | null => {
+    let scroller: TBox | null = null;
+    for (let at = child.parent; at !== null; at = at.parent) {
+        if (at.ui?.style.overflow === 'scroll') {
+            scroller = at;
+            break;
+        }
+    }
+    const ui = scroller?.ui;
+    const own = child.ui;
+    if (scroller === null || ui === null || ui === undefined || !ui.laid || own === null || !own.laid) return null;
+    // Its rectangle where it is drawn (its own placement and those between them counted), brought
+    // into the scroller's space, then where it is in what the scroller holds: its scroll added back.
+    const frame = placementInside(child, IDENTITY);
+    const room = placementInside(scroller, IDENTITY);
+    if (room.scaleX === 0 || room.scaleY === 0) return null;
+    const back = Math.cos(-room.rotation);
+    const side = Math.sin(-room.rotation);
+    const put = scrollStates.get(scroller);
+    const drawnX = put?.x ?? ui.scrollX;
+    const drawnY = put?.y ?? ui.scrollY;
+    const cos = Math.cos(frame.rotation);
+    const sin = Math.sin(frame.rotation);
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (let corner = 0; corner < 4; corner++) {
+        const cx = (corner === 1 || corner === 2 ? own.width : 0) * frame.scaleX;
+        const cy = (corner >= 2 ? own.height : 0) * frame.scaleY;
+        const dx = frame.x + cx * cos - cy * sin - room.x;
+        const dy = frame.y + cx * sin + cy * cos - room.y;
+        // Back by the scroll it is drawn at now (the last one put), not one asked for since.
+        const x = (dx * back - dy * side) / room.scaleX + drawnX;
+        const y = (dx * side + dy * back) / room.scaleY + drawnY;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+    }
+    const pad = ui.padding;
+    const fit = (from: number, to: number, scroll: number, size: number, before: number, after: number): number => {
+        if (from - before < scroll) return from - before;
+        if (to + after > scroll + size) return Math.min(from - before, to + after - size);
+        return scroll;
+    };
+    scrollBoxTo(scroller, {
+        x: fit(left, right, ui.scrollX, ui.width, pad.left, pad.right),
+        y: fit(top, bottom, ui.scrollY, ui.height, pad.top, pad.bottom),
+    }, duration);
+    return scroller;
+};
+
+/** Whether anything above a box, or the box, is pinned to the screen. */
+const pinnedAt = (box: TBox): { pinned: boolean; above: boolean } => {
+    let above = false;
+    for (let at = box.parent; at !== null; at = at.parent) {
+        if (at.screenSpace) {
+            above = true;
+            break;
+        }
+    }
+    return { pinned: above || box.screenSpace, above };
+};
+
+const layoutRoot = (root: TBox, screen: { width: number; height: number } | null, whole: boolean): void => {
+    const { pinned, above } = pinnedAt(root);
+    const room = pinned ? screen : null;
+    const anchor = !above && root.screenSpace ? root.anchorTo : null;
+
+    let kept = inputs.get(root);
+    const check = new Inputs();
+    if (kept !== undefined) {
+        check.values = kept;
+        check.feed(room?.width);
+        check.feed(room?.height);
+        check.feed(whole);
+        check.feed(anchor?.x);
+        check.feed(anchor?.y);
+        feedBox(root, check);
+        if (check.same && check.at === kept.length) {
+            return;
+        }
+    }
+
+    const node = nodeOf(root);
+    solveUi(node, room, whole);
+    // The same point of the screen and of the root: a root pinned by its middle has its middle on the
+    // screen's.
+    if (anchor !== null) {
+        // On whole pixels where it ends up on the screen (the screen's point plus this), so a root
+        // as big as an odd screen, pinned by its middle, still starts at its corner.
+        const atX = anchor.x * (screen?.width ?? 0);
+        const atY = anchor.y * (screen?.height ?? 0);
+        node.x = whole ? Math.round(atX - anchor.x * node.width) - atX : -anchor.x * node.width;
+        node.y = whole ? Math.round(atY - anchor.y * node.height) - atY : -anchor.y * node.height;
+    }
+    write(root, node, 0, 0);
+
+    // Written down after, so the sizes it wrote (a text's `maxWidth`) are what is compared next time.
+    const record = new Inputs();
+    record.writing = true;
+    record.feed(room?.width);
+    record.feed(room?.height);
+    record.feed(whole);
+    record.feed(anchor?.x);
+    record.feed(anchor?.y);
+    feedBox(root, record);
+    kept = record.values;
+    inputs.set(root, kept);
+};
+
+/**
+ * Lays out every UI of these scenes where something it depends on changed since last time: the
+ * room it is given, a field of a `ui`, a text's words, a picture's size, a child added, removed or
+ * hidden. A UI where nothing changed is looked over and left; a game with no UI is not looked at.
+ *
+ * @param store The game.
+ * @param scenes Its running scenes.
+ *
+ * @internal
+ */
+export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 0): void => {
+    const own = uiBoxesOf.get(store);
+    if ((own === undefined || own.size === 0) && looseBoxes.size === 0) {
+        return;
+    }
+    const screen = anchorScreenOf(store);
+    const whole = store.get('config').pixelSnap !== 'off';
+    layingOut = store;
+    try {
+        if (own !== undefined) layoutAll(own, scenes, screen, whole);
+        if (looseBoxes.size > 0) layoutAll(looseBoxes, scenes, screen, whole);
+    } finally {
+        layingOut = null;
+    }
+    stepScrollers(store, delta);
+};
+
+const layoutAll = (boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: number; height: number } | null, whole: boolean): void => {
+    for (const box of boxes) {
+        if (box.destroyed || (box.parent !== null && box.parent.ui !== null)) {
+            continue;
+        }
+        let scene = box;
+        while (scene.parent !== null) scene = scene.parent;
+        if (!scenes.includes(scene)) {
+            continue;
+        }
+        layoutRoot(box, screen, whole);
+    }
+};
+
+/**
+ * Forgets what a root was last laid out from, so the next `layoutUi` lays it out again. For a tool
+ * that changed something the layout cannot see (a font that arrived), and for tests.
+ *
+ * @internal
+ */
+export const forgetUiLayout = (root: TBox): void => {
+    inputs.delete(root);
+};
+
+/**
+ * A nine-slice's size as its author gave it, for what saves a scene: not the one a layout stretched it
+ * to, which is the screen's.
+ *
+ * @internal
+ */
+export const authoredNineSize = (nine: TNineSlice): { width: number; height: number } => {
+    const kept = writtenSize.get(nine);
+    if (kept === undefined) {
+        return { width: nine.width, height: nine.height };
+    }
+    return {
+        width: nine.width === kept.wroteWidth ? kept.width : nine.width,
+        height: nine.height === kept.wroteHeight ? kept.height : nine.height,
+    };
+};
+
+/**
+ * A rectangle of a box's shapes as its author drew it, for what saves a scene: not where a layout
+ * stretched it, which is the screen's.
+ *
+ * @internal
+ */
+export const authoredRect = (rect: TShapeRect): { x: number; y: number; width: number; height: number } => {
+    const kept = writtenRect.get(rect);
+    if (kept === undefined) {
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }
+    return {
+        x: rect.x === kept.wrote.x ? kept.x : rect.x,
+        y: rect.y === kept.wrote.y ? kept.y : rect.y,
+        width: rect.width === kept.wrote.width ? kept.width : rect.width,
+        height: rect.height === kept.wrote.height ? kept.height : rect.height,
+    };
+};

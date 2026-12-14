@@ -70,7 +70,7 @@ const LOCK_ANSWER_MS = 1000;
 /**
  * One listener and who registered it.
  */
-type TRegistration = { kind: TPointerKind; box: TBox; listener: TPointerListener | TPointerWheelListener };
+type TRegistration = { kind: TPointerKind; box: TBox; listener: TPointerListener | TPointerWheelListener; wants?: (info: TPointerInfo) => boolean };
 
 /**
  * A drop zone: what it is, the part of the scene it belongs to, and what it accepts and is told.
@@ -158,6 +158,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
      * pointer, so two fingers drag two things.
      */
     const drags = new Map<number, TDrag>();
+    /** Presses a listener took while being told of them (`claimPress`): this event's only. */
+    const claimed = new Set<number>();
     /**
      * Every place things can be dragged into, in the order they were made.
      */
@@ -317,21 +319,40 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     const onWheel = (event: Event): void => {
         // Nobody listening: the page keeps its scroll, which is what a game sitting in the middle of
         // an article owes the reader.
-        if (!registrations.some((registration) => registration.kind === 'wheel')) {
+        const wheel = event as WheelEvent;
+        const at = toScreen(wheel);
+        // Asked where the wheel turns, as the frame will see it (through a curved screen, with the
+        // pixel snapping set now): a list the pointer is not over leaves the page its scroll.
+        const asked = registrations.filter((registration) => registration.kind === 'wheel');
+        let seen: { x: number; y: number } | null = null;
+        const wanted = asked.some((registration) => {
+            if (registration.wants === undefined) return true;
+            if (seen === null) {
+                if (seenBy !== null) {
+                    snap = seenBy.get('config').pixelSnap;
+                    const size = screenSizeOf(canvas);
+                    seen = seenThroughPost(seenBy, at.x, at.y, size.width, size.height);
+                } else {
+                    seen = at;
+                }
+            }
+            return registration.wants(infoFor(registration.box, seen.x, seen.y, 'middle', []));
+        });
+        if (!wanted) {
             return;
         }
-        const wheel = event as WheelEvent;
         wheel.preventDefault();
 
         const unit = wheel.deltaMode === 1 ? LINE_PIXELS : wheel.deltaMode === 2 ? PAGE_PIXELS : 1;
-        const { x, y } = toScreen(wheel);
+        const { x, y } = at;
         const deltaX = (wheel.deltaX ?? 0) * unit;
         const deltaY = (wheel.deltaY ?? 0) * unit;
 
-        // Several turns between two frames are added together, not replaced like a move: every notch
-        // is a notch, and a fast spin must not lose most of itself.
+        // Several turns between two frames, at the same place, are added together, not replaced like
+        // a move: every notch is a notch, and a fast spin must not lose most of itself. Turned
+        // somewhere else, it is a turn of its own: what is there gets it.
         const last = queue[queue.length - 1];
-        if (last?.kind === 'wheel') {
+        if (last?.kind === 'wheel' && last.screenX === x && last.screenY === y) {
             queue[queue.length - 1] = { ...last, screenX: x, screenY: y, deltaX: last.deltaX + deltaX, deltaY: last.deltaY + deltaY, time: momentOf(wheel) };
             return;
         }
@@ -374,6 +395,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
      * camera as it is drawn, so what is touched is what is seen.
      */
     let snap: TPixelSnap = 'off';
+    /** The game this pointer last handed events to: what a wheel asks, between frames, to see where it turns. */
+    let seenBy: TRuntimeStore | null = null;
 
     /**
      * What a listener belonging to `box` is told: the world through the camera of its own scene.
@@ -723,8 +746,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     };
 
     return {
-        on: (kind, box, listener) => {
-            const registration: TRegistration = { kind, box, listener };
+        on: (kind, box, listener, wants) => {
+            const registration: TRegistration = { kind, box, listener, ...(wants !== undefined ? { wants } : {}) };
             registrations.push(registration);
 
             const off = (): void => remove(registration);
@@ -749,12 +772,26 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             return () => disconnect(sprite, connection, true);
         },
 
+        dragSlop: (pointerType) => slopFor(pointerType),
+
+        isDragging: (pointerId) => drags.has(pointerId),
+
+        claimPress: (pointerId) => {
+            claimed.add(pointerId);
+        },
+
+        forgetPress: (pointerId) => {
+            pressed.delete(pointerId);
+            pressedFrom.delete(pointerId);
+        },
+
         claimClicks: (box, claim) => {
             claims.add(claim);
             box.cleanups.push(() => claims.delete(claim));
         },
 
         dispatch: (store: TRuntimeStore) => {
+            seenBy = store;
             snap = store.get('config').pixelSnap;
             // Taken first, so an event queued while listeners run waits for the next frame
             // instead of being handled inside this one.
@@ -771,6 +808,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
 
             const size = screenSizeOf(canvas);
             for (const event of events) {
+                // Taken by a listener of this very event, or not: asked afresh for each one.
+                claimed.clear();
                 const { button, deltaX, deltaY, pointerId } = event;
                 // What is seen under it, which a curved screen draws somewhere else than where it is.
                 const { x: screenX, y: screenY } = seenThroughPost(store, event.screenX, event.screenY, size.width, size.height);
@@ -880,6 +919,9 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                 }
 
                 if (kind === 'down') {
+                    // Taken by a listener (a scroll bar): not a press of what is under it, so no click
+                    // nor drag of it when let go.
+                    if (claimed.has(pointerId)) continue;
                     pressed.set(pointerId, topmost);
                     pressedFrom.set(pointerId, chainOf(from));
                     // Only the main button drags: the right one opens a menu, the middle one pans.
@@ -1005,6 +1047,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         isLocked: lockedHere,
 
         destroy: () => {
+            seenBy = null;
             unlock();
             canvas.removeEventListener('pointerdown', onDown);
             canvas.removeEventListener('pointerup', onUp);

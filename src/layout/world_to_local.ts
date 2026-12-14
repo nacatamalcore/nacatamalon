@@ -20,7 +20,7 @@ const isObject = (target: object): target is TBox => 'children' in target;
  * a sprite placed at 10 in an object at 100 is at 110.
  */
 const placeOf = (target: TBox | TSprite | TText | TNineSlice): TTransform2d =>
-    isObject(target) ? worldPlacementOf(target) : placementInside(ownerOfDrawable(target)?.box ?? null, target.transform);
+    isObject(target) ? worldPlacementOf(target) : placementInside(ownerOfDrawable(target)?.box ?? null, target.transform, target);
 
 const poseOf = (target: TBox | TMesh): TPose3d =>
     isObject(target) ? worldPlacement3dOf(target) : pose3dInside(ownerOfDrawable(target)?.box ?? null, target.transform);

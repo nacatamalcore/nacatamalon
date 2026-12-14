@@ -1,4 +1,5 @@
 import { forgetDrawableOwner, ownerOfDrawable, removeBox, removeDrawable, teardownBox } from '../box';
+import { setTextWrap } from '../gameobjects/text/text_wrap';
 import { extrasOf } from '../scene/document/extra_surfaces';
 import type { TBox } from '../box';
 import type { TDrawable } from '../gameobjects/types';
@@ -55,6 +56,8 @@ export const finishDestroy = (store: TRuntimeStore, target: TDrawable | TBox): v
     }
     disposeDrawable(store, target);
     forgetDrawableOwner(target);
+    // A width a UI gave it to wrap at goes with it.
+    if (target.type === 'text') setTextWrap(target, undefined);
     // A whole model's other pieces go with the mesh that drew it.
     if (target.type === 'mesh') {
         for (const extra of extrasOf(target)) {
