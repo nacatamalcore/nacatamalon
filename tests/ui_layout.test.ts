@@ -23,6 +23,7 @@ import { withActiveBox, withActiveGame } from '../src/store';
 import { setScenePaused } from '../src/scene/pause_scene';
 import { createMask } from '../src/mask/create_mask';
 import { destroy } from '../src/destroy';
+import { useCamera2d } from '../src/hooks/camera/use_camera_2d';
 import { createFakeCanvas, createTestGame, startTestScene } from './helpers/test_game';
 import type { TFrameContext } from '../src/render/interface';
 import type { TSprite } from '../src/gameobjects/sprite/types/t_sprite';
@@ -1557,6 +1558,693 @@ describe('ui layout in a game', () => {
             frame(store);
             // Drawn from 60 to 76: scrolled so its bottom is at the box's 40.
             expect(box().ui!.scrollY).toBe(36);
+        });
+
+        describe('how it feels', () => {
+            const step = (store: TStore, delta: number) => fillFrameContext(store, { passes: [{}], time: 0, progress: 0, phase: 0 }, delta);
+            /** A drag up the list by `by` pixels in three moves, a frame between each. */
+            const fling = (store: TStore, canvas: ReturnType<typeof createFakeCanvas>, by: number) => {
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                for (let i = 1; i <= 3; i++) {
+                    fire('pointermove', 50, 35 - (by * i) / 3);
+                    pointer.dispatch(store);
+                    step(store, 1 / 60);
+                }
+                fire('pointerup', 50, 35 - by);
+                pointer.dispatch(store);
+            };
+
+            it('slides on after a drag lets it go, slowing down until it stops', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                fling(store, canvas, 30);
+                const let_go = box().ui!.scrollY;
+                expect(let_go).toBe(30);
+                // The first frame after it measures the last stretch; it slides from the next.
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                const after = box().ui!.scrollY;
+                expect(after).toBeGreaterThan(let_go);
+                for (let i = 0; i < 300; i++) step(store, 1 / 60);
+                const stopped = box().ui!.scrollY;
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(stopped);
+                expect(stopped).toBeGreaterThan(after);
+                // Never past its end.
+                expect(stopped).toBeLessThanOrEqual(box().ui!.contentHeight - box().ui!.height);
+                // Caught by a finger: stops where it is.
+                fling(store, canvas, 0);
+            });
+
+            it('stops where a drag lets it go without inertia, and slides less with a lower deceleration', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollInertia: false });
+                frame(store);
+                fling(store, canvas, 30);
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(30);
+
+                const slow = createFakeCanvas(320, 180);
+                const second = createTestGame({}, slow);
+                const other = list(second.store, 12, { overflow: 'scroll', scrollDeceleration: 0.01 });
+                frame(second.store);
+                fling(second.store, slow, 30);
+                for (let i = 0; i < 300; i++) step(second.store, 1 / 60);
+                const third = createFakeCanvas(320, 180);
+                const usual = createTestGame({}, third);
+                const plain = list(usual.store, 12, { overflow: 'scroll' });
+                frame(usual.store);
+                fling(usual.store, third, 30);
+                for (let i = 0; i < 300; i++) step(usual.store, 1 / 60);
+                expect(other.box().ui!.scrollY).toBeGreaterThan(30);
+                expect(other.box().ui!.scrollY).toBeLessThan(plain.box().ui!.scrollY);
+            });
+
+            it('holds the slide still while its scene is paused', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box, root } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                fling(store, canvas, 30);
+                setScenePaused(store, root, true);
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(30);
+                setScenePaused(store, root, false);
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBeGreaterThan(30);
+            });
+
+            it('is dragged past an end, holding back, and springs back when let go, while it bounces', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll', scrollBounce: true });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 5);
+                fire('pointermove', 50, 25);
+                pointer.dispatch(store);
+                frame(store);
+                // Its scroll stays in range; what it holds is drawn past the top, less than dragged.
+                expect(box().ui!.scrollY).toBe(0);
+                const first = box().children[0]!.ui!.y;
+                expect(first).toBeGreaterThan(0);
+                expect(first).toBeLessThan(20);
+                fire('pointerup', 50, 25);
+                pointer.dispatch(store);
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                expect(box().children[0]!.ui!.y).toBe(0);
+                expect(box().ui!.scrollY).toBe(0);
+                // A slide into its end goes past it and comes back.
+                fling(store, canvas, 30);
+                let farthest = 0;
+                for (let i = 0; i < 120; i++) {
+                    step(store, 1 / 60);
+                    farthest = Math.max(farthest, -box().children[0]!.ui!.y);
+                }
+                expect(box().ui!.scrollY).toBe(40);
+                expect(farthest).toBeGreaterThan(40);
+                expect(box().children[0]!.ui!.y).toBe(-40);
+            });
+
+            it('stops at its ends without bouncing', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll' });
+                frame(store);
+                const fire = press(canvas);
+                fire('pointerdown', 50, 5);
+                fire('pointermove', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBe(0);
+            });
+
+            it('slides after a flick let go before a frame passed, and stops at once with no deceleration', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 25);
+                fire('pointerup', 50, 25);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBeGreaterThan(10);
+
+                const still = createFakeCanvas(320, 180);
+                const second = createTestGame({}, still);
+                const other = list(second.store, 12, { overflow: 'scroll', scrollDeceleration: 0 });
+                frame(second.store);
+                fling(second.store, still, 30);
+                for (let i = 0; i < 10; i++) step(second.store, 1 / 60);
+                expect(other.box().ui!.scrollY).toBe(30);
+            });
+
+            it('stops sliding when its track is pressed', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollbarSize: 4 });
+                frame(store);
+                fling(store, canvas, 30);
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                const fire = press(canvas);
+                // Below the part dragged: a page down, and no more slide.
+                fire('pointerdown', 98, 38);
+                fire('pointerup', 98, 38);
+                store.get('input').pointer.dispatch(store);
+                step(store, 1 / 60);
+                const paged = box().ui!.scrollY;
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(paged);
+            });
+
+            it('forgets how far past an end it was when it stops scrolling', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll', scrollBounce: true });
+                frame(store);
+                const fire = press(canvas);
+                fire('pointerdown', 50, 5);
+                fire('pointermove', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBeGreaterThan(0);
+                fire('pointerup', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                box().ui!.style.overflow = 'visible';
+                frame(store);
+                box().ui!.style.overflow = 'scroll';
+                frame(store);
+                step(store, 1 / 60);
+                expect(box().children[0]!.ui!.y).toBe(0);
+            });
+
+            it('measures its own picture where it is, laid out again while past an end', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                let box!: TBox;
+                startTestScene(store, 'Level', () => {
+                    useSpawn(() => {
+                        useScreenSpace();
+                        box = getActiveBox()!;
+                        useUi({ width: 100, height: 40, overflow: 'scroll', scrollBounce: true });
+                        createSprite({ width: 100, height: 80, anchor: { x: 0, y: 0 } });
+                    })();
+                    return createScene();
+                });
+                frame(store);
+                expect(box.ui!.contentHeight).toBe(80);
+                const fire = press(canvas);
+                fire('pointerdown', 50, 5);
+                fire('pointermove', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                // Laid out again with it drawn past the top.
+                box.ui!.style.gap = 1;
+                frame(store);
+                expect(box.ui!.contentHeight).toBe(80);
+                fire('pointerup', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                expect(box.ui!.contentHeight).toBe(80);
+            });
+
+            it('gives back the room of bars no longer needed, when what it holds shrinks to fit', () => {
+                const { store } = createTestGame({}, createFakeCanvas(320, 180));
+                let box!: TBox;
+                const rows: TSprite[] = [];
+                startTestScene(store, 'Level', () => {
+                    useSpawn(() => {
+                        useScreenSpace();
+                        box = getActiveBox()!;
+                        useUi({ width: 100, height: 40, overflow: 'scroll', scrollbarSize: 4, scrollbarSpace: 'auto' });
+                        // As wide as it: with room kept for the bar down, too wide, so the bar across comes too.
+                        for (let i = 0; i < 3; i++) useSpawn(Block)({ style: { width: 100 }, width: 100, height: 20, out: rows });
+                    })();
+                    return createScene();
+                });
+                frame(store);
+                expect(box.ui!.padding).toMatchObject({ right: 4, bottom: 4 });
+                box.children[2]!.visible = false;
+                frame(store);
+                expect(box.ui!.padding).toMatchObject({ right: 0, bottom: 0 });
+                expect(box.ui!.contentHeight).toBe(40);
+            });
+
+            it('stops sliding where the game puts it, and where the wheel takes over from a drag just let go', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                fling(store, canvas, 30);
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                box().ui!.scrollY = 10;
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(10);
+
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 25);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointerup', 50, 25);
+                wheel(canvas, 50, 20, 5);
+                pointer.dispatch(store);
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(25);
+            });
+
+            it('measures a drag from where it started, not from where the last frame was', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                step(store, 1 / 60);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                wheel(canvas, 50, 20, 100);
+                fire('pointerdown', 50, 20);
+                fire('pointermove', 50, 30);
+                pointer.dispatch(store);
+                expect(box().ui!.scrollY).toBe(90);
+                step(store, 1 / 60);
+                fire('pointerup', 50, 30);
+                pointer.dispatch(store);
+                for (let i = 0; i < 120; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBeLessThanOrEqual(90);
+            });
+
+            it('shows a box from where it is drawn, past an end', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll', scrollBounce: true });
+                frame(store);
+                box().ui!.scrollY = 40;
+                frame(store);
+                const fire = press(canvas);
+                fire('pointerdown', 50, 35);
+                fire('pointermove', 50, 15);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBeLessThan(-40);
+                // The third row, 32 to 48: shown from its top.
+                scrollUiToShow(box().children[2]!);
+                frame(store);
+                expect(box().ui!.scrollY).toBe(32);
+            });
+
+            it('keeps its scroll when laid out again with room for its bars', () => {
+                const { store } = createTestGame({}, createFakeCanvas(320, 180));
+                let box!: TBox;
+                const rows: TSprite[] = [];
+                startTestScene(store, 'Level', () => {
+                    useSpawn(() => {
+                        useScreenSpace();
+                        box = getActiveBox()!;
+                        useUi({ width: 100, height: 40, overflow: 'scroll', scrollbarSize: 4, scrollbarSpace: 'auto' });
+                        for (let i = 0; i < 3; i++) useSpawn(Block)({ style: { width: 100 }, width: 100, height: 20, out: rows });
+                    })();
+                    return createScene();
+                });
+                frame(store);
+                box.ui!.scrollY = 24;
+                frame(store);
+                expect(box.ui!.scrollY).toBe(24);
+                // Laid out again, the same.
+                box.ui!.style.gap = 0;
+                frame(store);
+                expect(box.ui!.scrollY).toBe(24);
+            });
+
+            it('stays where the game puts it as a drag is let go, or with the layout changed while it slides', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box, add } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                fling(store, canvas, 30);
+                box().ui!.scrollY = 100;
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(100);
+                box().ui!.scrollY = 0;
+                frame(store);
+                fling(store, canvas, 30);
+                step(store, 1 / 60);
+                step(store, 1 / 60);
+                box().ui!.scrollY = 10;
+                add();
+                frame(store);
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(10);
+            });
+
+            it('starts at its end following it, with room for its bar while shown', () => {
+                const { store } = createTestGame({}, createFakeCanvas(320, 180));
+                const { box } = list(store, 5, { overflow: 'scroll', followEnd: true, scrollbarSpace: 'auto' });
+                frame(store);
+                expect(box().ui!.scrollY).toBe(40);
+            });
+
+            it('moves what it holds where a drag let go of it between frames', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollInertia: false });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 15);
+                fire('pointerup', 50, 15);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(20);
+                expect(box().children[0]!.ui!.y).toBe(-20);
+            });
+
+            it('takes a wheel turned while a finger holds it as no speed of the finger, and springs on under it', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 15);
+                pointer.dispatch(store);
+                for (let i = 0; i < 90; i++) step(store, 1 / 60);
+                wheel(canvas, 50, 20, 40);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointerup', 50, 15);
+                pointer.dispatch(store);
+                for (let i = 0; i < 30; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBeCloseTo(60, 0);
+
+                const bouncy = createFakeCanvas(320, 180);
+                const second = createTestGame({}, bouncy);
+                const other = list(second.store, 5, { overflow: 'scroll', scrollBounce: true });
+                frame(second.store);
+                const tap = press(bouncy);
+                tap('pointerdown', 50, 5);
+                tap('pointermove', 50, 25);
+                tap('pointerup', 50, 25);
+                second.store.get('input').pointer.dispatch(second.store);
+                step(second.store, 1 / 60);
+                const past = other.box().children[0]!.ui!.y;
+                expect(past).toBeGreaterThan(0);
+                // Turned in, toward its rows: the rows come by the turn, not all the way back at once.
+                wheel(bouncy, 50, 20, 2);
+                second.store.get('input').pointer.dispatch(second.store);
+                frame(second.store);
+                expect(other.box().children[0]!.ui!.y).toBeGreaterThan(0);
+            });
+
+            it('goes on from its end when a wheel turned past it while a finger holds it', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll' });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 15);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                wheel(canvas, 50, 20, 1000);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(152);
+                fire('pointermove', 50, 20);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBe(147);
+                fire('pointerup', 50, 20);
+                pointer.dispatch(store);
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                // Back a little, the way the finger last went: not all the way to the top.
+                expect(box().ui!.scrollY).toBeGreaterThan(100);
+            });
+
+            it('goes on from where a wheel put it while a finger holds it past an end', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollInertia: false });
+                frame(store);
+                const pointer = store.get('input').pointer;
+                const finger = (type: string, clientY: number) =>
+                    canvas.dispatchEvent(Object.assign(new Event(type), { clientX: 50, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'touch' }));
+                finger('pointerdown', 35);
+                pointer.dispatch(store);
+                // Far up, as far past its end as 48 more than it holds: kept at its end, 152.
+                finger('pointermove', 35 - 100);
+                pointer.dispatch(store);
+                finger('pointermove', 35 - 200);
+                pointer.dispatch(store);
+                expect(box().ui!.scrollY).toBe(152);
+                wheel(canvas, 50, 20, -40);
+                pointer.dispatch(store);
+                expect(box().ui!.scrollY).toBe(112);
+                finger('pointermove', 35 - 195);
+                pointer.dispatch(store);
+                expect(box().ui!.scrollY).toBe(107);
+            });
+
+            it('stays where a wheel put it while a finger holds it past an end, as the finger holds still', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollBounce: true });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 5);
+                fire('pointermove', 50, 25);
+                pointer.dispatch(store);
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBeGreaterThan(0);
+                wheel(canvas, 50, 20, 40);
+                pointer.dispatch(store);
+                frame(store);
+                const before = box().children[0]!.ui!.y;
+                fire('pointermove', 50, 25);
+                pointer.dispatch(store);
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBeCloseTo(before, 6);
+            });
+
+            it('slides after a wheel turned it back from past an end only as fast as the finger went', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 12, { overflow: 'scroll', scrollBounce: true });
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 5);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 25);
+                pointer.dispatch(store);
+                for (let i = 0; i < 90; i++) step(store, 1 / 60);
+                wheel(canvas, 50, 20, 40);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                const held = box().ui!.scrollY;
+                fire('pointerup', 50, 25);
+                pointer.dispatch(store);
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollY).toBeCloseTo(held, 0);
+            });
+
+            it('slides down after a flick when the game puts it somewhere across only', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 0, { overflow: 'scroll' });
+                for (let i = 0; i < 12; i++) {
+                    withActiveGame(store, () => withActiveBox(store, box(), () => useSpawn(Block)({ style: { width: 200 }, width: 200, height: 16, out: [] })));
+                }
+                frame(store);
+                const fire = press(canvas);
+                const pointer = store.get('input').pointer;
+                fire('pointerdown', 50, 35);
+                pointer.dispatch(store);
+                step(store, 1 / 60);
+                fire('pointermove', 50, 15);
+                fire('pointerup', 50, 15);
+                pointer.dispatch(store);
+                box().ui!.scrollX = 5;
+                for (let i = 0; i < 60; i++) step(store, 1 / 60);
+                expect(box().ui!.scrollX).toBe(5);
+                expect(box().ui!.scrollY).toBeGreaterThan(20);
+            });
+
+            it('springs on under a wheel turned past an end, laid out again with room for its bar', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll', scrollBounce: true, scrollbarSpace: 'auto' });
+                frame(store);
+                const tap = press(canvas);
+                tap('pointerdown', 50, 5);
+                tap('pointermove', 50, 25);
+                tap('pointerup', 50, 25);
+                store.get('input').pointer.dispatch(store);
+                step(store, 1 / 60);
+                wheel(canvas, 50, 20, 2);
+                store.get('input').pointer.dispatch(store);
+                box().ui!.style.gap = 0;
+                frame(store);
+                expect(box().children[0]!.ui!.y).toBeGreaterThan(0);
+            });
+
+            it('scrolls as far as its wheel speed says for a turn', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box } = list(store, 5, { overflow: 'scroll', scrollWheelSpeed: 0.5 });
+                frame(store);
+                wheel(canvas, 50, 10, 10);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                expect(box().ui!.scrollY).toBe(5);
+            });
+
+            it('keeps room for its bar always, while it is shown, or none', () => {
+                const room = (count: number, style: TUiStyle) => {
+                    const { store } = createTestGame({}, createFakeCanvas(320, 180));
+                    const { box } = list(store, count, { overflow: 'scroll', scrollbarSize: 4, alignItems: 'stretch', ...style });
+                    frame(store);
+                    return { padding: box().ui!.padding.right, width: box().children[0]!.ui!.width, box };
+                };
+                expect(room(5, {})).toMatchObject({ padding: 0, width: 100 });
+                expect(room(2, { scrollbarSpace: 'keep' })).toMatchObject({ padding: 4, width: 96 });
+                expect(room(2, { scrollbarSpace: 'auto' })).toMatchObject({ padding: 0, width: 100 });
+                expect(room(5, { scrollbarSpace: 'auto' })).toMatchObject({ padding: 4, width: 96 });
+                expect(room(2, { scrollbarSpace: 'auto', scrollbar: 'always' })).toMatchObject({ padding: 4, width: 96 });
+                expect(room(5, { scrollbarSpace: 'keep', scrollbar: 'none' })).toMatchObject({ padding: 0, width: 100 });
+                // Across only: room at the bottom, none at the right.
+                const across = room(5, { scrollbarSpace: 'keep', scrollAxis: 'x' });
+                expect(across.padding).toBe(0);
+                expect(across.box().ui!.padding.bottom).toBe(4);
+            });
+
+            it('takes room for its bar when rows come, and gives it back when they go', () => {
+                const { store } = createTestGame({}, createFakeCanvas(320, 180));
+                const { box, add } = list(store, 2, { overflow: 'scroll', scrollbarSize: 4, scrollbarSpace: 'auto', alignItems: 'stretch' });
+                frame(store);
+                expect(box().children[0]!.ui!.width).toBe(100);
+                add();
+                frame(store);
+                expect(box().children[0]!.ui!.width).toBe(96);
+                box().children[2]!.visible = false;
+                frame(store);
+                expect(box().children[0]!.ui!.width).toBe(100);
+            });
+
+            it('scrolls along it and drags a picture across it, with pictureDrag across', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                const { box, rows } = list(store, 5, { overflow: 'scroll', scrollAxis: 'y', pictureDrag: 'across', scrollInertia: false });
+                frame(store);
+                const pointer = store.get('input').pointer;
+                let dragged = 0;
+                let clicks = 0;
+                pointer.listenSprite(rows[1], box(), { onDrag: () => { dragged += 1; }, onClick: () => { clicks += 1; } });
+                const fire = press(canvas);
+                // Along the list: it scrolls, the picture stays.
+                fire('pointerdown', 50, 20);
+                fire('pointermove', 52, 10);
+                fire('pointermove', 52, 5);
+                fire('pointerup', 52, 5);
+                pointer.dispatch(store);
+                frame(store);
+                expect(dragged).toBe(0);
+                expect(clicks).toBe(0);
+                expect(box().ui!.scrollY).toBe(15);
+                // Across it: the picture is dragged, the list stays.
+                box().ui!.scrollY = 0;
+                frame(store);
+                fire('pointerdown', 50, 20);
+                fire('pointermove', 60, 21);
+                fire('pointermove', 70, 21);
+                fire('pointerup', 70, 21);
+                pointer.dispatch(store);
+                frame(store);
+                expect(dragged).toBeGreaterThan(0);
+                expect(box().ui!.scrollY).toBe(0);
+            });
+
+            it('tells along from across as the list is seen, however much it is grown one way', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                let box!: TBox;
+                const rows: TSprite[] = [];
+                startTestScene(store, 'Level', () => {
+                    useSpawn(() => {
+                        useScreenSpace();
+                        useTransform({ x: 0, y: 0, scaleX: 3, scaleY: 1 });
+                        box = getActiveBox()!;
+                        useUi({ width: 100, height: 40, overflow: 'scroll', scrollAxis: 'y', pictureDrag: 'across', scrollInertia: false });
+                        for (let i = 0; i < 5; i++) useSpawn(Block)({ style: {}, width: 100, height: 16, out: rows });
+                    })();
+                    return createScene();
+                });
+                frame(store);
+                const pointer = store.get('input').pointer;
+                let dragged = 0;
+                pointer.listenSprite(rows[1]!, box, { onDrag: () => { dragged += 1; } });
+                const fire = press(canvas);
+                // 10 across and 5 down on the screen: across, though only 3.3 across in the list's own space.
+                fire('pointerdown', 150, 20);
+                fire('pointermove', 160, 25);
+                fire('pointerup', 160, 25);
+                pointer.dispatch(store);
+                frame(store);
+                expect(dragged).toBeGreaterThan(0);
+                expect(box.ui!.scrollY).toBe(0);
+            });
+
+            it('turns the wheel along its own axes in the world, under a camera turned a quarter', () => {
+                const canvas = createFakeCanvas(320, 180);
+                const { store } = createTestGame({}, canvas);
+                let box!: TBox;
+                const rows: TSprite[] = [];
+                startTestScene(store, 'Level', () => {
+                    useCamera2d({ transform: { x: 150, y: 0, rotation: Math.PI / 2 } });
+                    useSpawn(() => {
+                        box = getActiveBox()!;
+                        useUi({ width: 100, height: 40, overflow: 'scroll' });
+                        for (let i = 0; i < 5; i++) useSpawn(Block)({ style: {}, width: 100, height: 16, out: rows });
+                    })();
+                    return createScene();
+                });
+                frame(store);
+                // World (50, 20), the middle of the list, is (20, 100) on the screen.
+                expect(wheel(canvas, 20, 100, 10).defaultPrevented).toBe(true);
+                store.get('input').pointer.dispatch(store);
+                frame(store);
+                expect(box.ui!.scrollY).toBe(10);
+            });
         });
 
         it('reads and writes overflow and followEnd in a scene document', () => {

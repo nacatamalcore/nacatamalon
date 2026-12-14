@@ -89,6 +89,20 @@ export const uiPlace3d = (box: TBox, place: TTransform3d | null): TTransform3d |
     return deep;
 };
 
+/** How far past an end a box that bounces is drawn, across and down. */
+const overscrolls = new WeakMap<TBox, { x: number; y: number }>();
+
+/**
+ * Keeps how far past an end a box that scrolls is drawn (`scrollBounce`): its own texts and pictures
+ * move that much farther, as what it holds does.
+ *
+ * @internal
+ */
+export const setUiOverscroll = (box: TBox, x: number, y: number): void => {
+    if (x === 0 && y === 0) overscrolls.delete(box);
+    else overscrolls.set(box, { x, y });
+};
+
 /** How big a box that scrolls measured its own texts and pictures, when they are bigger than its room. */
 const ownAreas = new WeakMap<TBox, { width: number; height: number; x: number; y: number }>();
 
@@ -137,8 +151,9 @@ export const uiDrawableShift = (box: TBox, drawable: TDrawable): { x: number; y:
         return { x: pad.left + ax * innerW, y: pad.top + ay * innerH };
     }
     const own = ownAreas.get(box);
-    let x = pad.left - ui.scrollX;
-    let y = pad.top - ui.scrollY;
+    const over = overscrolls.get(box);
+    let x = pad.left - ui.scrollX - (over?.x ?? 0);
+    let y = pad.top - ui.scrollY - (over?.y ?? 0);
     if (own !== undefined) {
         if (own.width > innerW) innerW = own.width;
         if (own.height > innerH) innerH = own.height;

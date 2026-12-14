@@ -379,6 +379,11 @@ export type TPointerSource = {
     /** Whether the press `pointerId` is doing is on a picture that can be dragged, started or not. */
     isDragging(pointerId: number): boolean;
     /**
+     * Makes the press `pointerId` is doing drag no picture, when its drag has not started yet: a box
+     * that scrolls calls it when the press went along it and scrolls it instead.
+     */
+    cancelDrag(pointerId: number): void;
+    /**
      * Waits for clicks on the boxes `claim` matches, for as long as `box` lives: with the same press,
      * release and covering as a sprite's `onClick`.
      */

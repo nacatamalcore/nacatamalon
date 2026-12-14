@@ -279,6 +279,14 @@ describe('parseUiStyle', () => {
         expect(parseUiStyle({ padding: '1 2 3' })).toEqual({});
     });
 
+    it('reads how a box that scrolls feels, kept in range', async () => {
+        const { parseUiStyle } = await import('../src/ui/parse_ui_style');
+        expect(parseUiStyle({
+            scrollbarSpace: 'keep', scrollInertia: false, scrollDeceleration: '2', scrollBounce: true, scrollWheelSpeed: '-1', pictureDrag: 'across',
+        })).toEqual({ scrollbarSpace: 'keep', scrollInertia: false, scrollDeceleration: 1, scrollBounce: true, scrollWheelSpeed: 0, pictureDrag: 'across' });
+        expect(parseUiStyle({ scrollbarSpace: 'side', scrollInertia: 'yes', pictureDrag: 'both', scrollDeceleration: 'slow' })).toEqual({});
+    });
+
     it('reads a share as the layout does, and writes it plainly', async () => {
         const { parseUiStyle } = await import('../src/ui/parse_ui_style');
         expect(parseUiStyle({ width: '.5%', height: '1e1%', minWidth: '12abc%' })).toEqual({ width: '0.5%', height: '10%' });

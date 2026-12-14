@@ -25,6 +25,11 @@ export type TUiLayoutNode = {
     /** Written by `solveUi`: its padding, each side. */
     padding: { top: number; right: number; bottom: number; left: number };
     /**
+     * Room kept inside its padding for its scroll bars, at its right and its bottom: what it holds is
+     * laid out clear of them. Counted in its `padding` once solved.
+     */
+    barRoom: { right: number; bottom: number };
+    /**
      * Written by `solveUi`: the width inside its padding its drawables were measured at, before
      * edges went on whole pixels. What a text wraps at, so it breaks where it was counted.
      */
@@ -135,6 +140,8 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     }
     const { style } = node;
     const pad = sidesOf(style.padding);
+    pad.right += node.barRoom.right;
+    pad.bottom += node.barRoom.bottom;
     const padX = pad.left + pad.right;
     const padY = pad.top + pad.bottom;
     const row = style.direction === 'row';
@@ -435,5 +442,6 @@ export const uiLayoutNode = (style: TUiStyle, children: TUiLayoutNode[] = [], me
     width: 0,
     height: 0,
     padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    barRoom: { right: 0, bottom: 0 },
     innerWidth: 0,
 });

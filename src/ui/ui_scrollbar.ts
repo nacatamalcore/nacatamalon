@@ -19,6 +19,27 @@ export type TBarGeometry = { track: TRect; thumb: TRect; travel: number };
 export type TBarsGeometry = { x: TBarGeometry | null; y: TBarGeometry | null };
 
 const DEFAULT_SIZE = 2;
+
+/**
+ * The room a box that scrolls keeps for its bars, at its right (for the one down it) and at its
+ * bottom (for the one across): as thick as each bar where its `scrollbarSpace` keeps room for it
+ * always (`'keep'`), or where it takes room while shown (`'auto'`) and `showing` says it is.
+ *
+ * @internal
+ */
+export const barRoomOf = (style: TUi['style'], showing: { x: boolean; y: boolean }): { right: number; bottom: number } => {
+    const space = style.scrollbarSpace ?? 'over';
+    const mode = style.scrollbar ?? 'auto';
+    if (style.overflow !== 'scroll' || mode === 'none' || space === 'over') return { right: 0, bottom: 0 };
+    const size = Math.max(0, style.scrollbarSize ?? DEFAULT_SIZE);
+    const axis = style.scrollAxis ?? 'both';
+    const keep = space === 'keep' || mode === 'always';
+    return {
+        right: axis !== 'x' && (keep || showing.y) ? size : 0,
+        bottom: axis !== 'y' && (keep || showing.x) ? size : 0,
+    };
+};
+
 const DEFAULT_THUMB: TColorOption = { r: 1, g: 1, b: 1, a: 0.5 };
 
 /**

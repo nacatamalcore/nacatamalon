@@ -776,6 +776,10 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
 
         isDragging: (pointerId) => drags.has(pointerId),
 
+        cancelDrag: (pointerId) => {
+            if (drags.get(pointerId)?.started === false) drags.delete(pointerId);
+        },
+
         claimPress: (pointerId) => {
             claimed.add(pointerId);
         },

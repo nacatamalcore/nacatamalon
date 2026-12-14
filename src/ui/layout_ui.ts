@@ -16,8 +16,8 @@ import { setTextWrap } from '../gameobjects/text/text_wrap';
 import { createMask, markGivenMask } from '../mask/create_mask';
 import type { TMask } from '../mask/types/t_mask';
 import type { TPointerInfo, TPointerSource, TPointerWheelInfo } from '../input/types/t_pointer';
-import { setUiOwnArea, uiDrawableShift } from './ui_place';
-import { barsOf, drawBars } from './ui_scrollbar';
+import { setUiOverscroll, setUiOwnArea, uiDrawableShift } from './ui_place';
+import { barRoomOf, barsOf, drawBars } from './ui_scrollbar';
 import { rootOf } from '../box/root_of';
 import { placementInside, worldPlacementOf } from '../box/world_placement_of';
 import { pivotPlace } from '../render/shared/pivot_place';
@@ -99,6 +99,8 @@ const writtenSize = new WeakMap<TNineSlice, { width: number; height: number; wro
 const STYLE_KEYS: ReadonlyArray<keyof TUiStyle> = [
     'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
     'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
+    // Where its bars take room: what it holds is laid out clear of them.
+    'scrollbar', 'scrollbarSize', 'scrollbarSpace', 'scrollAxis',
 ];
 
 /**
@@ -284,6 +286,101 @@ const measureOf = (box: TBox): TUiLayoutNode['measure'] => {
     };
 };
 
+/** Which bars each box that scrolls showed when last laid out, for those that take room only then. */
+const barsShowing = new WeakMap<TBox, { x: boolean; y: boolean }>();
+const NO_BARS = { x: false, y: false };
+
+/**
+ * Whether a box laid out just now, or one under it, whose bars take room only while shown
+ * (`scrollbarSpace: 'auto'`), finds them shown or hidden otherwise than it was laid out for, and
+ * notes how they are now.
+ */
+const barsCameOrWent = (box: TBox): boolean => {
+    let changed = false;
+    const ui = box.ui;
+    if (ui !== null && ui.style.overflow === 'scroll' && ui.style.scrollbarSpace === 'auto') {
+        const bars = barsOf(ui);
+        const now = { x: bars.x !== null, y: bars.y !== null };
+        const was = barsShowing.get(box) ?? NO_BARS;
+        if (now.x !== was.x || now.y !== was.y) {
+            barsShowing.set(box, now);
+            changed = true;
+        }
+    }
+    for (const child of box.children) {
+        if (child.ui !== null && child.visible && barsCameOrWent(child)) changed = true;
+    }
+    return changed;
+};
+
+type TKeptScroll = {
+    box: TBox;
+    x: number;
+    y: number;
+    stateX: number;
+    stateY: number;
+    following: boolean;
+    sliding: boolean;
+    ownX: number;
+    ownY: number;
+};
+
+/** Where each box that scrolls from `box` down is scrolled, and what it keeps of it. */
+const scrollsUnder = (box: TBox, into: TKeptScroll[] = []): TKeptScroll[] => {
+    const ui = box.ui;
+    if (ui !== null && ui.style.overflow === 'scroll') {
+        const state = scrollStates.get(box);
+        into.push({
+            box, x: ui.scrollX, y: ui.scrollY, stateX: state?.x ?? 0, stateY: state?.y ?? 0, following: state?.following ?? true,
+            sliding: state?.sliding ?? false, ownX: state?.ownX ?? NaN, ownY: state?.ownY ?? NaN,
+        });
+    }
+    for (const child of box.children) {
+        if (child.ui !== null) scrollsUnder(child, into);
+    }
+    return into;
+};
+
+/** Puts back the scrolls `scrollsUnder` read. */
+const putScrollsBack = (scrolls: readonly TKeptScroll[]): void => {
+    for (const kept of scrolls) {
+        const ui = kept.box.ui as TWritableUi | null;
+        if (ui === null) continue;
+        ui.scrollX = kept.x;
+        ui.scrollY = kept.y;
+        // One made by the pass before (a box that just started scrolling) starts again too.
+        const state = scrollStates.get(kept.box);
+        if (state !== undefined) {
+            state.x = kept.stateX;
+            state.y = kept.stateY;
+            state.following = kept.following;
+            state.sliding = kept.sliding;
+            state.ownX = kept.ownX;
+            state.ownY = kept.ownY;
+        }
+    }
+};
+
+/** Roots whose bars had not settled when last laid out: laid out again next frame, from there. */
+const unsettled = new WeakSet<TBox>();
+
+/** How many boxes from `box` down have bars that take room only while shown. */
+const autoBarsUnder = (box: TBox): number => {
+    let count = box.ui !== null && box.ui.style.overflow === 'scroll' && box.ui.style.scrollbarSpace === 'auto' ? 1 : 0;
+    for (const child of box.children) {
+        if (child.ui !== null) count += autoBarsUnder(child);
+    }
+    return count;
+};
+
+/** Forgets which bars the boxes from `box` down showed: laid out again, they are found from none. */
+const forgetBars = (box: TBox): void => {
+    barsShowing.delete(box);
+    for (const child of box.children) {
+        if (child.ui !== null) forgetBars(child);
+    }
+};
+
 /** The layout's view of a box and the boxes with `ui` under it, made again from the tree as it is. */
 const nodeOf = (box: TBox): TUiLayoutNode => {
     let node = nodes.get(box);
@@ -292,6 +389,7 @@ const nodeOf = (box: TBox): TUiLayoutNode => {
         nodes.set(box, node);
     }
     node.style = box.ui!.style;
+    node.barRoom = barRoomOf(node.style, barsShowing.get(box) ?? NO_BARS);
     node.measure = measureOf(box);
     node.children = [];
     for (const child of box.children) {
@@ -335,8 +433,10 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
     clipTo(box, ui);
     settleScroll(box, ui);
     const scrolls = ui.style.overflow === 'scroll';
-    const childShiftX = scrolls ? ui.scrollX : 0;
-    const childShiftY = scrolls ? ui.scrollY : 0;
+    const kept = scrolls ? scrollStates.get(box) : undefined;
+    // Past an end, while it bounces: what it holds is drawn that much farther.
+    const childShiftX = scrolls ? ui.scrollX + (kept?.overX ?? 0) : 0;
+    const childShiftY = scrolls ? ui.scrollY + (kept?.overY ?? 0) : 0;
     for (const drawable of box.drawables) {
         if (drawable.type === 'shapes') {
             // Each rectangle a background of the whole box, from its corner: a flat panel, its border.
@@ -406,6 +506,10 @@ const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: numb
     const side = Math.sin(-frame.rotation);
     const frameScaleX = frame.scaleX !== 0 ? frame.scaleX : 1;
     const frameScaleY = frame.scaleY !== 0 ? frame.scaleY : 1;
+    // Past an end while it bounces, its pictures are drawn that much farther too.
+    const drawn = scrollStates.get(box);
+    const scrolledX = ui.scrollX + (drawn?.drawnOverX ?? 0);
+    const scrolledY = ui.scrollY + (drawn?.drawnOverY ?? 0);
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -441,8 +545,8 @@ const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: numb
             const dx = placed.x + cx * cos - cy * sin - frame.x;
             const dy = placed.y + cx * sin + cy * cos - frame.y;
             // With no scroll: it was read with this frame's scroll in it.
-            const x = (dx * back - dy * side) / frameScaleX + ui.scrollX;
-            const y = (dx * side + dy * back) / frameScaleY + ui.scrollY;
+            const x = (dx * back - dy * side) / frameScaleX + scrolledX;
+            const y = (dx * side + dy * back) / frameScaleY + scrolledY;
             if (x < minX) minX = x;
             if (x > maxX) maxX = x;
             if (y < minY) minY = y;
@@ -517,12 +621,57 @@ const clipTo = (box: TBox, ui: TUi): void => {
 };
 
 /** Where a box's scrolling was last put, and whether it is following its end. */
-type TScrollState = { x: number; y: number; following: boolean; drag: TDrag | null; glide: TGlide | null };
+type TScrollState = {
+    x: number;
+    y: number;
+    following: boolean;
+    drag: TDrag | null;
+    glide: TGlide | null;
+    /** How fast it is scrolling, in its own units a second: measured while dragged, slowing after. */
+    vx: number;
+    vy: number;
+    /** How far past an end it is drawn (`scrollBounce`), beyond the `scrollX`/`scrollY` kept in range. */
+    overX: number;
+    overY: number;
+    /** The `overX`/`overY` what it holds was last moved by. */
+    drawnOverX: number;
+    drawnOverY: number;
+    /** Where it was drawn at the last frame, scroll and past the end together: what speed is measured from. */
+    lastX: number;
+    lastY: number;
+    /**
+     * A drag was let go since the last frame: its last stretch is measured before it slides, each way
+     * apart (the game may put it somewhere one way only).
+     */
+    measureX: boolean;
+    measureY: boolean;
+    /** The scroll it is at was put by its own slide, not by the game. */
+    sliding: boolean;
+    /**
+     * Where a drag let go of it, or the wheel put it, since it was last settled (`NaN` none): its own
+     * doing, not the game's, so no slide nor spring stops for it.
+     */
+    ownX: number;
+    ownY: number;
+};
 /**
  * A press on a box that scrolls: of what it holds (`bar` null), dragged the other way, or of one of
  * its scroll bars, dragged along it.
  */
-type TDrag = { pointerId: number; startX: number; startY: number; screenX: number; screenY: number; fromX: number; fromY: number; started: boolean; bar: 'x' | 'y' | null };
+type TDrag = {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    screenX: number;
+    screenY: number;
+    fromX: number;
+    fromY: number;
+    started: boolean;
+    bar: 'x' | 'y' | null;
+    /** How far the finger has moved it so far, in the box's own space. */
+    movedX: number;
+    movedY: number;
+};
 /** A scroll on its way somewhere, over a time (`scrollUiTo`). */
 type TGlide = { fromX: number; fromY: number; toX: number; toY: number; time: number; duration: number };
 const scrollStates = new WeakMap<TBox, TScrollState>();
@@ -549,11 +698,19 @@ const settleScroll = (box: TBox, ui: TWritableUi): void => {
             state.following = true;
             state.drag = null;
             state.glide = null;
+            stopSliding(state);
+            state.overX = 0;
+            state.overY = 0;
+            state.drawnOverX = 0;
+            state.drawnOverY = 0;
+            state.lastX = 0;
+            state.lastY = 0;
+            setUiOverscroll(box, 0, 0);
         }
         return;
     }
     if (state === undefined) {
-        state = { x: 0, y: 0, following: true, drag: null, glide: null };
+        state = { x: 0, y: 0, following: true, drag: null, glide: null, vx: 0, vy: 0, overX: 0, overY: 0, drawnOverX: 0, drawnOverY: 0, lastX: 0, lastY: 0, measureX: false, measureY: false, sliding: false, ownX: NaN, ownY: NaN };
         scrollStates.set(box, state);
         hear(box, state);
     }
@@ -562,7 +719,12 @@ const settleScroll = (box: TBox, ui: TWritableUi): void => {
     // that left it at its end.
     if (ui.scrollX !== state.x || ui.scrollY !== state.y) {
         state.following = ui.scrollY >= maxY - 0.5 && ui.scrollX >= maxX - 0.5;
+        // Put there by the game (no hand on it, not its own slide): its slide that way is over.
+        if (state.drag === null && !state.sliding) takenOver(ui, state);
     }
+    state.sliding = false;
+    state.ownX = NaN;
+    state.ownY = NaN;
     if (ui.style.followEnd === true && state.following) {
         ui.scrollX = maxX;
         ui.scrollY = maxY;
@@ -759,6 +921,8 @@ const hear = (box: TBox, state: TScrollState): void => {
     pointer.on('wheel', box, (info: TPointerWheelInfo) => {
         const ui = box.ui;
         if (ui === null || !answers(info)) return;
+        // Its bar held: the hand on it says where it is.
+        if (state.drag !== null && state.drag.bar !== null) return;
         // The wheel turns in the page's pixels: as many of the game's, so a notch moves the same
         // part of the screen however big the game is shown.
         // In the world, the camera's zoom too: a notch moves the same part of the screen.
@@ -766,11 +930,45 @@ const hear = (box: TBox, state: TScrollState): void => {
         const page = pageScale(store);
         const lens = zoom > 0 ? zoom : 1;
         const units = unitsOf(box);
+        const speed = Math.max(0, ui.style.scrollWheelSpeed ?? 1);
         state.glide = null;
+        // A wheel takes over from a slide (one springing back from past an end goes on), and from
+        // one a drag let go of since the last frame.
+        state.measureX = false;
+        state.measureY = false;
+        if (state.overX === 0) state.vx = 0;
+        if (state.overY === 0) state.vy = 0;
         // Scrolling only across, the wheel turned down scrolls it across too.
         const across = (ui.style.scrollAxis ?? 'both') === 'x' && info.deltaX === 0 ? info.deltaY : info.deltaX;
-        ui.scrollX += across / (page.x * lens) / units.x;
-        if ((ui.style.scrollAxis ?? 'both') !== 'x') ui.scrollY += info.deltaY / (page.y * lens) / units.y;
+        // Where it was drawn before the turn, scroll and past an end together.
+        const beforeX = ui.scrollX + state.overX;
+        const beforeY = ui.scrollY + state.overY;
+        ui.scrollX += (speed * across) / (page.x * lens) / units.x;
+        if ((ui.style.scrollAxis ?? 'both') !== 'x') ui.scrollY += (speed * info.deltaY) / (page.y * lens) / units.y;
+        // Kept in range now: what it moved is what a finger holding it goes on from.
+        const range = scrollRange(ui);
+        ui.scrollX = Math.min(range.maxX, Math.max(0, ui.scrollX));
+        ui.scrollY = Math.min(range.maxY, Math.max(0, ui.scrollY));
+        state.ownX = ui.scrollX;
+        state.ownY = ui.scrollY;
+        // Turned while a finger holds it: the finger goes on from where it is now (past an end too,
+        // while it bounces), and the turn is no speed of its.
+        const drag = state.drag;
+        if (drag !== null && drag.bar === null) {
+            // Where it is drawn now, scroll and past an end together: back in range, it is all scroll.
+            const drawnX = ui.scrollX + state.overX;
+            const drawnY = ui.scrollY + state.overY;
+            ui.scrollX = Math.min(range.maxX, Math.max(0, drawnX));
+            ui.scrollY = Math.min(range.maxY, Math.max(0, drawnY));
+            state.overX = drawnX - ui.scrollX;
+            state.overY = drawnY - ui.scrollY;
+            state.ownX = ui.scrollX;
+            state.ownY = ui.scrollY;
+            drag.fromX = ui.scrollX + unstretch(state.overX, ui.width) + drag.movedX;
+            drag.fromY = ui.scrollY + unstretch(state.overY, ui.height) + drag.movedY;
+            state.lastX += ui.scrollX + state.overX - beforeX;
+            state.lastY += ui.scrollY + state.overY - beforeY;
+        }
     }, (info: TPointerInfo) => {
         // The page keeps its wheel while this box would not answer it, here. Asked between frames:
         // what changed since the last one (rows added when something loaded, a panel over it shrunk)
@@ -814,10 +1012,22 @@ const hear = (box: TBox, state: TScrollState): void => {
                 bar = axis;
             } else if (on(geometry.track) && point !== null) {
                 pointer.claimPress(info.pointerId);
+                stopSliding(state);
                 if (axis === 'y') ui.scrollY += point.y < geometry.thumb.y ? -ui.height : ui.height;
                 else ui.scrollX += point.x < geometry.thumb.x ? -ui.width : ui.width;
                 return;
             }
+        }
+        // Caught by the finger: a slide stops, and one past an end is held where it is drawn. How
+        // fast it goes is measured from here.
+        stopSliding(state);
+        state.lastX = ui.scrollX + state.overX;
+        state.lastY = ui.scrollY + state.overY;
+        const fromX = bar === null ? ui.scrollX + unstretch(state.overX, ui.width) : ui.scrollX;
+        const fromY = bar === null ? ui.scrollY + unstretch(state.overY, ui.height) : ui.scrollY;
+        if (bar !== null) {
+            state.overX = 0;
+            state.overY = 0;
         }
         state.drag = {
             pointerId: info.pointerId,
@@ -825,10 +1035,12 @@ const hear = (box: TBox, state: TScrollState): void => {
             startY: pinned ? info.screenY : info.worldY,
             screenX: info.screenX,
             screenY: info.screenY,
-            fromX: ui.scrollX,
-            fromY: ui.scrollY,
+            fromX,
+            fromY,
             started: bar !== null,
             bar,
+            movedX: 0,
+            movedY: 0,
         };
         if (bar !== null) pointer.claimPress(info.pointerId);
     });
@@ -852,13 +1064,28 @@ const hear = (box: TBox, state: TScrollState): void => {
         const dy = (movedX * sin + movedY * cos) / (frame.scaleY !== 0 ? frame.scaleY : 1);
         if (!drag.started) {
             // A press on a picture that can be dragged drags the picture, not the list it is in
-            // (a slot of an inventory, a card to put in order).
-            if (pointer.isDragging(drag.pointerId)) {
+            // (a slot of an inventory, a card to put in order); with `pictureDrag: 'across'`, only
+            // when it goes across the list: along it, the list scrolls (cards to drag out of a row).
+            const axis = ui.style.scrollAxis ?? 'both';
+            const decides = ui.style.pictureDrag === 'across' && axis !== 'both';
+            if (pointer.isDragging(drag.pointerId) && !decides) {
                 state.drag = null;
                 return;
             }
             // As far on the screen as a picture's drag waits for.
             if (Math.hypot(info.screenX - drag.screenX, info.screenY - drag.screenY) < pointer.dragSlop(info.pointerType)) return;
+            if (pointer.isDragging(drag.pointerId)) {
+                // Which way it went as seen: turned to the box's axes, not grown to its scale.
+                const seenX = Math.abs(movedX * cos - movedY * sin);
+                const seenY = Math.abs(movedX * sin + movedY * cos);
+                const along = axis === 'y' ? seenY : seenX;
+                const across = axis === 'y' ? seenX : seenY;
+                if (along < across) {
+                    state.drag = null;
+                    return;
+                }
+                pointer.cancelDrag(drag.pointerId);
+            }
             drag.started = true;
             // A drag is not a click: what it started on does not take the release as one.
             pointer.forgetPress(drag.pointerId);
@@ -874,11 +1101,22 @@ const hear = (box: TBox, state: TScrollState): void => {
             else ui.scrollX = drag.fromX + (dx * maxX) / geometry.travel;
             return;
         }
-        ui.scrollX = drag.fromX - dx;
-        ui.scrollY = drag.fromY - dy;
+        drag.movedX = dx;
+        drag.movedY = dy;
+        // Past an end, it holds back more the farther it goes, while it bounces; it stops there otherwise.
+        const { maxX, maxY } = scrollRange(ui);
+        const bounce = ui.style.scrollBounce === true;
+        const toX = drag.fromX - dx;
+        const toY = drag.fromY - dy;
+        ui.scrollX = Math.min(maxX, Math.max(0, toX));
+        ui.scrollY = Math.min(maxY, Math.max(0, toY));
+        state.overX = bounce && maxX > 0.5 ? stretch(toX - ui.scrollX, ui.width) : 0;
+        state.overY = bounce && maxY > 0.5 ? stretch(toY - ui.scrollY, ui.height) : 0;
     });
     pointer.on('up', box, (info: TPointerInfo) => {
-        if (state.drag !== null && info.pointerId === state.drag.pointerId) state.drag = null;
+        const drag = state.drag;
+        if (drag === null || info.pointerId !== drag.pointerId) return;
+        letGo(box.ui, state);
     });
 };
 
@@ -905,6 +1143,154 @@ const pageScale = (store: TRuntimeStore): { x: number; y: number } => {
     };
 };
 
+/** How fast a slide slower than this, in a box's units a second, stops. */
+const SLIDE_STOP = 1;
+/** How stiff the spring that brings a box back from past an end is: about a quarter of a second. */
+const SPRING = 16;
+
+/**
+ * Stops the slide of a box the game put somewhere since it was last settled, the way it was put, and
+ * the measure of a drag let go: it was not the drag that moved it there.
+ */
+const takenOver = (ui: TUi, state: TScrollState): void => {
+    if (ui.scrollX !== state.x && ui.scrollX !== state.ownX) {
+        state.vx = 0;
+        state.overX = 0;
+        state.measureX = false;
+    }
+    if (ui.scrollY !== state.y && ui.scrollY !== state.ownY) {
+        state.vy = 0;
+        state.overY = 0;
+        state.measureY = false;
+    }
+};
+
+/**
+ * Ends a box's drag: where the drag left it is its own doing (not the game's), and how fast it went
+ * since the last frame still counts, for a flick let go before a frame passed.
+ */
+const letGo = (ui: TUi | null, state: TScrollState): void => {
+    const drag = state.drag;
+    if (drag === null) return;
+    state.drag = null;
+    if (ui === null) return;
+    if (drag.started && drag.bar === null) {
+        state.measureX = true;
+        state.measureY = true;
+    }
+    // Where it is drawn (`state.x`, `state.y`) is left for the frame to move what it holds to.
+    state.ownX = ui.scrollX;
+    state.ownY = ui.scrollY;
+};
+
+/** Stops a box sliding: a drag, the wheel or the game took it. */
+const stopSliding = (state: TScrollState): void => {
+    state.vx = 0;
+    state.vy = 0;
+    state.measureX = false;
+    state.measureY = false;
+};
+
+/**
+ * How far past an end a box is drawn for a drag that far past it: less, the farther it goes, never
+ * as far as the box is long.
+ */
+const stretch = (past: number, length: number): number => {
+    if (past === 0 || !(length > 0)) return 0;
+    return Math.sign(past) * length * (1 - 1 / ((Math.abs(past) * 0.55) / length + 1));
+};
+
+/** Back from how far past an end a box is drawn to the drag that took it there. */
+const unstretch = (drawn: number, length: number): number => {
+    if (drawn === 0 || !(length > 0)) return 0;
+    const share = Math.min(Math.abs(drawn) / length, 0.999);
+    return (Math.sign(drawn) * length * (1 / (1 - share) - 1)) / 0.55;
+};
+
+/**
+ * A frame of a box that scrolls with nobody's hand on it: a slide goes on, slowing down; one past an
+ * end springs back. While a drag holds it, how fast it goes is measured instead, for the slide that
+ * follows. `delta` `0` (a frame asked for between frames, or a paused scene) moves nothing.
+ */
+const slide = (ui: TWritableUi, state: TScrollState, delta: number): void => {
+    // A frame that took long (the tab was away) slides no farther than a tenth of a second.
+    const step = Math.min(0.1, Math.max(0, delta));
+    if (step === 0) return;
+    const drag = state.drag;
+    // Put somewhere by the game since it was last settled: that way's slide is over, and so is the
+    // measure of a drag let go (it was not the drag that moved it).
+    if (drag === null) takenOver(ui, state);
+    const measuring = drag !== null && drag.started && drag.bar === null;
+    if (measuring || state.measureX || state.measureY) {
+        // As fast as it went these last frames, the latest counting most; let go since the last
+        // frame, its last stretch is measured once more, and it slides from the next. A way the
+        // game put it since is not measured: it stays still that way.
+        const share = Math.min(1, step * 10);
+        if (measuring || state.measureX) state.vx += ((ui.scrollX + state.overX - state.lastX) / step - state.vx) * share;
+        else state.vx = 0;
+        if (measuring || state.measureY) state.vy += ((ui.scrollY + state.overY - state.lastY) / step - state.vy) * share;
+        else state.vy = 0;
+        state.measureX = false;
+        state.measureY = false;
+    } else if (drag !== null || state.glide !== null) {
+        stopSliding(state);
+    } else {
+        const { maxX, maxY } = scrollRange(ui);
+        const inertia = ui.style.scrollInertia !== false;
+        const keep = Math.min(1, Math.max(0, ui.style.scrollDeceleration ?? 0.135));
+        const bounce = ui.style.scrollBounce === true;
+        const x = slideAxis(ui.scrollX, state.overX, state.vx, maxX, step, inertia, keep, bounce);
+        const y = slideAxis(ui.scrollY, state.overY, state.vy, maxY, step, inertia, keep, bounce);
+        if (x.scroll !== ui.scrollX || y.scroll !== ui.scrollY) state.sliding = true;
+        ui.scrollX = x.scroll;
+        ui.scrollY = y.scroll;
+        state.overX = x.over;
+        state.overY = y.over;
+        state.vx = x.speed;
+        state.vy = y.speed;
+    }
+    state.lastX = ui.scrollX + state.overX;
+    state.lastY = ui.scrollY + state.overY;
+};
+
+/** One way of `slide`: where it is scrolled, how far past an end, and how fast, a step later. */
+const slideAxis = (scroll: number, over: number, speed: number, max: number, step: number, inertia: boolean, keep: number, bounce: boolean): { scroll: number; over: number; speed: number } => {
+    if (over !== 0) {
+        // Past an end: a spring that settles without going past where it settles.
+        let at = over;
+        let going = speed;
+        for (let left = step; left > 0; left -= 1 / 120) {
+            const h = Math.min(left, 1 / 120);
+            going += (-SPRING * SPRING * at - 2 * SPRING * going) * h;
+            at += going * h;
+            if (Math.sign(at) !== Math.sign(over)) {
+                at = 0;
+                going = 0;
+                break;
+            }
+        }
+        if (Math.abs(at) < 0.05 && Math.abs(going) < SLIDE_STOP) {
+            at = 0;
+            going = 0;
+        }
+        return { scroll, over: at, speed: going };
+    }
+    if (speed === 0) return { scroll, over, speed };
+    if (!inertia || keep <= 0) return { scroll, over, speed: 0 };
+    let to = scroll + speed * step;
+    let next = speed * keep ** step;
+    if (Math.abs(next) < SLIDE_STOP) next = 0;
+    let past = 0;
+    if (to < 0 || to > max) {
+        const kept = Math.min(max, Math.max(0, to));
+        // Into an end: on past it to spring back, while it bounces; stopped there otherwise.
+        if (bounce && max > 0.5) past = to - kept;
+        else next = 0;
+        to = kept;
+    }
+    return { scroll: to, over: past, speed: next };
+};
+
 /**
  * Moves what each box that scrolls holds to where it is scrolled now, with no layout: only their
  * corners move. Run every frame after the layout.
@@ -918,7 +1304,7 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
         if (ui === null || state === undefined || box.destroyed || !ui.laid) continue;
         // A drag whose pointer is no longer pressing ended where nobody heard it.
         if (state.drag !== null) {
-            if (!stillPressing(store.get('input').pointer, state.drag.pointerId)) state.drag = null;
+            if (!stillPressing(store.get('input').pointer, state.drag.pointerId)) letGo(ui, state);
         }
         // On its way somewhere: a step further, eased out, held while its scene is paused.
         const glide = state.glide;
@@ -930,13 +1316,17 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
             ui.scrollY = glide.fromY + (glide.toY - glide.fromY) * eased;
             if (t >= 1) state.glide = null;
         }
+        slide(ui, state, rootOf(box).paused ? 0 : delta);
         const beforeX = state.x;
         const beforeY = state.y;
         settleScroll(box, ui);
         drawBars(store, box, ui);
-        if (ui.scrollX === beforeX && ui.scrollY === beforeY) continue;
-        const shiftX = ui.style.overflow === 'scroll' ? ui.scrollX : 0;
-        const shiftY = ui.style.overflow === 'scroll' ? ui.scrollY : 0;
+        if (ui.scrollX === beforeX && ui.scrollY === beforeY && state.overX === state.drawnOverX && state.overY === state.drawnOverY) continue;
+        state.drawnOverX = state.overX;
+        state.drawnOverY = state.overY;
+        setUiOverscroll(box, state.overX, state.overY);
+        const shiftX = ui.style.overflow === 'scroll' ? ui.scrollX + state.overX : 0;
+        const shiftY = ui.style.overflow === 'scroll' ? ui.scrollY + state.overY : 0;
         for (const child of box.children) {
             const node = child.ui === null ? undefined : nodes.get(child);
             if (node === undefined || child.ui === null) continue;
@@ -959,6 +1349,11 @@ export const scrollBoxTo = (box: TBox, to: { x?: number; y?: number }, duration:
     const toX = Math.min(maxX, Math.max(0, to.x ?? ui.scrollX));
     const toY = Math.min(maxY, Math.max(0, to.y ?? ui.scrollY));
     const state = scrollStates.get(box);
+    if (state !== undefined) {
+        stopSliding(state);
+        state.overX = 0;
+        state.overY = 0;
+    }
     if (!(duration > 0) || state === undefined) {
         if (state !== undefined) state.glide = null;
         ui.scrollX = toX;
@@ -994,8 +1389,9 @@ export const scrollBoxToShow = (child: TBox, duration: number): TBox | null => {
     const back = Math.cos(-room.rotation);
     const side = Math.sin(-room.rotation);
     const put = scrollStates.get(scroller);
-    const drawnX = put?.x ?? ui.scrollX;
-    const drawnY = put?.y ?? ui.scrollY;
+    // Drawn past an end while it bounces: that much farther.
+    const drawnX = (put?.x ?? ui.scrollX) + (put?.drawnOverX ?? 0);
+    const drawnY = (put?.y ?? ui.scrollY) + (put?.drawnOverY ?? 0);
     const cos = Math.cos(frame.rotation);
     const sin = Math.sin(frame.rotation);
     let left = Infinity;
@@ -1060,19 +1456,38 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
         }
     }
 
-    const node = nodeOf(root);
-    solveUi(node, room, whole);
-    // The same point of the screen and of the root: a root pinned by its middle has its middle on the
-    // screen's.
-    if (anchor !== null) {
-        // On whole pixels where it ends up on the screen (the screen's point plus this), so a root
-        // as big as an odd screen, pinned by its middle, still starts at its corner.
-        const atX = anchor.x * (screen?.width ?? 0);
-        const atY = anchor.y * (screen?.height ?? 0);
-        node.x = whole ? Math.round(atX - anchor.x * node.width) - atX : -anchor.x * node.width;
-        node.y = whole ? Math.round(atY - anchor.y * node.height) - atY : -anchor.y * node.height;
+    // Laid out again while a box whose bars take room only while shown found they came or went:
+    // what it holds is laid clear of them, as a page does when its bar comes. Each time from no room
+    // kept, so a bar no longer needed goes; a few times at most (one per box inside another), and
+    // laid out again next frame if it still has not settled.
+    // Left unsettled last time (boxes inside boxes, each waiting on the one around it): it goes on
+    // from where it got to, rather than from none again.
+    if (!unsettled.has(root)) forgetBars(root);
+    // Each pass settles the scrolls against what it laid: put back before the next, so only the last
+    // one, for the final size, keeps a scroll in range.
+    const scrolls = scrollsUnder(root);
+    let settled = false;
+    const passes = 2 + 2 * Math.min(32, autoBarsUnder(root));
+    for (let pass = 0; pass < passes; pass++) {
+        if (pass > 0) putScrollsBack(scrolls);
+        const node = nodeOf(root);
+        solveUi(node, room, whole);
+        // The same point of the screen and of the root: a root pinned by its middle has its middle on the
+        // screen's.
+        if (anchor !== null) {
+            // On whole pixels where it ends up on the screen (the screen's point plus this), so a root
+            // as big as an odd screen, pinned by its middle, still starts at its corner.
+            const atX = anchor.x * (screen?.width ?? 0);
+            const atY = anchor.y * (screen?.height ?? 0);
+            node.x = whole ? Math.round(atX - anchor.x * node.width) - atX : -anchor.x * node.width;
+            node.y = whole ? Math.round(atY - anchor.y * node.height) - atY : -anchor.y * node.height;
+        }
+        write(root, node, 0, 0);
+        if (!barsCameOrWent(root)) {
+            settled = true;
+            break;
+        }
     }
-    write(root, node, 0, 0);
 
     // Written down after, so the sizes it wrote (a text's `maxWidth`) are what is compared next time.
     const record = new Inputs();
@@ -1084,7 +1499,13 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
     record.feed(anchor?.y);
     feedBox(root, record);
     kept = record.values;
-    inputs.set(root, kept);
+    if (settled) {
+        inputs.set(root, kept);
+        unsettled.delete(root);
+    } else {
+        inputs.delete(root);
+        unsettled.add(root);
+    }
 };
 
 /**

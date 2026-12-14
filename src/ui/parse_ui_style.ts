@@ -89,5 +89,13 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     if (thumb !== undefined) style.scrollbarColor = thumb;
     const track = colorOf(raw.scrollbarTrack);
     if (track !== undefined) style.scrollbarTrack = track;
+    if (raw.scrollbarSpace === 'over' || raw.scrollbarSpace === 'auto' || raw.scrollbarSpace === 'keep') style.scrollbarSpace = raw.scrollbarSpace;
+    if (typeof raw.scrollInertia === 'boolean') style.scrollInertia = raw.scrollInertia;
+    const deceleration = numberOf(raw.scrollDeceleration);
+    if (deceleration !== undefined) style.scrollDeceleration = Math.min(1, Math.max(0, deceleration));
+    if (typeof raw.scrollBounce === 'boolean') style.scrollBounce = raw.scrollBounce;
+    const wheelSpeed = numberOf(raw.scrollWheelSpeed);
+    if (wheelSpeed !== undefined) style.scrollWheelSpeed = Math.max(0, wheelSpeed);
+    if (raw.pictureDrag === 'picture' || raw.pictureDrag === 'across') style.pictureDrag = raw.pictureDrag;
     return style;
 };

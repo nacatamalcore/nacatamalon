@@ -20,4 +20,4 @@ export { useUi } from './use_ui';
 export { getUiRect } from './get_ui_rect';
 export { scrollUiTo } from './scroll_ui_to';
 export { scrollUiToShow } from './scroll_ui_to_show';
-export type { TUi, TUiAlign, TUiJustify, TUiLength, TUiOverflow, TUiPadding, TUiRect, TUiScrollAxis, TUiScrollbar, TUiStyle } from './types/t_ui';
+export type { TUi, TUiAlign, TUiJustify, TUiLength, TUiOverflow, TUiPadding, TUiRect, TUiPictureDrag, TUiScrollAxis, TUiScrollbar, TUiScrollbarSpace, TUiStyle } from './types/t_ui';

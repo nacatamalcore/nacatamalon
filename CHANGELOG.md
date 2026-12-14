@@ -18,7 +18,10 @@ releases are in [changelog/](./changelog/), one file each.
   background). `overflow: 'clip'` cuts what does not fit at a box's edges; `'scroll'` cuts it and moves
   it inside with the wheel, a drag or `ui.scrollX`/`ui.scrollY`, and `followEnd` keeps a chat or a log
   at its end; `scrollAxis` limits it to one way, and its scroll bar (`scrollbar`, `scrollbarSize`,
-  `scrollbarColor`, `scrollbarTrack`) is drawn over its edge and dragged. `scrollUiTo` scrolls a box
+  `scrollbarColor`, `scrollbarTrack`) is drawn over its edge and dragged, or given room of its own
+  (`scrollbarSpace`). A drag let go slides on (`scrollInertia`, `scrollDeceleration`), `scrollBounce`
+  lets it spring back from past an end, `scrollWheelSpeed` scales the wheel, and `pictureDrag:
+  'across'` scrolls a row along and drags its pictures across. `scrollUiTo` scrolls a box
   to a place, at once or over a time, and `scrollUiToShow` brings a box inside one into view. In a
   column, a box of its own height never shrinks below what it holds. `getUiRect(box)` is where it
   went. Scene documents write it as a `ui` component.

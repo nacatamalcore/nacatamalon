@@ -116,7 +116,59 @@ export type TUiStyle = {
     scrollbarColor?: TColorOption;
     /** The colour of the bar's track, behind it. Default none: no track is drawn. */
     scrollbarTrack?: TColorOption;
+    /**
+     * Where its scroll bar goes: over what it holds, at its edge (`'over'`, the default); in room of
+     * its own, taken from what it holds while the bar is shown (`'auto'`); or in room kept for it
+     * always, shown or not, so what it holds does not move when the bar comes (`'keep'`).
+     */
+    scrollbarSpace?: TUiScrollbarSpace;
+    /**
+     * Whether what it holds goes on sliding when a drag lets it go moving, slowing down until it stops,
+     * as a phone's list does. Default `true`. A wheel and its bar do not slide.
+     */
+    scrollInertia?: boolean;
+    /**
+     * How much of its speed a slide keeps after a second, from `0` (stops at once) to `1` (never slows
+     * down). Default `0.135`.
+     */
+    scrollDeceleration?: number;
+    /**
+     * Whether it can be dragged a little past its ends, holding back more the farther it goes, and
+     * springs back when let go, as a phone's list does. Default `false`: it stops at its ends.
+     */
+    scrollBounce?: boolean;
+    /** How far a turn of the wheel scrolls it, as a share of how far it scrolls a page. Default `1`. */
+    scrollWheelSpeed?: number;
+    /**
+     * What a drag that starts on a picture that can be dragged, inside it, does: drags the picture
+     * whichever way it goes (`'picture'`, the default: an inventory in order, cards to sort), or
+     * scrolls it when it goes along the way it scrolls and drags the picture only when it goes across
+     * (`'across'`: a list of cards to drag out of it). `'across'` needs it to scroll one way only.
+     */
+    pictureDrag?: TUiPictureDrag;
 };
+
+/**
+ * Where the scroll bar of a box that scrolls goes: over what it holds (`'over'`), in room taken from
+ * what it holds while it is shown (`'auto'`), or in room kept for it always (`'keep'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiScrollbarSpace = 'over' | 'auto' | 'keep';
+
+/**
+ * What a drag that starts on a picture that can be dragged inside a box that scrolls does: drags the
+ * picture (`'picture'`), or scrolls the box along its way and drags the picture across (`'across'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiPictureDrag = 'picture' | 'across';
 
 /**
  * Which way a box that scrolls scrolls: across (`'x'`), down (`'y'`), or both.
