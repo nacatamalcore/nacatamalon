@@ -371,9 +371,15 @@ export type TPointerSource = {
     forgetPress(pointerId: number): void;
     /**
      * Called by a listener while it is told of a press: the press is its own, so what is under the
-     * pointer is not pressed by it (no click, no drag of it when it is let go).
+     * pointer is not pressed by it (no click, no drag of it when it is let go). Given the box that
+     * takes it, `holdsPress` answers whether that box still holds it.
      */
-    claimPress(pointerId: number): void;
+    claimPress(pointerId: number, box?: TBox): void;
+    /**
+     * Whether `box` still holds the press `pointerId` is doing, claimed with it: not once a window
+     * over the rest came over it while it was held, nor after it is let go.
+     */
+    holdsPress(pointerId: number, box: TBox): boolean;
     /** How far, in the game's screen pixels, a pointer of this kind moves before a press is a drag. */
     dragSlop(pointerType: TPointerType): number;
     /** Whether the press `pointerId` is doing is on a picture that can be dragged, started or not. */
@@ -383,6 +389,18 @@ export type TPointerSource = {
      * that scrolls calls it when the press went along it and scrolls it instead.
      */
     cancelDrag(pointerId: number): void;
+    /**
+     * Keeps the pointer from every box `blocks` answers `true` for (what is under a window over the
+     * rest): its listeners are not told and its pictures are not hit. `null` blocks nothing.
+     */
+    setBlocker(blocks: ((box: TBox) => boolean) | null): void;
+    /** Whether the pointer is kept from `box` now (under a window over the rest). */
+    isBlocked(box: TBox): boolean;
+    /**
+     * What a listener of `box` would be told of the pointer where it is now, with nothing under it
+     * worked out (`hits` empty), or `null` when it is not over the game.
+     */
+    infoAt(box: TBox): TPointerInfo | null;
     /**
      * Waits for clicks on the boxes `claim` matches, for as long as `box` lives: with the same press,
      * release and covering as a sprite's `onClick`.

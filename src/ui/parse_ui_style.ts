@@ -45,7 +45,7 @@ const numberOf = (value: unknown): number | undefined => {
 };
 
 /** A colour as a file may write it: CSS text (`"#ffcc00"`, `"white"`), a number, or `{ r, g, b, a }`. */
-const colorOf = (value: unknown): TColorOption | undefined => {
+export const colorOf = (value: unknown): TColorOption | undefined => {
     if (typeof value === 'string') return value.trim() === '' ? undefined : value.trim();
     if (isNumber(value)) return value;
     if (typeof value === 'object' && value !== null) {

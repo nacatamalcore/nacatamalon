@@ -25,6 +25,16 @@ releases are in [changelog/](./changelog/), one file each.
   to a place, at once or over a time, and `scrollUiToShow` brings a box inside one into view. In a
   column, a box of its own height never shrinks below what it holds. `getUiRect(box)` is where it
   went. Scene documents write it as a `ui` component.
+- **Buttons and the focus** (`nacatamalon/ui`, experimental): `useButton` makes a box a button pressed
+  by a click and by `ui-accept`, with `disabled`, `toggle`/`selected`, `focusable`, named neighbours
+  and an engine-drawn focus frame; the keys, the d-pad and the stick move the focus to the nearest
+  button (`ui-up`, `ui-down`, `ui-left`, `ui-right`, repeated while held), shown only to a player on
+  the keys or a pad. `useFocusScope` keeps the focus to a menu (`wrap`, `defaultFocus`) or makes a
+  window over the rest (`modal`: nothing under it takes the pointer or the focus, which goes back
+  where it was when it closes), and hears `ui-back`. Buttons tell `press`, `toggle`, `focus` and
+  `blur`, scopes `back`. `focusUi(box)` focuses from code, and `useUiFocus().takingInput` tells a game
+  when the UI has the player. A button's `focusShown` says the focus is on it and shown, for a game
+  that draws its own frame. Scene documents write them as `button` and `focus-scope` components.
 
 ## 0.8.9 — 2026-12-11
 

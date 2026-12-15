@@ -1,3 +1,5 @@
+import { buttonOf, focusScopeOf } from '../../ui/focus';
+import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { authoredNineSize, authoredRect, isUiClipMask } from '../../ui/layout_ui';
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
@@ -1026,6 +1028,15 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
     // Its part in a UI: the style as it is now, only what was given.
     if (box.ui !== null) {
         components.push({ type: 'ui', id: box.ui.id, ...parseUiStyle(box.ui.style as Record<string, unknown>) });
+    }
+    // A button and a group of buttons: their options as they are now, only what was given.
+    const button = buttonOf(box);
+    if (button !== null) {
+        components.push({ type: 'button', id: button.id, ...parseButtonOptions(button.options as Record<string, unknown>) });
+    }
+    const scope = focusScopeOf(box);
+    if (scope !== null) {
+        components.push({ type: 'focus-scope', id: scope.id, ...parseFocusScopeOptions(scope.options as Record<string, unknown>) });
     }
 
     // Before the behaviours too: one that reaches for this object's mask finds it there. What it

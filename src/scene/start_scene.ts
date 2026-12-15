@@ -8,6 +8,7 @@ import type { TBox } from '../box';
 import { withActiveBox, withActiveGame } from '../store';
 import { flushReady } from './flush_ready';
 import { dropUiUnder } from '../ui/layout_ui';
+import { dropFocusUnder } from '../ui/focus';
 import type { TRuntimeStore } from '../store';
 
 /**
@@ -323,6 +324,7 @@ export const startScene = (store: TRuntimeStore, name: string, props: object = {
         // runs: the layout lets go of it rather than looking it over every frame.
         markSceneStopped(root);
         dropUiUnder(store, root);
+        dropFocusUnder(store, root);
         return error;
     };
     building.push(entry);

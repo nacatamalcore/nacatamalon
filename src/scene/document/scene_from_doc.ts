@@ -1,3 +1,5 @@
+import { attachButton, attachFocusScope } from '../../ui/focus';
+import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { attachUi } from '../../ui/layout_ui';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
@@ -991,6 +993,16 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             // game never share one.
             const { type: _type, id, ...style } = component;
             attachUi(getActiveBox()!, parseUiStyle(style), id);
+            break;
+        }
+        case 'button': {
+            const { type: _type, id, ...options } = component;
+            attachButton(getActiveGame()!, getActiveBox()!, parseButtonOptions(options), id);
+            break;
+        }
+        case 'focus-scope': {
+            const { type: _type, id, ...options } = component;
+            attachFocusScope(getActiveGame()!, getActiveBox()!, parseFocusScopeOptions(options), id);
             break;
         }
         case 'mask': {

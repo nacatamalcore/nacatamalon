@@ -13,6 +13,7 @@ import { pivotPlace } from '../render/shared/pivot_place';
 import { isAway } from '../loaders/texture/is_away';
 import { spriteUvWindow } from '../render/shared/sprite_uv';
 import { maskedPassOf, shapePixelsOf } from '../mask/masked_pick';
+import { isUnpickable } from './unpickable';
 import type { TDrawCamera2d } from '../render/interface';
 import type { TMask } from '../mask/types/t_mask';
 import type { TMaskLevel, TShapeList } from '../mask/mask_walk';
@@ -372,6 +373,12 @@ const hitsAt = (
 
     // Back to front: what was painted last is on top.
     for (let i = drawables.length - 1; i >= 0; i--) {
+        // The engine's own (a focus frame): the pointer goes through it, drawn as itself or as the
+        // pieces of a set of shapes.
+        const drawn = drawables[i]!;
+        if (isUnpickable(drawn) || isUnpickable(shapesOfDrawn(drawn) ?? drawn)) {
+            continue;
+        }
         // What a mask keeps out is not drawn there, so it is not touched there either.
         const level = levels?.[i] ?? null;
         if (level !== null && !seenThrough(level, screen, cameras, shapes!)) {

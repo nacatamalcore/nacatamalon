@@ -67,19 +67,24 @@ const claimed = (box: TBox, claims: ReadonlySet<TClickClaim>): boolean => {
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const topmostListening = (hits: ReadonlyArray<TPointerPicture>, listening: Map<TPointerTarget, TListeningSprite>, claims: ReadonlySet<TClickClaim> = NO_CLAIMS): TPointerTarget | null =>
-    answeringPointer(hits, listening, claims).target;
+export const topmostListening = (hits: ReadonlyArray<TPointerPicture>, listening: Map<TPointerTarget, TListeningSprite>, claims: ReadonlySet<TClickClaim> = NO_CLAIMS, kept?: (box: TBox) => boolean): TPointerTarget | null =>
+    answeringPointer(hits, listening, claims, kept).target;
 
 /**
  * The same, with the box of the picture that decided: what a claim is looked for from, up. A picture
  * somebody claims covers what is below as one that listens does, and takes nothing from what listens
  * above it: a rule on a button's label leaves the button a button.
  *
+ * A box `kept` answers for (one a window over the rest keeps the pointer from) neither answers nor
+ * covers: the hits below are asked.
+ *
  * @internal
  */
-export const answeringPointer = (hits: ReadonlyArray<TPointerPicture>, listening: Map<TPointerTarget, TListeningSprite>, claims: ReadonlySet<TClickClaim>): { target: TPointerTarget | null; from: TBox | null } => {
+export const answeringPointer = (hits: ReadonlyArray<TPointerPicture>, listening: Map<TPointerTarget, TListeningSprite>, claims: ReadonlySet<TClickClaim>, kept?: (box: TBox) => boolean): { target: TPointerTarget | null; from: TBox | null } => {
     for (const sprite of hits) {
         const from: TBox | null = ownerOfDrawable(sprite)?.box ?? null;
+        // Kept from the pointer since it was hit (a listener of this event opened a window): passed over.
+        if (from !== null && kept?.(from) === true) continue;
         const own = listening.get(sprite);
         let target: TPointerTarget | null = null;
         if (own !== undefined) {
@@ -88,6 +93,7 @@ export const answeringPointer = (hits: ReadonlyArray<TPointerPicture>, listening
         }
         let isClaimed = false;
         for (let box = from; box !== null; box = box.parent) {
+            if (kept?.(box) === true) continue;
             if (target === null) {
                 const entry = listening.get(box);
                 if (entry !== undefined && answers(box, entry, listening)) target = box;

@@ -21,7 +21,7 @@ import { barRoomOf, barsOf, drawBars } from './ui_scrollbar';
 import { rootOf } from '../box/root_of';
 import { placementInside, worldPlacementOf } from '../box/world_placement_of';
 import { pivotPlace } from '../render/shared/pivot_place';
-import { unapplyView2d } from '../render/shared';
+import { applyView2d, unapplyView2d } from '../render/shared';
 import { cameraAsDrawn } from '../camera/camera_as_drawn';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import { isBehindSplash } from '../splash/behind_splash';
@@ -904,7 +904,8 @@ const hear = (box: TBox, state: TScrollState): void => {
     const aboveTakes = (info: TPointerInfo): boolean => {
         const onOwnBar = onBar(store, box, info);
         for (const other of own) {
-            if (other === box || !shown(other) || !listens(store, other)) continue;
+            // One the pointer is kept from (under a window over the rest) takes nothing.
+            if (other === box || !shown(other) || !listens(store, other) || pointer.isBlocked(other)) continue;
             // A bar shown with nothing to scroll ('always') is still its box's: a press on it is no drag of another.
             const onOtherBar = onBar(store, other, info);
             if (isInside(box, other)) {
@@ -1304,7 +1305,15 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
         if (ui === null || state === undefined || box.destroyed || !ui.laid) continue;
         // A drag whose pointer is no longer pressing ended where nobody heard it.
         if (state.drag !== null) {
-            if (!stillPressing(store.get('input').pointer, state.drag.pointerId)) letGo(ui, state);
+            const pointer = store.get('input').pointer;
+            if (!stillPressing(pointer, state.drag.pointerId)) letGo(ui, state);
+            else if (pointer.isBlocked(box)) {
+                // Held when a window came over it: the pointer is kept from it, so the drag is over
+                // where it is, with no slide (it would jump by all the finger went while kept when the
+                // window goes).
+                letGo(ui, state);
+                stopSliding(state);
+            }
         }
         // On its way somewhere: a step further, eased out, held while its scene is paused.
         const glide = state.glide;
@@ -1593,4 +1602,93 @@ export const authoredRect = (rect: TShapeRect): { x: number; y: number; width: n
         width: rect.width === kept.wrote.width ? kept.width : rect.width,
         height: rect.height === kept.wrote.height ? kept.height : rect.height,
     };
+};
+
+/**
+ * Whether the pointer is on a box of a UI where it can be touched: shown, its scene listening, inside
+ * it and every box it is in that cuts, and not on the scroll bar of a box it is in (drawn over it).
+ *
+ * @internal
+ */
+export const uiPointOn = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    if (box.ui === null || !box.ui.laid || !shown(box) || !listens(store, box) || !reaches(store, box, info)) return false;
+    // Its own bar too: a button that scrolls is not pressed by a click on its bar.
+    for (let at: TBox | null = box; at !== null; at = at.parent) {
+        // The bar of a list a window over the rest keeps from the pointer covers nothing.
+        if (at.ui !== null && at.ui.style.overflow === 'scroll' && !store.get('input').pointer.isBlocked(at) && onBar(store, at, info)) return false;
+    }
+    return true;
+};
+
+/**
+ * Where a box with `ui` is on the screen, as its scene's camera shows it (where it is, for one pinned
+ * to the screen): the rectangle around its corners there, turned with it and everything it is in.
+ * `null` while it is not laid out.
+ *
+ * @internal
+ */
+export const uiScreenRect = (store: TRuntimeStore, box: TBox): { x: number; y: number; width: number; height: number } | null => {
+    const ui = box.ui;
+    if (ui === null || !ui.laid) return null;
+    const place = worldPlacementOf(box);
+    const cos = Math.cos(place.rotation);
+    const sin = Math.sin(place.rotation);
+    const camera = pinnedAt(box).pinned ? null : cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const [lx, ly] of [[0, 0], [ui.width, 0], [0, ui.height], [ui.width, ui.height]] as const) {
+        const sx = lx * place.scaleX;
+        const sy = ly * place.scaleY;
+        const world = { x: place.x + sx * cos - sy * sin, y: place.y + sx * sin + sy * cos };
+        const seen = camera === null ? world : applyView2d(camera, world);
+        xs.push(seen.x);
+        ys.push(seen.y);
+    }
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+};
+
+/**
+ * Whether a box and every box it is in are shown, and are not destroyed.
+ *
+ * @internal
+ */
+export const uiShown = (box: TBox): boolean => shown(box);
+
+/**
+ * Whether a box's scene hears the player now: not paused, not held, not behind the splash.
+ *
+ * @internal
+ */
+export const uiListens = (store: TRuntimeStore, box: TBox): boolean => listens(store, box);
+
+/**
+ * Whether `box` is drawn after `other`, over it.
+ *
+ * @internal
+ */
+export const uiDrawnAfter = (store: TRuntimeStore, box: TBox, other: TBox): boolean => drawnAfter(store, box, other);
+
+/**
+ * Whether `box` is `outer` or inside it.
+ *
+ * @internal
+ */
+export const uiWithin = (box: TBox, outer: TBox): boolean => box === outer || isInside(box, outer);
+
+/**
+ * Whether the press `pointerId` is doing became a drag of a box that scrolls: no click of what it
+ * started on.
+ *
+ * @internal
+ */
+export const scrollDragOf = (store: TRuntimeStore, pointerId: number): boolean => {
+    const scrollers = scrollersOf.get(store);
+    if (scrollers === undefined) return false;
+    for (const box of scrollers) {
+        const drag = scrollStates.get(box)?.drag;
+        if (drag !== null && drag !== undefined && drag.pointerId === pointerId && drag.started) return true;
+    }
+    return false;
 };

@@ -76,6 +76,144 @@ describe('actions', () => {
         expect(input.isDown('fire')).toBe(true);
     });
 
+    it('keep an action held through a map that grows or moves it, not pressed again', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        step();
+        key('keydown', ' ');
+        step();
+        endFrame(store);
+        step();
+        endFrame(store);
+        expect(input.justPressed('fire')).toBe(false);
+        const held = input.heldFor('fire');
+        const actions = store.get('input').actions;
+        // Grown at the end, then with the held one moved first.
+        actions.setMap([...actions.defs, { name: 'extra', bindings: [{ type: 'key', key: 'e' }] }]);
+        step();
+        endFrame(store);
+        expect(input.isDown('fire')).toBe(true);
+        expect(input.justPressed('fire')).toBe(false);
+        expect(input.heldFor('fire')).toBeGreaterThan(held);
+        actions.setMap([actions.defs[4]!, ...actions.defs.slice(0, 4), actions.defs[5]!]);
+        step();
+        endFrame(store);
+        expect(input.justPressed('fire')).toBe(false);
+        key('keyup', ' ');
+    });
+
+    it('hold an action added while its key is held, and press it only when the key goes down after', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        step();
+        key('keydown', 'Enter');
+        step();
+        endFrame(store);
+        const actions = store.get('input').actions;
+        actions.setMap([...actions.defs, { name: 'ok', bindings: [{ type: 'key', key: 'Enter' }] }]);
+        step();
+        endFrame(store);
+        expect(input.isDown('ok')).toBe(true);
+        expect(input.justPressed('ok')).toBe(false);
+        key('keyup', 'Enter');
+        step();
+        endFrame(store);
+        key('keydown', 'Enter');
+        step();
+        endFrame(store);
+        expect(input.justPressed('ok')).toBe(true);
+        key('keyup', 'Enter');
+        step();
+        endFrame(store);
+        // Pressed on the very frame it is added: a press.
+        key('keydown', 'q');
+        actions.setMap([...actions.defs, { name: 'quit', bindings: [{ type: 'key', key: 'q' }] }]);
+        step();
+        expect(input.justPressed('quit')).toBe(true);
+        key('keyup', 'q');
+        endFrame(store);
+    });
+
+    it('press an action added on the frame its pad button goes down, and hold one added after', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const pad = createFakePad();
+        pads.pads[0] = pad;
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        step();
+        const actions = store.get('input').actions;
+        pad.press(A_BUTTON, 1);
+        actions.setMap([...actions.defs, { name: 'ok', bindings: [{ type: 'button', button: 'a' }] }]);
+        step();
+        expect(input.justPressed('ok')).toBe(true);
+        step();
+        actions.setMap([...actions.defs, { name: 'again', bindings: [{ type: 'button', button: 'a' }] }]);
+        step();
+        expect(input.isDown('again')).toBe(true);
+        expect(input.justPressed('again')).toBe(false);
+    });
+
+    it('press an action added on the frame a stick goes past it, and hold one added after', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const pad = createFakePad();
+        pads.pads[0] = pad;
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        step();
+        step();
+        const actions = store.get('input').actions;
+        pad.push(LEFT_Y, 1);
+        actions.setMap([...actions.defs, { name: 'ui-down', bindings: [{ type: 'axis', axis: 'leftY', dir: 1 }] }]);
+        step();
+        expect(input.justPressed('ui-down')).toBe(true);
+        step();
+        actions.setMap([...actions.defs, { name: 'again', bindings: [{ type: 'axis', axis: 'leftY', dir: 1 }] }]);
+        step();
+        expect(input.isDown('again')).toBe(true);
+        expect(input.justPressed('again')).toBe(false);
+    });
+
+    it('press an action added on the frame a trigger goes past its own press', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const pad = createFakePad();
+        pads.pads[0] = pad;
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        pad.press(LT, 0.6);
+        step();
+        step();
+        const actions = store.get('input').actions;
+        pad.press(LT, 0.9);
+        actions.setMap([...actions.defs, { name: 'brake', bindings: [{ type: 'button', button: 'lt' }], press: 0.8 }]);
+        step();
+        expect(input.justPressed('brake')).toBe(true);
+    });
+
+    it('hold, not press, an action added while its key is held, read before the next sample', () => {
+        const { store } = createTestGame({ actions: MOVE_MAP });
+        let input!: TActionsHandle;
+        startTestScene(store, 'Level', () => { input = useActions(); return createScene(); });
+        const step = (): void => { store.get('input').gamepads.beginFrame(); store.get('input').actions.sample(0.1); };
+        step();
+        key('keydown', 'Enter');
+        step();
+        endFrame(store);
+        step();
+        const actions = store.get('input').actions;
+        actions.setMap([...actions.defs, { name: 'ok', bindings: [{ type: 'key', key: 'Enter' }] }]);
+        // A handle made now reads the new map at once.
+        actions.handle(3);
+        expect(input.justPressed('ok')).toBe(false);
+        key('keyup', 'Enter');
+    });
+
     it('take the strongest source and not the sum, so a key does not hide a trigger', () => {
         const { store } = createTestGame({ actions: [{ name: 'gas', bindings: [{ type: 'key', key: 'g' }, { type: 'button', button: 'lt' }] }] });
         let input!: TActionsHandle;

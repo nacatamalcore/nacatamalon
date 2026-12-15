@@ -50,6 +50,13 @@ type TRow = {
      * a sum: in singles a long charge would drift off the steps it was made of.
      */
     held: Float64Array;
+    /**
+     * Each pad's sticks as the last sample read them, pad after pad: what an action added since
+     * started from, so a stick that only now goes past the press is a press of it.
+     */
+    axes: Float32Array;
+    /** Each pad's buttons as the last sample read them, pad after pad, the same way. */
+    buttons: Float32Array;
 };
 
 /**
@@ -216,14 +223,55 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
             deadzone: def.deadzone ?? DEFAULT_DEADZONE,
             press: def.press ?? DEFAULT_ACTION_PRESS,
         }));
+        const was = slots;
         slots = new Map(plan.map((action, i) => [action.name, i]));
         anyTouch = plan.some((action) => action.bindings.some((binding) => binding.type === 'touch'));
+        // Each action keeps what it read, by its name, wherever it sits in the new map: one held
+        // through a map that grew or moved is not pressed again.
         for (const row of rows.values()) {
-            if (row.cur.length < plan.length) {
-                row.cur = new Float32Array(plan.length);
-                row.prev = new Float32Array(plan.length);
-                row.held = new Float64Array(plan.length);
+            const cur = new Float32Array(plan.length);
+            const prev = new Float32Array(plan.length);
+            const held = new Float64Array(plan.length);
+            for (const [name, at] of slots) {
+                const from = was.get(name);
+                if (from === undefined || from >= row.cur.length) {
+                    // New to a map already read: what holds it now was pressed before it was there,
+                    // so it is held and not pressed (a key that opened the first menu does not also
+                    // press its first button).
+                    let best = 0;
+                    for (const binding of plan[at]!.bindings) {
+                        // A key that went down this very frame is a press all the same.
+                        if (binding.type === 'key' && keyboard.justPressed(binding.key)) continue;
+                        if (binding.type === 'button') {
+                            // How far it was pulled at the last sample: a trigger that only now
+                            // goes past this action's press presses it.
+                            const at = GAMEPAD_BUTTONS.indexOf(binding.button);
+                            for (let p = 0; p < row.pads.length; p++) best = Math.max(best, row.buttons[p * GAMEPAD_BUTTONS.length + at] ?? 0);
+                            continue;
+                        }
+                        if (binding.type === 'axis') {
+                            // Where the stick was at the last sample: pushed only now, it is pushed now.
+                            const axis = gamepadAxisIndex[binding.axis];
+                            for (let p = 0; p < row.pads.length; p++) {
+                                const value = row.axes[p * GAMEPAD_AXES.length + axis] ?? 0;
+                                best = Math.max(best, binding.dir > 0 ? Math.max(0, value) : Math.max(0, -value));
+                            }
+                            continue;
+                        }
+                        best = Math.max(best, strengthOf(binding, row));
+                    }
+                    // Before and now alike: read before the next sample too, it is held, not pressed.
+                    cur[at] = best;
+                    prev[at] = best;
+                    continue;
+                }
+                cur[at] = row.cur[from]!;
+                prev[at] = row.prev[from]!;
+                held[at] = row.held[from]!;
             }
+            row.cur = cur;
+            row.prev = prev;
+            row.held = held;
         }
         dirty = false;
     };
@@ -294,6 +342,10 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
             }
             row.cur[i] = best;
         }
+        for (let p = 0; p < row.pads.length; p++) {
+            for (let a = 0; a < GAMEPAD_AXES.length; a++) row.axes[p * GAMEPAD_AXES.length + a] = row.pads[p]!.rawAxis(a);
+            for (let b = 0; b < GAMEPAD_BUTTONS.length; b++) row.buttons[p * GAMEPAD_BUTTONS.length + b] = row.pads[p]!.value(GAMEPAD_BUTTONS[b]!);
+        }
     };
 
     /**
@@ -340,6 +392,8 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
             cur: new Float32Array(plan.length),
             prev: new Float32Array(plan.length),
             held: new Float64Array(plan.length),
+            axes: new Float32Array(pads.length * GAMEPAD_AXES.length),
+            buttons: new Float32Array(pads.length * GAMEPAD_BUTTONS.length),
         };
         rows.set(key, row);
         // Read the moment it exists, and seeded so its first frame reports nothing as just pressed.

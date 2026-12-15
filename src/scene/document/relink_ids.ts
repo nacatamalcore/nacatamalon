@@ -33,7 +33,8 @@ export const renewRuleBoxes = (rules: TRule[], renewed: ReadonlyMap<string, stri
 };
 
 /**
- * What a copy carries that names a box of the copy by its id, made to name the copy's own: a mask's
+ * What a copy carries that names a box of the copy by its id, made to name the copy's own (a button's
+ * neighbours and a focus scope's first button too): a mask's
  * shape, a behaviour's `'box'` setting, a rule's boxes. `renewed` holds each box's old id with its
  * new one; what names a box outside the copy is left as it is.
  *
@@ -49,6 +50,16 @@ export const relinkIds = (node: TBoxNode, renewed: ReadonlyMap<string, string>):
         }
         if (component.type === 'rules') {
             component.rules = renewRuleBoxes(component.rules, renewed);
+        }
+        // A button's neighbours and a group's first button, when named by id.
+        if (component.type === 'button') {
+            for (const way of ['up', 'down', 'left', 'right'] as const) {
+                const ref = component[way];
+                if (ref !== undefined && renewed.has(ref)) component[way] = renewed.get(ref)!;
+            }
+        }
+        if (component.type === 'focus-scope' && component.defaultFocus !== undefined && renewed.has(component.defaultFocus)) {
+            component.defaultFocus = renewed.get(component.defaultFocus)!;
         }
     }
     node.children.forEach((child) => relinkIds(child, renewed));

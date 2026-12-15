@@ -1,4 +1,5 @@
 import type { TUiStyle } from '../../../ui/types/t_ui';
+import type { TButtonOptions, TFocusScopeOptions } from '../../../ui/types/t_button';
 import type { TLightingLook, TStepLook } from '../../../shader_composer/surface/types';
 import type { TRule } from '../../../rules/types/t_rule';
 import type { TScriptProps } from '../../../scripts';
@@ -229,6 +230,8 @@ export type TComponentDoc =
     | TMaskComponent
     | TFilterComponent
     | TUiComponent
+    | TButtonComponent
+    | TFocusScopeComponent
     | TShapesComponent
     | TStoreComponent
     | TPhysicsBody2dComponent
@@ -1066,6 +1069,36 @@ export type TMaskComponent = {
  * @author Francisco Pereira Alvarado
  */
 export type TUiComponent = { type: 'ui'; id: string } & TUiStyle;
+
+/**
+ * The box is a button (`useButton`): pressed by a click and by `ui-accept`, and moved to by the focus.
+ * Its fields are its options, only those given. See `TButtonOptions`.
+ *
+ * ```json
+ * { "type": "button", "id": "button-1", "toggle": true, "down": "Quit" }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TButtonComponent = { type: 'button'; id: string } & TButtonOptions;
+
+/**
+ * The box is a group of buttons the focus keeps to (`useFocusScope`): a menu, a window. Its fields are
+ * its options, only those given. See `TFocusScopeOptions`.
+ *
+ * ```json
+ * { "type": "focus-scope", "id": "scope-1", "modal": true, "defaultFocus": "Volume" }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TFocusScopeComponent = { type: 'focus-scope'; id: string } & TFocusScopeOptions;
 
 /**
  * Shapes on a box, what `createShapes` makes: rectangles, circles, ellipses and slices of them,

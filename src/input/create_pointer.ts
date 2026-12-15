@@ -8,7 +8,7 @@ import { screenSizeOf } from '../DOM/screen_size';
 import { unapplyView2d } from '../render/shared';
 import { cameraAsDrawn } from '../camera/camera_as_drawn';
 import type { TPixelSnap } from '../game/types/t_game_options';
-import { pickTargets, pickTargetsAt } from './pick_targets';
+import { pickTargets as pickAll, pickTargetsAt as pickAllAt } from './pick_targets';
 import { ownerOfDrawable } from '../box/drawable_owner';
 import { answeringPointer, topmostListening } from './topmost_listening';
 import type { TBox } from '../box';
@@ -82,7 +82,7 @@ type TZone = { target: TPointerTarget; box: TBox; spec: TDropZoneSpec };
  * pixels), how far it must go to be a drag (game pixels too), whether it went that far, and the
  * drop zone under it.
  */
-type TDrag = { target: TPointerTarget; startX: number; startY: number; x: number; y: number; slop: number; started: boolean; over: TZone | null };
+type TDrag = { target: TPointerTarget; pointerId: number; pointerType: TPointerType; startX: number; startY: number; x: number; y: number; slop: number; started: boolean; over: TZone | null };
 
 /**
  * Whether a set of events reacts to being dragged.
@@ -110,9 +110,34 @@ const PAGE_PIXELS = 800;
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
+/** What listeners were told of a release the system took back (a `pointercancel`): no press of anything. */
+const cancelledInfos = new WeakSet<TPointerInfo>();
+
+/**
+ * Whether a release a listener was told of is one the system took back, rather than a real one.
+ *
+ * @internal
+ */
+export const isCancelledRelease = (info: TPointerInfo): boolean => cancelledInfos.has(info);
+
 export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?: () => boolean } = {}): TPointerSource => {
     let queue: TQueuedEvent[] = [];
     let registrations: TRegistration[] = [];
+    // What a window over the rest (a modal) keeps from the pointer: asked per box, `null` for nothing.
+    let blocker: ((box: TBox) => boolean) | null = null;
+    // What kind of pointer was last seen where `lastPosition` is: a finger hovers nothing.
+    let lastPositionType: TPointerType = 'mouse';
+    const blocked = (box: TBox | undefined): boolean => blocker !== null && box !== undefined && blocker(box);
+    const targetBox = (target: TPointerTarget): TBox | undefined => ('children' in target ? target : ownerOfDrawable(target)?.box);
+    // What is under the pointer, less what a window over the rest keeps from it.
+    const pickTargets = (store: TRuntimeStore, x: number, y: number): Array<TPointerPicture> => {
+        const hits = pickAll(store, x, y);
+        return blocker === null ? hits : hits.filter((hit) => !blocked(ownerOfDrawable(hit)?.box));
+    };
+    const pickTargetsAt = (store: TRuntimeStore, points: ReadonlyArray<{ x: number; y: number }>): Array<Array<TPointerPicture>> => {
+        const all = pickAllAt(store, points);
+        return blocker === null ? all : all.map((hits) => hits.filter((hit) => !blocked(ownerOfDrawable(hit)?.box)));
+    };
 
     /**
      * What reacts by itself: sprites, texts, nine-slices, sets of shapes and whole objects. A map
@@ -130,7 +155,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     const pressedFrom = new Map<number, TBox[]>();
     const chainOf = (from: TBox | null): TBox[] => {
         const chain: TBox[] = [];
-        for (let at = from; at !== null; at = at.parent) chain.push(at);
+        // What a window over the rest keeps from the pointer is in no chain: a box it sits in that listens.
+        for (let at = from; at !== null; at = at.parent) if (!blocked(at)) chain.push(at);
         return chain;
     };
     /**
@@ -160,6 +186,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     const drags = new Map<number, TDrag>();
     /** Presses a listener took while being told of them (`claimPress`): this event's only. */
     const claimed = new Set<number>();
+    /**
+     * The box that took each press (`claimPress` given one), until it is let go: lost when a window
+     * over the rest comes over it meanwhile, so a release after the window went is no press of it.
+     */
+    const claimedOn = new Map<number, TBox>();
     /**
      * Every place things can be dragged into, in the order they were made.
      */
@@ -323,7 +354,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         const at = toScreen(wheel);
         // Asked where the wheel turns, as the frame will see it (through a curved screen, with the
         // pixel snapping set now): a list the pointer is not over leaves the page its scroll.
-        const asked = registrations.filter((registration) => registration.kind === 'wheel');
+        const asked = registrations.filter((registration) => registration.kind === 'wheel' && !blocked(registration.box));
         let seen: { x: number; y: number } | null = null;
         const wanted = asked.some((registration) => {
             if (registration.wants === undefined) return true;
@@ -498,6 +529,9 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         }
         const info = infoFor(entry.box, screenX, screenY, button, hits);
         for (const connection of [...entry.connections]) {
+            // Kept from the pointer by a window a callback of this same event opened (an earlier
+            // listener of this one too): told only that the pointer left it.
+            if (name !== 'onPointerOut' && blocked(targetBox(sprite))) return;
             if (entry.connections.includes(connection)) {
                 connection[name]?.(info);
             }
@@ -543,8 +577,12 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     /**
      * Whether a zone is still there to be dropped into: not gone, in a scene that runs and shows.
      */
-    const zoneAnswers = (zone: TZone): boolean => {
+    const zoneAnswers = (zone: TZone, leaving = false): boolean => {
         if (zone.target.destroyed || zone.box.destroyed) {
+            return false;
+        }
+        // Nor one a window over the rest keeps from the pointer: it is still told a drag left it.
+        if (!leaving && (blocked(zone.box) || blocked(targetBox(zone.target)))) {
             return false;
         }
         const scene = rootOf(zone.box);
@@ -605,10 +643,16 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             return;
         }
         drag.over = next;
-        if (before !== null && zones.includes(before) && zoneAnswers(before)) {
+        if (before !== null && zones.includes(before) && zoneAnswers(before, true)) {
             before.spec.onLeave?.(drag.target, dragInfo(before.box, drag, screenX, screenY, button, under));
         }
         if (next !== null) {
+            // Asked again: the one left may have opened a window over this one or over what is
+            // dragged, or let it go.
+            if (drag.over !== next || !zones.includes(next) || !zoneAnswers(next) || blocked(targetBox(drag.target))) {
+                if (drag.over === next) drag.over = null;
+                return;
+            }
             next.spec.onEnter?.(drag.target, dragInfo(next.box, drag, screenX, screenY, button, under));
         }
     };
@@ -631,6 +675,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         setOver(drag, zoneUnder(drag.target, under), screenX, screenY, button, under);
         const info = dragInfo(entry.box, drag, screenX, screenY, button, under);
         for (const connection of [...entry.connections]) {
+            // A window an earlier listener opened over it: the drag goes no further (its end is still told).
+            if (name !== 'onDragEnd' && blocked(targetBox(drag.target))) return;
             if (entry.connections.includes(connection)) {
                 connection[name]?.(info);
             }
@@ -663,7 +709,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         let hits: Array<TPointerPicture> = [];
         if (lastPosition !== null && listening.size > 0) {
             hits = pickTargets(store, lastPosition.x, lastPosition.y);
-            next = topmostListening(hits, listening, claims);
+            next = topmostListening(hits, listening, claims, blocker === null ? undefined : blocked);
+            if (next !== null && blocked(targetBox(next))) next = null;
         }
 
         if (next !== hovered) {
@@ -776,13 +823,25 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
 
         isDragging: (pointerId) => drags.has(pointerId),
 
+        infoAt: (box) => (lastPosition === null ? null : { ...infoFor(box, lastPosition.x, lastPosition.y, 'main', []), pointerType: lastPositionType }),
+
+        setBlocker: (blocks) => {
+            blocker = blocks;
+            underActive = null;
+        },
+
+        isBlocked: (box) => blocked(box),
+
         cancelDrag: (pointerId) => {
             if (drags.get(pointerId)?.started === false) drags.delete(pointerId);
         },
 
-        claimPress: (pointerId) => {
+        claimPress: (pointerId, box) => {
             claimed.add(pointerId);
+            if (box !== undefined) claimedOn.set(pointerId, box);
         },
+
+        holdsPress: (pointerId, box) => claimedOn.get(pointerId) === box,
 
         forgetPress: (pointerId) => {
             pressed.delete(pointerId);
@@ -810,8 +869,57 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             mouseWentDown.clear();
             mouseCameUp.clear();
 
+            // A drag of something a window over the rest now covers ends where it is, dropped on
+            // nothing: it is no longer the player's to move. Asked again after each event's
+            // listeners, which may open the window.
+            const endBlockedDrags = (): void => {
+                if (blocker === null) return;
+                for (const [pointerId, box] of [...claimedOn]) {
+                    if (blocked(box)) claimedOn.delete(pointerId);
+                }
+                // A press on what a window now covers is over: let go after the window goes, it is no
+                // click, nor one of a claim on what it was in.
+                for (const [pointerId, target] of [...pressed]) {
+                    if (target !== null && blocked(targetBox(target))) {
+                        pressed.delete(pointerId);
+                        pressedFrom.delete(pointerId);
+                        continue;
+                    }
+                    // What it was in that the window does not hold (the box the window sits in) loses it.
+                    const chain = pressedFrom.get(pointerId);
+                    if (chain !== undefined && chain.some((box) => blocked(box))) pressedFrom.set(pointerId, chain.filter((box) => !blocked(box)));
+                }
+                if (drags.size === 0) return;
+                for (const [pointerId, drag] of [...drags]) {
+                    if (!blocked(targetBox(drag.target))) continue;
+                    drags.delete(pointerId);
+                    // Its press is over too: let go after the window goes, it is no click.
+                    pressed.delete(pointerId);
+                    pressedFrom.delete(pointerId);
+                    if (drag.started) {
+                        // Told as the pointer that held it, whichever event is being handled.
+                        const was = { pointerId: current.pointerId, pointerType: current.pointerType };
+                        current.pointerId = drag.pointerId;
+                        current.pointerType = drag.pointerType;
+                        try {
+                            fireDrag(drag, 'onDragEnd', drag.x, drag.y, 'main', []);
+                            setOver(drag, null, drag.x, drag.y, 'main', []);
+                        } finally {
+                            current.pointerId = was.pointerId;
+                            current.pointerType = was.pointerType;
+                        }
+                    }
+                }
+            };
+            endBlockedDrags();
+
+            // Presses let go: the box that took each is forgotten once the release is told.
+            const released: number[] = [];
             const size = screenSizeOf(canvas);
             for (const event of events) {
+                for (const id of released.splice(0)) claimedOn.delete(id);
+                // What the last event's callbacks covered with a window ends before this one.
+                endBlockedDrags();
                 // Taken by a listener of this very event, or not: asked afresh for each one.
                 claimed.clear();
                 const { button, deltaX, deltaY, pointerId } = event;
@@ -843,6 +951,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     continue;
                 }
                 lastPosition = { x: screenX, y: screenY };
+                lastPositionType = event.pointerType;
                 leftAfterPress = null;
 
                 // What is pressing, kept before anyone is told, so a listener that asks `isDown`
@@ -850,8 +959,10 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                 if (kind === 'down') {
                     active.set(pointerId, { pointerId, pointerType: event.pointerType, screenX, screenY });
                     goneDown(button, event.time);
+                    claimedOn.delete(pointerId);
                 } else if (kind === 'up') {
                     active.delete(pointerId);
+                    released.push(pointerId);
                     cameUp.add(button);
                 } else if (kind === 'move') {
                     const finger = active.get(pointerId);
@@ -879,10 +990,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     // not even on screen, so a click meant for what is covering it would otherwise
                     // be answered by a room nobody can see.
                     // A scene behind the splash is not on screen either.
-                    if (registration.box.destroyed || scene.paused || scene.held || isBehindSplash(store, scene)) {
+                    if (registration.box.destroyed || scene.paused || scene.held || isBehindSplash(store, scene) || blocked(registration.box)) {
                         continue;
                     }
                     const info = infoFor(registration.box, screenX, screenY, button, hits);
+                    if (cancelled) cancelledInfos.add(info);
                     if (kind === 'wheel') {
                         (registration.listener as TPointerWheelListener)({ ...info, deltaX, deltaY });
                     } else {
@@ -890,12 +1002,17 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     }
                 }
 
+                endBlockedDrags();
+
                 // A sprite has no wheel of its own to hear, so the wheel stops here.
                 if ((listening.size === 0 && claims.size === 0) || kind === 'wheel') {
                     continue;
                 }
 
-                const { target: topmost, from } = answeringPointer(hits, listening, claims);
+                const answering = answeringPointer(hits, listening, claims, blocker === null ? undefined : blocked);
+                // One a window over the rest keeps from the pointer (a box the window sits in) answers nothing.
+                const topmost = answering.target !== null && blocked(targetBox(answering.target)) ? null : answering.target;
+                const from = answering.from;
 
                 if (kind === 'move') {
                     const drag = drags.get(pointerId);
@@ -905,16 +1022,22 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                         if (!drag.started && Math.hypot(screenX - drag.startX, screenY - drag.startY) >= drag.slop) {
                             drag.started = true;
                             fireDrag(drag, 'onDragStart', screenX, screenY, button, hits);
+                            // Its start may open a window over it: then it ends there.
+                            endBlockedDrags();
                         }
-                        if (drag.started) {
+                        if (drag.started && drags.get(pointerId) === drag) {
                             fireDrag(drag, 'onDrag', screenX, screenY, button, hits);
+                            // It may open a window over it: then it ends there.
+                            endBlockedDrags();
                         }
                     }
                     // Which sprite is under it is settled first: a move that leaves the button is
-                    // an out for the button, not one last move over it.
-                    if (topmost !== hovered) {
+                    // an out for the button, not one last move over it. One a window the drag's
+                    // start opened now covers is under it no more.
+                    const under = topmost !== null && blocked(targetBox(topmost)) ? null : topmost;
+                    if (under !== hovered) {
                         fireSprite(hovered, 'onPointerOut', screenX, screenY, button, hits);
-                        hovered = topmost;
+                        hovered = under;
                         fireSprite(hovered, 'onPointerOver', screenX, screenY, button, hits);
                     } else if (hovered !== null) {
                         fireSprite(hovered, 'onPointerMove', screenX, screenY, button, hits);
@@ -930,7 +1053,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     pressedFrom.set(pointerId, chainOf(from));
                     // Only the main button drags: the right one opens a menu, the middle one pans.
                     if (topmost !== null && button === 'main' && (listening.get(topmost)?.connections.some(draggable) ?? false)) {
-                        drags.set(pointerId, { target: topmost, startX: screenX, startY: screenY, x: screenX, y: screenY, slop: slopFor(event.pointerType), started: false, over: null });
+                        drags.set(pointerId, { target: topmost, pointerId, pointerType: event.pointerType, startX: screenX, startY: screenY, x: screenX, y: screenY, slop: slopFor(event.pointerType), started: false, over: null });
                     }
                     fireSprite(topmost, 'onPointerDown', screenX, screenY, button, hits);
                     continue;
@@ -944,7 +1067,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     fireDrag(drag, 'onDragEnd', screenX, screenY, button, released);
                     // Then the zone it was let go over takes it, and is left.
                     const zone = drag.over;
-                    if (zone !== null && zones.includes(zone) && zoneAnswers(zone)) {
+                    // Not when its end made a window that keeps the pointer from what is dropped.
+                    if (zone !== null && zones.includes(zone) && zoneAnswers(zone) && !blocked(targetBox(drag.target))) {
                         zone.spec.onDrop?.(drag.target, dragInfo(zone.box, drag, screenX, screenY, button, underOf(drag, released)));
                     }
                     setOver(drag, null, screenX, screenY, button, []);
@@ -970,10 +1094,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                 if (!cancelled && drag?.started !== true && topmost !== null && topmost === pressed.get(pointerId)) {
                     if (accepted) fireSprite(topmost, 'onClick', screenX, screenY, button, hits);
                 }
-                for (const [claim, box] of taken) if (claims.has(claim)) claim.click(box);
+                for (const [claim, box] of taken) if (claims.has(claim) && !blocked(box)) claim.click(box);
                 pressedFrom.delete(pointerId);
                 pressed.delete(pointerId);
             }
+            for (const id of released.splice(0)) claimedOn.delete(id);
             current.pointerId = MOUSE_ID;
             current.pointerType = 'mouse';
             current.time = null;
@@ -993,6 +1118,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     }
                 }
             }
+            // And what the events', the hover's or the zones' callbacks covered, before the frame goes on.
+            endBlockedDrags();
         },
 
         touches: () => [...active.values()],
@@ -1008,6 +1135,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             if (active.size === 0) {
                 return false;
             }
+            // One a window over the rest keeps the pointer from is pressed by nothing.
+            if (blocked(targetBox(target))) return false;
             return heldHits(store).some((hits) => hits.some((hit) => hit === target || sitsIn(hit, target)));
         },
         pressedBoxes: (store) => {
@@ -1018,7 +1147,8 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             for (const hits of heldHits(store)) {
                 for (const hit of hits) {
                     for (let box = ownerOfDrawable(hit)?.box ?? null; box !== null; box = box.parent) {
-                        boxes.add(box);
+                        // Those a window over the rest keeps the pointer from, the box it sits in too.
+                        if (!blocked(box)) boxes.add(box);
                     }
                 }
             }
@@ -1065,6 +1195,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             listening.clear();
             hovered = null;
             pressed.clear();
+            claimedOn.clear();
             drags.clear();
             zones = [];
             active.clear();

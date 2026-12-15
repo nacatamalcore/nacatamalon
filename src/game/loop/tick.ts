@@ -19,6 +19,7 @@ import { reportFrameError } from "./report_frame_error";
 import { windowOf } from "../../DOM/window_of";
 import { updateDebug } from "../../debug/draw_debug";
 import { flushSystemLaunches, followLayout, runSystemLateUpdates, runSystemUpdates } from "../../game_systems/game_systems";
+import { carryUiTime, ensureUiActions, stepUiFocus } from "../../ui/focus";
 import { deliverNet, finishNet, settleNet, stepNet } from "../../net/net_inbox";
 import { tellGameChanges } from "../../extend/game_changes";
 
@@ -90,7 +91,13 @@ const runFrame = (store: TRuntimeStore, ctx: TFrameContext, dt: number, unscaled
     // frame it resumes, and the pause menu could never be a pad away from unpausing.
     const input = store.get('input');
     input.gamepads.beginFrame();
+    // The UI's actions in the map before it is read: a button made since the last frame needs them.
+    ensureUiActions(store);
     input.actions.sample(dt);
+
+    // The focus of the UI's buttons (`nacatamalon/ui`), moved by what was just read: paused or not,
+    // and by real time, because a pause menu is moved through while the game stands still.
+    stepUiFocus(store, unscaled);
 
     // What the network moves (`nacatamalon/net`), once the actions are read and before any update:
     // a player's own object goes where its actions take it, and what the server shares to where it
@@ -318,6 +325,8 @@ export const advanceFrame = (store: TRuntimeStore, ctx: TFrameContext, elapsedMs
             // No step this picture, so nothing reads the input and it waits for the next one; what
             // it has to show moves all the same.
             pictureWithoutStep(store, unscaled);
+            // A held UI direction repeats by real time: this picture's is owed to the next step.
+            carryUiTime(store, unscaled);
             // Any of those may have ended the game: the renderer would already be gone.
             if (store.get('loop').destroyed) {
                 return;
@@ -344,7 +353,8 @@ export const advanceFrame = (store: TRuntimeStore, ctx: TFrameContext, elapsedMs
 
     // Draw even when paused.
     try {
-        fillFrameContext(store, ctx, advanced);
+        // A UI scrolls by real time, as its focus moves: a paused game's menu scrolls too.
+        fillFrameContext(store, ctx, advanced, unscaled);
         store.get('screen').renderer.frame(ctx);
     } catch (error) {
         // A capture drawn in this frame was not drawn, and has to hear so.

@@ -1,4 +1,5 @@
 import { layoutUi } from '../../ui/layout_ui';
+import { fitUiRings } from '../../ui/focus';
 import { collectLighting2d } from './helper/collect_lights_2d';
 import { mayHaveLights2d, mayHaveUnlit2d } from '../../light/count_lights_2d';
 import { createCamera2d } from '../../camera/create_camera_2d';
@@ -1321,7 +1322,11 @@ const secondPass = (store: TRuntimeStore, seenThrough: TSeenThrough, clearColor:
     return pass;
 };
 
-export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta = 0): void => {
+/**
+ * Fills the frame for the renderer. `delta` is the game time the picture moved the world by;
+ * `uiDelta` the real time it took, which a UI's scrolling glides by: a paused game's menu scrolls too.
+ */
+export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta = 0, uiDelta = delta): void => {
     pass++;
     ctx.delta = delta;
     startTextFrame();
@@ -1356,7 +1361,9 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     noteAnchorScreens(store, scenes);
     noteSpares(store, scenes);
     // What the frame changed in a UI (a score's words, a child added), laid out before it is drawn.
-    layoutUi(store, scenes, delta);
+    layoutUi(store, scenes, uiDelta);
+    // And the focus frame fitted to the button it shows, at the size it was just laid out to.
+    fitUiRings(store);
     pictureEntries.length = 0;
 
     // Sorted one scene at a time, never across them: scenes stay stacked in the order they

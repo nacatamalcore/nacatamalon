@@ -8,6 +8,8 @@
  * - `getUiRect(box)` is where the layout put a box, on the screen.
  * - A box with `overflow: 'clip'` cuts what does not fit at its edges; with `'scroll'` it is moved
  *   inside it by the wheel, a drag or its `scrollX`/`scrollY`.
+ * - `useButton()` makes a box a button: pressed by a click and by `ui-accept`, with a focus the
+ *   keys and a pad move between buttons; `useFocusScope()` keeps the focus to a menu or a window.
  *
  * Experimental: the UI is new, and what is here can change from one version to the next before it is
  * kept as it is.
@@ -20,4 +22,9 @@ export { useUi } from './use_ui';
 export { getUiRect } from './get_ui_rect';
 export { scrollUiTo } from './scroll_ui_to';
 export { scrollUiToShow } from './scroll_ui_to_show';
+export { useButton } from './use_button';
+export { useFocusScope } from './use_focus_scope';
+export { focusUi } from './focus_ui';
+export { useUiFocus } from './use_ui_focus';
+export type { TButtonHandle, TButtonOptions, TButtonPress, TFocusScopeHandle, TFocusScopeOptions, TUiDirection, TUiFocusHandle } from './types/t_button';
 export type { TUi, TUiAlign, TUiJustify, TUiLength, TUiOverflow, TUiPadding, TUiRect, TUiPictureDrag, TUiScrollAxis, TUiScrollbar, TUiScrollbarSpace, TUiStyle } from './types/t_ui';
