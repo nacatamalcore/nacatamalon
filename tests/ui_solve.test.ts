@@ -270,6 +270,125 @@ describe('solveUi', () => {
     });
 });
 
+describe('solveUi, phase 2: wrap, margins, absolute, aspect ratio', () => {
+    const slot = () => uiLayoutNode({}, [], box(30, 20));
+
+    it('wraps a row onto lines that fit, with its gaps across and between lines', () => {
+        const slots = [0, 1, 2, 3, 4].map(slot);
+        const grid = uiLayoutNode({ direction: 'row', wrap: true, width: 100, columnGap: 4, rowGap: 6 }, slots);
+        solveUi(grid, null, true);
+        // 30 + 4 + 30 + 4 + 30 = 98 fits; the fourth goes underneath.
+        expect(slots.map(rect)).toEqual([[0, 0, 30, 20], [34, 0, 30, 20], [68, 0, 30, 20], [0, 26, 30, 20], [34, 26, 30, 20]]);
+        expect(grid.height).toBe(46);
+    });
+
+    it('stays one line when it does not wrap, however long', () => {
+        const slots = [0, 1, 2, 3, 4].map(slot);
+        const row = uiLayoutNode({ direction: 'row', width: 100 }, slots);
+        solveUi(row, null, true);
+        expect(slots.every((each) => each.y === 0)).toBe(true);
+    });
+
+    it('places its lines with alignContent, and stretches them to share the room', () => {
+        const centred = [0, 1, 2].map(slot);
+        solveUi(uiLayoutNode({ direction: 'row', wrap: true, width: 60, height: 100, alignContent: 'center' }, centred), null, true);
+        // Two lines of 20: 40 tall, 60 over, 30 above.
+        expect(centred.map((each) => each.y)).toEqual([30, 30, 50]);
+        const stretched = [0, 1, 2].map(() => uiLayoutNode({}, [], box(30, 20)));
+        solveUi(uiLayoutNode({ direction: 'row', wrap: true, width: 60, height: 100, alignContent: 'stretch' }, stretched), null, true);
+        // Each line 50 tall, and the slots (stretched by alignItems) fill it.
+        expect(stretched.map(rect)).toEqual([[0, 0, 30, 50], [30, 0, 30, 50], [0, 50, 30, 50]]);
+    });
+
+    it('puts room around a child with its margin, along and across, and counts it in its parent\'s size', () => {
+        const a = uiLayoutNode({ margin: [2, 4] }, [], box(10, 10));
+        const b = uiLayoutNode({ margin: 3 }, [], box(10, 10));
+        const row = uiLayoutNode({ direction: 'row', alignItems: 'start' }, [a, b]);
+        solveUi(row, null, true);
+        expect(rect(a)).toEqual([4, 2, 10, 10]);
+        expect(rect(b)).toEqual([4 + 10 + 4 + 3, 3, 10, 10]);
+        expect([row.width, row.height]).toEqual([4 + 10 + 4 + 3 + 10 + 3, 16]);
+    });
+
+    it('stretches a child across less its margins, and lets one less than none pull it over', () => {
+        const a = uiLayoutNode({ margin: [0, 5] }, [], box(10, 10));
+        const b = uiLayoutNode({ margin: [-4, 0, 0, 0] }, [], box(10, 10));
+        const column = uiLayoutNode({ width: 50 }, [a, b]);
+        solveUi(column, null, true);
+        expect(rect(a)).toEqual([5, 0, 40, 10]);
+        expect(rect(b)).toEqual([0, 6, 50, 10]);
+    });
+
+    it('places an absolute child by its offsets, taking no room from the others', () => {
+        const label = uiLayoutNode({}, [], box(40, 10));
+        const badge = uiLayoutNode({ position: 'absolute', top: -3, right: -3 }, [], box(8, 8));
+        const button = uiLayoutNode({ padding: 4 }, [label, badge]);
+        solveUi(button, null, true);
+        // Its size is the label's and its padding only.
+        expect([button.width, button.height]).toEqual([48, 18]);
+        expect(rect(label)).toEqual([4, 4, 40, 10]);
+        expect(rect(badge)).toEqual([48 + 3 - 8, -3, 8, 8]);
+    });
+
+    it('stretches an absolute child between two offsets, and reads shares of its parent\'s size', () => {
+        const bar = uiLayoutNode({ position: 'absolute', left: 10, right: 10, bottom: 0, height: 4 });
+        const dot = uiLayoutNode({ position: 'absolute', left: '50%', top: '25%', margin: [0, 0, 0, -2] }, [], box(4, 4));
+        const panel = uiLayoutNode({ width: 100, height: 40 }, [bar, dot]);
+        solveUi(panel, null, true);
+        expect(rect(bar)).toEqual([10, 36, 80, 4]);
+        expect(rect(dot)).toEqual([48, 10, 4, 4]);
+    });
+
+    it('works the height out from the width with aspectRatio, given, stretched, or from its content', () => {
+        const given = uiLayoutNode({ width: 32, aspectRatio: 1 });
+        const stretched = uiLayoutNode({ aspectRatio: 16 / 9 });
+        const column = uiLayoutNode({ width: 160 }, [given, stretched]);
+        solveUi(column, null, true);
+        // Given 32 wide but stretched across too: the width written wins, then its height follows.
+        expect([given.width, given.height]).toEqual([32, 32]);
+        expect([stretched.width, stretched.height]).toEqual([160, 90]);
+        const content = uiLayoutNode({ aspectRatio: 2 }, [], box(40, 5));
+        solveUi(uiLayoutNode({ alignItems: 'start' }, [content]), null, true);
+        expect([content.width, content.height]).toEqual([40, 20]);
+    });
+
+    it('keeps the room an aspectRatio height takes, for the ones after it and its parent', () => {
+        const pictured = uiLayoutNode({ aspectRatio: 2 }, [], box(40, 5));
+        const after = uiLayoutNode({}, [], box(10, 10));
+        const column = uiLayoutNode({ alignItems: 'start' }, [pictured, after]);
+        solveUi(column, null, true);
+        expect(rect(pictured)).toEqual([0, 0, 40, 20]);
+        expect(rect(after)).toEqual([0, 20, 10, 10]);
+        expect(column.height).toBe(30);
+    });
+
+    it('keeps the shape of an aspectRatio box whose height its limits change: the width follows', () => {
+        const capped = uiLayoutNode({ aspectRatio: 2, maxHeight: 10 }, [], box(40, 5));
+        const raised = uiLayoutNode({ aspectRatio: 2, minHeight: 30 }, [], box(40, 5));
+        solveUi(uiLayoutNode({ alignItems: 'start' }, [capped, raised]), null, true);
+        expect([capped.width, capped.height]).toEqual([20, 10]);
+        expect([raised.width, raised.height]).toEqual([60, 30]);
+    });
+
+    it('keeps the room along of an aspectRatio child stretched across a wrapped line', () => {
+        const pictured = uiLayoutNode({ aspectRatio: 2 }, [], box(40, 5));
+        const after = uiLayoutNode({}, [], box(10, 10));
+        const row = uiLayoutNode({ direction: 'row', wrap: true, alignContent: 'stretch', width: 100, height: 100 }, [pictured, after]);
+        solveUi(row, null, true);
+        expect(rect(pictured)).toEqual([0, 0, 40, 100]);
+        expect(rect(after)).toEqual([40, 0, 10, 100]);
+    });
+
+    it('works the width out from the height with aspectRatio, and keeps both when both are written', () => {
+        const tall = uiLayoutNode({ height: 30, aspectRatio: 2 });
+        const both = uiLayoutNode({ width: 10, height: 10, aspectRatio: 4 });
+        const row = uiLayoutNode({ direction: 'row', alignItems: 'start' }, [tall, both]);
+        solveUi(row, null, true);
+        expect([tall.width, tall.height]).toEqual([60, 30]);
+        expect([both.width, both.height]).toEqual([10, 10]);
+    });
+});
+
 describe('parseUiStyle', () => {
     it('reads what a file or a form writes, and drops what means nothing', async () => {
         const { parseUiStyle } = await import('../src/ui/parse_ui_style');
@@ -277,6 +396,20 @@ describe('parseUiStyle', () => {
             .toEqual({ width: 120, height: '50%', padding: [2, 6], gap: 4, direction: 'row', basis: 'auto' });
         expect(parseUiStyle({ padding: [1, 2, 3, 4], width: 'wide', grow: -2 })).toEqual({ padding: [1, 2, 3, 4], grow: 0 });
         expect(parseUiStyle({ padding: '1 2 3' })).toEqual({});
+    });
+
+    it('reads wrapping, margins, absolute places and a ratio, keeping margins and offsets below none', async () => {
+        const { parseUiStyle } = await import('../src/ui/parse_ui_style');
+        expect(parseUiStyle({
+            wrap: true, alignContent: 'space-between', rowGap: '3', columnGap: 2, margin: '-2 4', position: 'absolute', top: '-3', left: '50%', right: 'x', aspectRatio: '1.5',
+        })).toEqual({ wrap: true, alignContent: 'space-between', rowGap: 3, columnGap: 2, margin: [-2, 4], position: 'absolute', top: -3, left: '50%', aspectRatio: 1.5 });
+        expect(parseUiStyle({ wrap: 'yes', alignContent: 'middle', position: 'fixed', aspectRatio: 0, margin: [1, 2, 3] })).toEqual({});
+    });
+
+    it('reads how its pictures fit and whether it keeps clear of the notch', async () => {
+        const { parseUiStyle } = await import('../src/ui/parse_ui_style');
+        expect(parseUiStyle({ fit: 'cover', fitScale: 'whole', safeArea: true })).toEqual({ fit: 'cover', fitScale: 'whole', safeArea: true });
+        expect(parseUiStyle({ fit: 'stretch', fitScale: 2, safeArea: 'yes' })).toEqual({});
     });
 
     it('reads how a box that scrolls feels, kept in range', async () => {

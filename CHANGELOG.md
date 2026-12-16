@@ -35,6 +35,15 @@ releases are in [changelog/](./changelog/), one file each.
   `blur`, scopes `back`. `focusUi(box)` focuses from code, and `useUiFocus().takingInput` tells a game
   when the UI has the player. A button's `focusShown` says the focus is on it and shown, for a game
   that draws its own frame. Scene documents write them as `button` and `focus-scope` components.
+- **More of a UI's layout** (`nacatamalon/ui`, experimental): `wrap` puts children that do not fit on
+  another line (an inventory grid), with `rowGap`, `columnGap` and `alignContent`; `margin` keeps room
+  around a box (below none pulls it over its neighbours); `position: 'absolute'` with `top`, `right`,
+  `bottom` and `left` (pixels or a share) places a box from its parent's edges, out of the line (a
+  badge, a close button); `aspectRatio` makes the size not given from the other. `fit` sizes a box's
+  sprites to its room (`fill`, `contain`, `cover`, which cuts what is left over by its anchor), and
+  `fitScale: 'whole'` keeps pixel art to whole steps. `getSafeInsets(box)` says where a phone's notch,
+  corners and home bar cover the game's screen, and a pinned root with `safeArea: true` keeps clear of
+  them; in a browser the page needs `viewport-fit=cover`.
 
 ## 0.8.9 — 2026-12-11
 

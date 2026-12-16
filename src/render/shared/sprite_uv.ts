@@ -30,10 +30,18 @@ export const spriteUvWindow = (sprite: TDrawSprite): TUvWindow => spriteUvWindow
  * @author Francisco Pereira Alvarado
  */
 export const spriteUvWindowInto = (sprite: TDrawSprite, out: TUvWindow): TUvWindow => {
-    const offsetX = sprite.uvOffset?.x ?? 0;
-    const offsetY = sprite.uvOffset?.y ?? 0;
-    const scaleX = sprite.uvScale?.x ?? 1;
-    const scaleY = sprite.uvScale?.y ?? 1;
+    let offsetX = sprite.uvOffset?.x ?? 0;
+    let offsetY = sprite.uvOffset?.y ?? 0;
+    let scaleX = sprite.uvScale?.x ?? 1;
+    let scaleY = sprite.uvScale?.y ?? 1;
+    // A part of that window only: what a UI box that covers shows of its picture.
+    const crop = sprite.fitCrop;
+    if (crop !== undefined) {
+        offsetX += crop.x * scaleX;
+        offsetY += crop.y * scaleY;
+        scaleX *= crop.width;
+        scaleY *= crop.height;
+    }
 
     out.offsetX = sprite.flipX === true ? offsetX + scaleX : offsetX;
     out.offsetY = sprite.flipY === true ? offsetY + scaleY : offsetY;

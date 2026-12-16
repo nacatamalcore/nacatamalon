@@ -1,4 +1,4 @@
-import type { TUiAlign, TUiLength, TUiPadding, TUiStyle } from './types/t_ui';
+import type { TUiAlign, TUiLength, TUiOffset, TUiPadding, TUiStyle } from './types/t_ui';
 
 /**
  * One box as the layout sees it: what it was given, what its own drawables need, the boxes with `ui`
@@ -46,6 +46,13 @@ const sidesOf = (padding: TUiPadding | undefined): TSides => {
     if (padding.length === 2) return { top: at(padding[0]), right: at(padding[1]), bottom: at(padding[0]), left: at(padding[1]) };
     return { top: at(padding[0]), right: at(padding[1]), bottom: at(padding[2]), left: at(padding[3]) };
 };
+
+/**
+ * A style's padding as four sides, never less than none.
+ *
+ * @internal
+ */
+export const uiPaddingOf = (style: TUiStyle): TSides => sidesOf(style.padding);
 
 /** A length against the room it is a share of; `undefined` when it is `auto`, or a share of an unknown room. */
 const lengthIn = (length: TUiLength | undefined, room: number | undefined): number | undefined => {
@@ -123,22 +130,62 @@ const measureOf = (node: TUiLayoutNode, maxWidth: number | undefined): { width: 
 };
 
 /**
+ * Room around a box as its style says it, each side: less than none is kept (it pulls the box over its
+ * neighbours).
+ *
+ * @internal
+ */
+export const uiMarginOf = (style: TUiStyle): TSides => {
+    const margin = style.margin;
+    if (margin === undefined) return { top: 0, right: 0, bottom: 0, left: 0 };
+    const at = (side: number): number => (Number.isFinite(side) ? side : 0);
+    if (typeof margin === 'number') return { top: at(margin), right: at(margin), bottom: at(margin), left: at(margin) };
+    if (margin.length === 2) return { top: at(margin[0]), right: at(margin[1]), bottom: at(margin[0]), left: at(margin[1]) };
+    return { top: at(margin[0]), right: at(margin[1]), bottom: at(margin[2]), left: at(margin[3]) };
+};
+
+/** How far from an edge, against the size it is a share of; `undefined` when not given. Less than none is kept. */
+const offsetIn = (offset: TUiOffset | undefined, room: number): number | undefined => {
+    if (typeof offset === 'number') return Number.isFinite(offset) ? offset : undefined;
+    if (typeof offset !== 'string') return undefined;
+    const share = offset.endsWith('%') ? Number(offset.slice(0, -1)) : Number.NaN;
+    return Number.isFinite(share) ? (room * share) / 100 : undefined;
+};
+
+/** Its width over its height, when it has one that means something. */
+const ratioOf = (node: TUiLayoutNode): number | undefined => {
+    const ratio = node.style.aspectRatio;
+    return typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 ? ratio : undefined;
+};
+
+/** Whether its parent places it by its offsets, out of turn. */
+const isAbsolute = (node: TUiLayoutNode): boolean => node.style.position === 'absolute';
+
+/**
  * Lays a node out at a width and a height (each `undefined` for "what it needs"), placing its
  * children, and gives back the size it came to. `fresh` works it out even when it was asked before,
  * for the last pass that places every child at its final size.
  */
-const layout = (node: TUiLayoutNode, width: number | undefined, height: number | undefined, fresh = false): TSize => {
+const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight: number | undefined, fresh = false): TSize => {
     if (!fresh) {
         const list = memos.get(node);
         if (list !== undefined) {
             for (const memo of list) {
-                if (memo.width === width && memo.height === height) {
+                if (memo.width === askedWidth && memo.height === askedHeight) {
                     return memo.out;
                 }
             }
         }
     }
     const { style } = node;
+    // One size given and a ratio: the other follows from it.
+    let width = askedWidth;
+    let height = askedHeight;
+    const ratio = ratioOf(node);
+    if (ratio !== undefined) {
+        if (width !== undefined && height === undefined) height = clampHeight(node, width / ratio);
+        else if (height !== undefined && width === undefined) width = clampWidth(node, height * ratio);
+    }
     const pad = sidesOf(style.padding);
     pad.right += node.barRoom.right;
     pad.bottom += node.barRoom.bottom;
@@ -146,13 +193,20 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     const padY = pad.top + pad.bottom;
     const row = style.direction === 'row';
     const gap = Math.max(0, style.gap ?? 0);
+    // Between the children along, and between its lines when it wraps.
+    const mainGap = Math.max(0, (row ? style.columnGap : style.rowGap) ?? gap);
+    const crossGap = Math.max(0, (row ? style.rowGap : style.columnGap) ?? gap);
+    const wraps = style.wrap === true;
 
     const innerW = width === undefined ? undefined : Math.max(0, width - padX);
     const innerH = height === undefined ? undefined : Math.max(0, height - padY);
     const mainRoom = row ? innerW : innerH;
     const crossRoom = row ? innerH : innerW;
 
-    const kids = node.children;
+    // Those laid out in turn; the ones placed absolutely are placed once its size is known.
+    const kids: TUiLayoutNode[] = [];
+    const placed: TUiLayoutNode[] = [];
+    for (const kid of node.children) (isAbsolute(kid) ? placed : kids).push(kid);
     const count = kids.length;
     const mains: number[] = new Array(count);
     /** Whether a child's size along is its own to say (`auto`), asked as such when nothing changed it. */
@@ -168,19 +222,30 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     const floors: number[] = new Array(count);
     const crossGiven: Array<number | undefined> = new Array(count);
     const aligns: TUiAlign[] = new Array(count);
+    /** Each one's margins: before and after it along, and across. */
+    const margins: TSides[] = new Array(count);
+    const mainMargin: number[] = new Array(count);
+    const crossMargin: number[] = new Array(count);
 
     // Each child's size before growing or shrinking: what it says, or what it needs.
     for (let i = 0; i < count; i++) {
         const kid = kids[i];
         const ks = kid.style;
+        const m = uiMarginOf(ks);
+        margins[i] = m;
+        mainMargin[i] = row ? m.left + m.right : m.top + m.bottom;
+        crossMargin[i] = row ? m.top + m.bottom : m.left + m.right;
         const self = ks.alignSelf;
         aligns[i] = self !== undefined && self !== 'auto' ? self : style.alignItems ?? 'stretch';
+        // The room across it can take: its parent's, less its margins.
+        const crossFree = crossRoom === undefined ? undefined : Math.max(0, crossRoom - crossMargin[i]);
         const fixedCross = lengthIn(row ? ks.height : ks.width, crossRoom);
-        let cross = fixedCross ?? (aligns[i] === 'stretch' ? crossRoom : undefined);
+        // Stretched to its line when it wraps, once the lines are known.
+        let cross = fixedCross ?? (aligns[i] === 'stretch' && !wraps ? crossFree : undefined);
         // Not stretched, in a column of a known width: as wide as it needs, but no wider than the
         // column, so a long label wraps inside it rather than spilling past both sides.
-        if (cross === undefined && !row && crossRoom !== undefined && layout(kid, undefined, undefined).width > crossRoom) {
-            cross = crossRoom;
+        if (cross === undefined && !row && crossFree !== undefined && layout(kid, undefined, undefined).width > crossFree) {
+            cross = crossFree;
         }
         if (cross !== undefined) cross = row ? clampHeight(kid, cross) : clampWidth(kid, cross);
         crossGiven[i] = cross;
@@ -200,64 +265,104 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
         mains[i] = row ? clampWidth(kid, base) : clampHeight(kid, base);
     }
 
-    // The room left over, or missing, shared out. One that reaches its limit keeps it and the rest is
-    // shared again among the others, so no room is lost to a `maxWidth`.
-    if (mainRoom !== undefined && count > 0) {
-        const gaps = count > 1 ? gap * (count - 1) : 0;
-        // Whether there is room over or missing, counted with the limits; shared from the sizes
-        // before them, the limits applied to what comes out (they come last).
-        let hypothetical = gaps;
-        for (let i = 0; i < count; i++) hypothetical += mains[i];
-        const growing = mainRoom - hypothetical > 0;
-        const weightOf = (i: number): number => (growing ? Math.max(0, kids[i].style.grow ?? 0) : shrinkOf(kids[i], row) * bases[i]);
-        const frozen: boolean[] = new Array(count);
-        for (let i = 0; i < count; i++) frozen[i] = weightOf(i) <= 0;
-        for (let pass = 0; pass < count; pass++) {
-            let free = mainRoom - gaps;
-            let weights = 0;
-            for (let i = 0; i < count; i++) {
-                free -= frozen[i] ? mains[i] : bases[i];
-                if (!frozen[i]) weights += weightOf(i);
+    // Its lines: one, or, when it wraps in a known room, as many as it takes for each to fit.
+    const lines: number[][] = [];
+    if (wraps && mainRoom !== undefined) {
+        let line: number[] = [];
+        let used = 0;
+        for (let i = 0; i < count; i++) {
+            const outer = mains[i] + mainMargin[i];
+            if (line.length > 0 && used + mainGap + outer > mainRoom + 1e-6) {
+                lines.push(line);
+                line = [];
+                used = 0;
             }
-            if (weights <= 0) break;
-            // Shared out, then, of those a limit stopped, only the ones on the side the limits pushed
-            // the total to (held up by a min when they took room, held down by a max when they gave
-            // it back), so what is left is shared again and the row still adds up.
-            const wanted: number[] = new Array(count);
-            let violation = 0;
-            for (let i = 0; i < count; i++) {
-                if (frozen[i]) continue;
-                wanted[i] = bases[i] + (free * weightOf(i)) / weights;
-                mains[i] = row ? clampWidth(kids[i], wanted[i]) : Math.max(floors[i], clampHeight(kids[i], wanted[i]));
-                violation += mains[i] - wanted[i];
-            }
-            if (violation === 0) break;
-            for (let i = 0; i < count; i++) {
-                if (frozen[i]) continue;
-                const pushed = mains[i] - wanted[i];
-                if ((violation > 0 && pushed > 0) || (violation < 0 && pushed < 0)) frozen[i] = true;
+            used += (line.length > 0 ? mainGap : 0) + outer;
+            line.push(i);
+        }
+        if (line.length > 0) lines.push(line);
+    } else if (count > 0) {
+        lines.push(kids.map((_, i) => i));
+    }
+
+    // The room left over, or missing, shared out in each line. One that reaches its limit keeps it and
+    // the rest is shared again among the others, so no room is lost to a `maxWidth`.
+    if (mainRoom !== undefined) {
+        for (const line of lines) {
+            const gaps = line.length > 1 ? mainGap * (line.length - 1) : 0;
+            // Whether there is room over or missing, counted with the limits; shared from the sizes
+            // before them, the limits applied to what comes out (they come last).
+            let hypothetical = gaps;
+            for (const i of line) hypothetical += mains[i] + mainMargin[i];
+            const growing = mainRoom - hypothetical > 0;
+            const weightOf = (i: number): number => (growing ? Math.max(0, kids[i].style.grow ?? 0) : shrinkOf(kids[i], row) * bases[i]);
+            const frozen: boolean[] = new Array(count);
+            for (const i of line) frozen[i] = weightOf(i) <= 0;
+            for (let pass = 0; pass < line.length; pass++) {
+                let free = mainRoom - gaps;
+                let weights = 0;
+                for (const i of line) {
+                    free -= (frozen[i] ? mains[i] : bases[i]) + mainMargin[i];
+                    if (!frozen[i]) weights += weightOf(i);
+                }
+                if (weights <= 0) break;
+                // Shared out, then, of those a limit stopped, only the ones on the side the limits pushed
+                // the total to (held up by a min when they took room, held down by a max when they gave
+                // it back), so what is left is shared again and the line still adds up.
+                const wanted: number[] = new Array(count);
+                let violation = 0;
+                for (const i of line) {
+                    if (frozen[i]) continue;
+                    wanted[i] = bases[i] + (free * weightOf(i)) / weights;
+                    mains[i] = row ? clampWidth(kids[i], wanted[i]) : Math.max(floors[i], clampHeight(kids[i], wanted[i]));
+                    violation += mains[i] - wanted[i];
+                }
+                if (violation === 0) break;
+                for (const i of line) {
+                    if (frozen[i]) continue;
+                    const pushed = mains[i] - wanted[i];
+                    if ((violation > 0 && pushed > 0) || (violation < 0 && pushed < 0)) frozen[i] = true;
+                }
             }
         }
     }
 
     // Each child at its size along; across, what it was given or what it needs at that size.
     const crosses: number[] = new Array(count);
-    let line = 0;
-    for (let i = 0; i < count; i++) {
-        // A size it chose and nobody changed stays its own to choose: given as a number, a share
-        // (`50%`) inside it would count from a room its parent never set.
-        const along = natural[i] && mains[i] === bases[i] ? undefined : mains[i];
-        const size = row ? layout(kids[i], along, crossGiven[i]) : layout(kids[i], crossGiven[i], along);
-        askedOf.set(kids[i], row ? { width: along, height: crossGiven[i] } : { width: crossGiven[i], height: along });
-        crosses[i] = row ? size.height : size.width;
-        if (crosses[i] > line) line = crosses[i];
-    }
+    const lineCross: number[] = new Array(lines.length).fill(0);
+    lines.forEach((line, l) => {
+        for (const i of line) {
+            // A size it chose and nobody changed stays its own to choose: given as a number, a share
+            // (`50%`) inside it would count from a room its parent never set.
+            const along = natural[i] && mains[i] === bases[i] ? undefined : mains[i];
+            const size = row ? layout(kids[i], along, crossGiven[i]) : layout(kids[i], crossGiven[i], along);
+            askedOf.set(kids[i], row ? { width: along, height: crossGiven[i] } : { width: crossGiven[i], height: along });
+            crosses[i] = row ? size.height : size.width;
+            if (crosses[i] + crossMargin[i] > lineCross[l]) lineCross[l] = crosses[i] + crossMargin[i];
+        }
+    });
+    /** How long a line is along: its children, their margins and the gaps between them. */
+    const lineMain = (line: number[]): number => {
+        let along = line.length > 1 ? mainGap * (line.length - 1) : 0;
+        for (const i of line) along += mains[i] + mainMargin[i];
+        return along;
+    };
+    const longest = (): number => {
+        let most = 0;
+        for (const line of lines) most = Math.max(most, lineMain(line));
+        return most;
+    };
+    const across = (): number => {
+        let total = lines.length > 1 ? crossGap * (lines.length - 1) : 0;
+        for (const size of lineCross) total += size;
+        return total;
+    };
 
     // Its own size: what it was given, or what its children and its drawables need.
-    let contentMain = count > 1 ? gap * (count - 1) : 0;
-    for (let i = 0; i < count; i++) contentMain += mains[i];
-    let contentW = row ? contentMain : line;
-    let contentH = row ? line : contentMain;
+    let contentMain = longest();
+    const contentCross = across();
+    let contentW = row ? contentMain : contentCross;
+    let contentH = row ? contentCross : contentMain;
     const contentMainBefore = contentMain;
     if (node.measure !== null) {
         // At the width it was given, or as wide as it likes: its `maxWidth` comes after (laid out
@@ -269,6 +374,13 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     }
     let outW = width ?? clampWidth(node, contentW + padX);
     let outH = height ?? clampHeight(node, contentH + padY);
+    // Neither size given, and a ratio: its height follows from the width it came to, and that height,
+    // before its limits, is the one growing and shrinking share from.
+    let ratioBaseH: number | undefined;
+    if (ratio !== undefined && width === undefined && height === undefined) {
+        ratioBaseH = outW / ratio;
+        outH = clampHeight(node, ratioBaseH);
+    }
     // Its limits made it another size than its content's: laid out again at that size, so what is
     // inside wraps and is placed in the room it really has.
     // The width first, its height left to what it holds at that width (a text that wraps grows).
@@ -280,9 +392,9 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
             width: again.width,
             height: again.height,
             baseWidth: reW ? contentW + padX : again.baseWidth,
-            baseHeight: reH ? contentH + padY : again.baseHeight,
+            baseHeight: reH ? (ratioBaseH ?? contentH + padY) : again.baseHeight,
         };
-        remember(node, width, height, out);
+        remember(node, askedWidth, askedHeight, out);
         return out;
     }
     let finalInnerW = Math.max(0, outW - padX);
@@ -290,31 +402,45 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     let finalMain = row ? finalInnerW : finalInnerH;
     const finalCross = row ? finalInnerH : finalInnerW;
 
-    // Stretched children whose room was not known until now take it.
-    let alongChanged = false;
-    for (let i = 0; i < count; i++) {
-        if (aligns[i] !== 'stretch' || crossGiven[i] !== undefined) continue;
-        const ks = kids[i].style;
-        if (lengthIn(row ? ks.height : ks.width, undefined) !== undefined) continue;
-        const cross = row ? clampHeight(kids[i], finalCross) : clampWidth(kids[i], finalCross);
-        if (cross === crosses[i]) continue;
-        const along = natural[i] && mains[i] === bases[i] ? undefined : mains[i];
-        const size = row ? layout(kids[i], along, cross) : layout(kids[i], cross, along);
-        askedOf.set(kids[i], row ? { width: along, height: cross } : { width: cross, height: along });
-        // Stretched across, it may need another size along (a column's text wrapping wider).
-        if (along === undefined && (row ? size.width : size.height) !== mains[i]) {
-            mains[i] = row ? size.width : size.height;
-            alongChanged = true;
-        }
-        crosses[i] = row ? size.height : size.width;
+    // The room across its lines: one line has all of it; lines of one that wraps share what is left
+    // over when they `stretch`.
+    if (!wraps) {
+        if (lines.length === 1) lineCross[0] = finalCross;
+    } else if (style.alignContent === 'stretch' && lines.length > 0) {
+        const spare = finalCross - across();
+        if (spare > 0) for (let l = 0; l < lines.length; l++) lineCross[l] += spare / lines.length;
     }
+
+    // Stretched children whose room was not known until now take their line's.
+    let alongChanged = false;
+    lines.forEach((line, l) => {
+        for (const i of line) {
+            if (aligns[i] !== 'stretch' || crossGiven[i] !== undefined) continue;
+            const ks = kids[i].style;
+            if (lengthIn(row ? ks.height : ks.width, undefined) !== undefined) continue;
+            const room = Math.max(0, lineCross[l] - crossMargin[i]);
+            const cross = row ? clampHeight(kids[i], room) : clampWidth(kids[i], room);
+            if (cross === crosses[i]) continue;
+            // In lines already shared out, one whose shape follows its size across (`aspectRatio`)
+            // keeps the room it was given along: grown with its line, it would reach past it.
+            const kept = wraps && ratioOf(kids[i]) !== undefined;
+            const along = natural[i] && mains[i] === bases[i] && !kept ? undefined : mains[i];
+            const size = row ? layout(kids[i], along, cross) : layout(kids[i], cross, along);
+            askedOf.set(kids[i], row ? { width: along, height: cross } : { width: cross, height: along });
+            // Stretched across, it may need another size along (a column's text wrapping wider).
+            if (along === undefined && (row ? size.width : size.height) !== mains[i]) {
+                mains[i] = row ? size.width : size.height;
+                alongChanged = true;
+            }
+            crosses[i] = row ? size.height : size.width;
+        }
+    });
     // One of them came out another size along at that room (a text wrapping less once wider): what
     // they need along is counted again, and its own size along with it when that is its content's,
     // so every place adds up. The room across stays as it was asked, so a share in another child is
     // not made to count from it.
     if (alongChanged) {
-        let along = count > 1 ? gap * (count - 1) : 0;
-        for (let i = 0; i < count; i++) along += mains[i];
+        const along = longest();
         contentMain = along;
         if (row) contentW = Math.max(contentW === contentMainBefore ? 0 : contentW, along);
         else contentH = Math.max(contentH === contentMainBefore ? 0 : contentH, along);
@@ -325,35 +451,78 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
         finalMain = row ? finalInnerW : finalInnerH;
     }
 
-    // Placed: along by `justifyContent`, across by each one's alignment.
-    let leftover = finalMain - contentMain;
-    if (leftover < 0) leftover = 0;
-    let at = 0;
-    let between = gap;
-    switch (style.justifyContent) {
-        case 'center': at = leftover / 2; break;
-        case 'end': at = leftover; break;
-        case 'space-between': if (count > 1) between = gap + leftover / (count - 1); break;
-        case 'space-around': if (count > 0) { at = leftover / count / 2; between = gap + leftover / count; } break;
-        case 'space-evenly': if (count > 0) { at = leftover / (count + 1); between = gap + leftover / (count + 1); } break;
-        default: break;
-    }
-    for (let i = 0; i < count; i++) {
-        const kid = kids[i];
-        const spare = finalCross - crosses[i];
-        const across = aligns[i] === 'center' ? spare / 2 : aligns[i] === 'end' ? spare : 0;
-        if (row) {
-            kid.x = pad.left + at;
-            kid.y = pad.top + across;
-            kid.width = mains[i];
-            kid.height = crosses[i];
-        } else {
-            kid.x = pad.left + across;
-            kid.y = pad.top + at;
-            kid.width = crosses[i];
-            kid.height = mains[i];
+    // The lines placed across by `alignContent`; in each, its children along by `justifyContent` and
+    // across by their alignment.
+    let lineAt = 0;
+    let lineBetween = crossGap;
+    if (wraps && lines.length > 0) {
+        const spare = Math.max(0, finalCross - across());
+        const n = lines.length;
+        switch (style.alignContent) {
+            case 'center': lineAt = spare / 2; break;
+            case 'end': lineAt = spare; break;
+            case 'space-between': if (n > 1) lineBetween = crossGap + spare / (n - 1); break;
+            case 'space-around': lineAt = spare / n / 2; lineBetween = crossGap + spare / n; break;
+            case 'space-evenly': lineAt = spare / (n + 1); lineBetween = crossGap + spare / (n + 1); break;
+            default: break;
         }
-        at += mains[i] + between;
+    }
+    lines.forEach((line, l) => {
+        let leftover = finalMain - lineMain(line);
+        if (leftover < 0) leftover = 0;
+        let at = 0;
+        let between = mainGap;
+        const n = line.length;
+        switch (style.justifyContent) {
+            case 'center': at = leftover / 2; break;
+            case 'end': at = leftover; break;
+            case 'space-between': if (n > 1) between = mainGap + leftover / (n - 1); break;
+            case 'space-around': if (n > 0) { at = leftover / n / 2; between = mainGap + leftover / n; } break;
+            case 'space-evenly': if (n > 0) { at = leftover / (n + 1); between = mainGap + leftover / (n + 1); } break;
+            default: break;
+        }
+        for (const i of line) {
+            const kid = kids[i];
+            const m = margins[i];
+            const spare = lineCross[l] - crosses[i] - crossMargin[i];
+            const offset = aligns[i] === 'center' ? spare / 2 : aligns[i] === 'end' ? spare : 0;
+            if (row) {
+                kid.x = pad.left + at + m.left;
+                kid.y = pad.top + lineAt + offset + m.top;
+                kid.width = mains[i];
+                kid.height = crosses[i];
+            } else {
+                kid.x = pad.left + lineAt + offset + m.left;
+                kid.y = pad.top + at + m.top;
+                kid.width = crosses[i];
+                kid.height = mains[i];
+            }
+            at += mains[i] + mainMargin[i] + between;
+        }
+        lineAt += lineCross[l] + lineBetween;
+    });
+
+    // Those placed absolutely: by their offsets from its edges, at the size they say, or stretched
+    // between two offsets, or what they need. They take no room from the others.
+    for (const kid of placed) {
+        const ks = kid.style;
+        const m = uiMarginOf(ks);
+        const left = offsetIn(ks.left, outW);
+        const right = offsetIn(ks.right, outW);
+        const top = offsetIn(ks.top, outH);
+        const bottom = offsetIn(ks.bottom, outH);
+        let w = lengthIn(ks.width, outW);
+        let h = lengthIn(ks.height, outH);
+        if (w === undefined && left !== undefined && right !== undefined) w = Math.max(0, outW - left - right - m.left - m.right);
+        if (h === undefined && top !== undefined && bottom !== undefined) h = Math.max(0, outH - top - bottom - m.top - m.bottom);
+        if (w !== undefined) w = clampWidth(kid, w);
+        if (h !== undefined) h = clampHeight(kid, h);
+        const size = layout(kid, w, h);
+        askedOf.set(kid, { width: w, height: h });
+        kid.width = size.width;
+        kid.height = size.height;
+        kid.x = left !== undefined ? left + m.left : right !== undefined ? outW - right - m.right - size.width : pad.left + m.left;
+        kid.y = top !== undefined ? top + m.top : bottom !== undefined ? outH - bottom - m.bottom - size.height : pad.top + m.top;
     }
 
     node.width = outW;
@@ -361,7 +530,7 @@ const layout = (node: TUiLayoutNode, width: number | undefined, height: number |
     node.padding = pad;
     node.innerWidth = finalInnerW;
     const out: TSize = { width: outW, height: outH, baseWidth: width ?? contentW + padX, baseHeight: height ?? contentH + padY };
-    remember(node, width, height, out);
+    remember(node, askedWidth, askedHeight, out);
     return out;
 };
 

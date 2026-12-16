@@ -75,6 +75,14 @@ export type TDrawSprite = {
      */
     readonly uvScale?: { x: number; y: number };
     /**
+     * The part of the image it shows, inside the window `uvOffset` and `uvScale` choose (one frame of
+     * a sheet), in 0-1 of that window: what a UI box that `cover`s shows of its picture. Set by the
+     * engine; omitted is all of it.
+     *
+     * @internal
+     */
+    readonly fitCrop?: { x: number; y: number; width: number; height: number };
+    /**
      * Mirrors what it shows left to right, and top to bottom. Applied to the window into the
      * texture, never to the quad, so a mirrored sprite covers exactly the same place.
      */

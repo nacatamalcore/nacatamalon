@@ -32,6 +32,10 @@ import type { TNineSlice } from '../src/gameobjects/nine_slice/types/t_nine_slic
 import type { TBox } from '../src/box';
 import type { TUiStyle } from '../src/ui';
 import type { TTexture } from '../src/loaders';
+import { spriteUvWindow } from '../src/render/shared/sprite_uv';
+import { getSafeInsets } from '../src/ui';
+import { forgetSafeInsets, measureSafeInsets } from '../src/DOM/safe_insets';
+import { uiNoticesOf } from '../src/ui/ui_notices';
 
 const panelTexture = (): TTexture => ({
     type: 'texture', key: 'panel', src: '/panel.png', width: 24, height: 24, status: 'ready', gpu: { resourceType: 'texture' },
@@ -550,6 +554,22 @@ describe('ui layout in a game', () => {
             box().ui!.style.overflow = 'visible';
             frame(store);
             expect(box().mask).toBeNull();
+        });
+
+        it('scrolls to where an absolute child reaches, not past it by the padding', () => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            let box!: TBox;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    useScreenSpace();
+                    box = getActiveBox()!;
+                    useUi({ width: 100, height: 100, padding: 10, overflow: 'scroll' });
+                    useSpawn(Block)({ style: { position: 'absolute', right: 0, bottom: 0 }, width: 10, height: 10, out: [] });
+                })();
+                return createScene();
+            });
+            frame(store);
+            expect([box.ui!.contentWidth, box.ui!.contentHeight]).toEqual([100, 100]);
         });
 
         it('moves what a box that scrolls holds, kept within it', () => {
@@ -2256,6 +2276,296 @@ describe('ui layout in a game', () => {
             const { store } = createTestGame({}, createFakeCanvas(320, 180));
             const root = startTestScene(store, 'Log', sceneFromDoc(doc));
             expect(serializeScene(root).root.components.find((c) => c.type === 'ui')).toMatchObject({ overflow: 'scroll', followEnd: true });
+        });
+    });
+
+    describe('fit', () => {
+        /** A box of a size (or its own), holding one picture of a size. */
+        const fitted = (style: TUiStyle, width: number, height: number, anchor?: { x: number; y: number }) => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            let box!: TBox;
+            let picture!: TSprite;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    box = getActiveBox()!;
+                    useScreenSpace();
+                    useUi(style);
+                    picture = createSprite({ width, height, anchor });
+                })();
+                return createScene();
+            });
+            frame(store);
+            return { store, box, picture };
+        };
+
+        it('stretches a picture to the room inside the padding with fill', () => {
+            const { picture } = fitted({ width: 100, height: 50, padding: 5, fit: 'fill' }, 20, 20);
+            expect(picture).toMatchObject({ width: 90, height: 40 });
+            expect(picture.fitCrop).toBeUndefined();
+            // In the middle of that room, by its anchor.
+            expect(drawnAt(picture)).toMatchObject({ x: 50, y: 25 });
+        });
+
+        it('grows or shrinks a picture keeping its shape with contain, by whole steps when asked', () => {
+            expect(fitted({ width: 100, height: 50, fit: 'contain' }, 20, 10).picture).toMatchObject({ width: 100, height: 50 });
+            expect(fitted({ width: 100, height: 50, fit: 'contain' }, 20, 20).picture).toMatchObject({ width: 50, height: 50 });
+            // 3.125 times is three times; 0.42 is a third.
+            expect(fitted({ width: 100, height: 50, fit: 'contain', fitScale: 'whole' }, 16, 16).picture).toMatchObject({ width: 48, height: 48 });
+            expect(fitted({ width: 100, height: 50, fit: 'contain', fitScale: 'whole' }, 120, 120).picture).toMatchObject({ width: 40, height: 40 });
+            // Exactly twice stays twice, a hair under or not.
+            expect(fitted({ width: 30, height: 30, fit: 'contain', fitScale: 'whole' }, 10, 10).picture).toMatchObject({ width: 30, height: 30 });
+        });
+
+        it('fills the room with cover, keeping the part its anchor holds', () => {
+            const middle = fitted({ width: 100, height: 50, fit: 'cover' }, 20, 20).picture;
+            expect(middle).toMatchObject({ width: 100, height: 50 });
+            expect(middle.fitCrop).toEqual({ x: 0, y: 0.25, width: 1, height: 0.5 });
+            const top = fitted({ width: 100, height: 50, fit: 'cover' }, 20, 20, { x: 0, y: 0 }).picture;
+            expect(top.fitCrop).toEqual({ x: 0, y: 0, width: 1, height: 0.5 });
+            expect(drawnAt(top)).toMatchObject({ x: 0, y: 0 });
+            // Whole steps: 6.25 times is seven, 112 by 112, of which 100 by 50 are shown.
+            const whole = fitted({ width: 100, height: 50, fit: 'cover', fitScale: 'whole' }, 16, 16).picture;
+            expect(whole).toMatchObject({ width: 100, height: 50 });
+            expect(whole.fitCrop!.width).toBeCloseTo(100 / 112);
+            expect(whole.fitCrop!.height).toBeCloseTo(50 / 112);
+            // A picture already its room's shape is not cut.
+            expect(fitted({ width: 100, height: 50, fit: 'cover' }, 20, 10).picture.fitCrop).toBeUndefined();
+        });
+
+        it('keeps the same side of a mirrored picture when it cuts it', () => {
+            const { store, picture } = fitted({ width: 100, height: 50, fit: 'cover' }, 20, 20, { x: 0, y: 0 });
+            picture.flipY = true;
+            frame(store);
+            expect(picture.fitCrop).toEqual({ x: 0, y: 0.5, width: 1, height: 0.5 });
+        });
+
+        it('lays out by the picture as its author made it, and puts it back under none', () => {
+            const { store, box, picture } = fitted({ padding: 2, fit: 'fill' }, 20, 10);
+            expect(getUiRect(box)).toMatchObject({ width: 24, height: 14 });
+            frame(store);
+            frame(store);
+            expect(getUiRect(box)).toMatchObject({ width: 24, height: 14 });
+            // A size given by its author is its own again.
+            picture.width = 30;
+            frame(store);
+            expect(getUiRect(box)).toMatchObject({ width: 34, height: 14 });
+            expect(picture).toMatchObject({ width: 30, height: 10 });
+
+            box.ui!.style = { ...box.ui!.style, width: 50, fit: 'contain' };
+            frame(store);
+            expect(picture).toMatchObject({ width: 30, height: 10 });
+            box.ui!.style = { ...box.ui!.style, height: 40 };
+            frame(store);
+            expect(picture).toMatchObject({ width: 46, height: 46 / 3 });
+            // Set back to the size it had by its author: its own reads the same, and it is fitted again.
+            picture.width = 30;
+            frame(store);
+            expect(picture).toMatchObject({ width: 46, height: 46 / 3 });
+            box.ui!.style = { ...box.ui!.style, fit: 'none' };
+            frame(store);
+            expect(picture).toMatchObject({ width: 30, height: 10 });
+        });
+
+        it('saves the size its author gave the picture, and reads fit from a document', () => {
+            const doc = parseSceneDoc({
+                format: SCENE_FORMAT, version: 1, name: 'Card', assets: [],
+                root: {
+                    id: 'r', name: 'Card', transform: null, children: [],
+                    components: [
+                        { type: 'ui', id: 'u', width: 64, height: 64, fit: 'cover', fitScale: 'whole' },
+                        { type: 'sprite', id: 's', width: 16, height: 8 },
+                    ],
+                },
+            }, '/scenes/card.scene');
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            const root = startTestScene(store, 'Card', sceneFromDoc(doc));
+            frame(store);
+            expect((root.drawables[0] as TSprite)).toMatchObject({ width: 64, height: 64 });
+            const saved = serializeScene(root).root.components;
+            expect(saved.find((c) => c.type === 'ui')).toMatchObject({ fit: 'cover', fitScale: 'whole' });
+            expect(saved.find((c) => c.type === 'sprite')).toMatchObject({ width: 16, height: 8 });
+        });
+
+        it('shows only the part cut, inside the frame of a sheet and mirrored', () => {
+            const sprite = { uvOffset: { x: 0.5, y: 0 }, uvScale: { x: 0.5, y: 1 }, fitCrop: { x: 0.25, y: 0, width: 0.5, height: 1 } } as TSprite;
+            expect(spriteUvWindow(sprite)).toEqual({ offsetX: 0.625, offsetY: 0, scaleX: 0.25, scaleY: 1 });
+            expect(spriteUvWindow({ ...sprite, flipX: true } as TSprite)).toEqual({ offsetX: 0.875, offsetY: 0, scaleX: -0.25, scaleY: 1 });
+        });
+    });
+
+    describe('safe area', () => {
+        /** A canvas shown at a place of a page whose device covers it by these insets, in CSS pixels. */
+        const pageCanvas = (rect: { left: number; top: number; width: number; height: number }, insets: [number, number, number, number]) => {
+            const view = {
+                innerWidth: 400,
+                innerHeight: 800,
+                document: {
+                    body: { appendChild: () => {} },
+                    createElement: () => ({ style: {}, setAttribute: () => {}, parentElement: {} }),
+                },
+                getComputedStyle: () => ({
+                    paddingTop: `${insets[0]}px`, paddingRight: `${insets[1]}px`, paddingBottom: `${insets[2]}px`, paddingLeft: `${insets[3]}px`,
+                }),
+            };
+            (view.document as unknown as { defaultView: unknown }).defaultView = view;
+            return {
+                view,
+                canvas: {
+                    width: rect.width / 2, height: rect.height / 2, ownerDocument: view.document,
+                    getBoundingClientRect: () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }),
+                } as unknown as HTMLCanvasElement,
+            };
+        };
+
+        it('measures where the device covers the game, in its pixels, only where it is shown', () => {
+            // Shown at half: 20 CSS pixels of the notch under it are 10 of the game's.
+            const under = pageCanvas({ left: 0, top: 20, width: 400, height: 760 }, [40, 0, 30, 0]);
+            expect(measureSafeInsets(under.canvas)).toEqual({ top: 10, right: 0, bottom: 5, left: 0 });
+            // Letterboxed clear of it: covered nowhere, nothing counted twice.
+            const clearRect = { left: 0, top: 50, width: 400, height: 700 };
+            const clear = pageCanvas(clearRect, [40, 0, 30, 0]);
+            expect(measureSafeInsets(clear.canvas)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+            // Scrolled up under the notch, the page the same size: covered there.
+            clearRect.top = 0;
+            expect(measureSafeInsets(clear.canvas)).toEqual({ top: 20, right: 0, bottom: 0, left: 0 });
+            // Rounded up to whole pixels of the game, and measured again once the page turns.
+            const side = pageCanvas({ left: 0, top: 0, width: 400, height: 800 }, [0, 0, 0, 0]);
+            expect(measureSafeInsets(side.canvas)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+            side.view.getComputedStyle = () => ({ paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px', paddingLeft: '33px' });
+            expect(measureSafeInsets(side.canvas).left).toBe(0);
+            side.view.innerWidth = 800;
+            expect(measureSafeInsets(side.canvas).left).toBe(17);
+            forgetSafeInsets(side.canvas);
+        });
+
+        it('keeps a root clear of where a tool says the device covers it, and tells a script', () => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            const blocks: TSprite[] = [];
+            let hud!: TBox;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    useScreenSpace();
+                    hud = getActiveBox()!;
+                    useUi({ width: '100%', height: '100%', padding: 4, safeArea: true, justifyContent: 'end', alignItems: 'end' });
+                    useSpawn(Block)({ style: {}, width: 10, height: 10, out: blocks });
+                })();
+                return createScene();
+            });
+            frame(store);
+            expect(drawnAt(blocks[0])).toMatchObject({ x: 306, y: 166 });
+            expect(getSafeInsets(hud)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+
+            store.setState('viewport', { safeInsets: { top: 0, right: 12, bottom: 6, left: 12 } });
+            frame(store);
+            expect(drawnAt(blocks[0])).toMatchObject({ x: 294, y: 160 });
+            expect(getUiRect(hud)).toEqual({ x: 0, y: 0, width: 320, height: 180 });
+            expect(getSafeInsets(hud)).toEqual({ top: 0, right: 12, bottom: 6, left: 12 });
+
+            // Without safeArea it is the author's padding alone.
+            hud.ui!.style = { ...hud.ui!.style, safeArea: false };
+            frame(store);
+            expect(drawnAt(blocks[0])).toMatchObject({ x: 306, y: 166 });
+        });
+
+        it('covers nowhere while a tool shows the game in a view of its own, unless it says where', () => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            let box!: TBox;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    box = getActiveBox()!;
+                    useUi();
+                })();
+                return createScene();
+            });
+            store.setState('viewport', { screenSize2d: { width: 320, height: 180 } });
+            expect(getSafeInsets(box)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+        });
+    });
+
+    describe('notices', () => {
+        it('notices what spills past a box, a size of nothing, and fields that do nothing where they are', () => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            const blocks: TSprite[] = [];
+            let row!: TBox;
+            let empty!: TBox;
+            let inner!: TBox;
+            let list!: TBox;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    useUi({ gap: 2 });
+                    useSpawn(() => {
+                        row = getActiveBox()!;
+                        useUi({ direction: 'row', width: 30, top: 4, alignContent: 'center', aspectRatio: 2, height: 10 });
+                        useSpawn(Block)({ style: { shrink: 0 }, width: 20, height: 8, out: blocks });
+                        useSpawn(Block)({ style: { shrink: 0 }, width: 20, height: 8, out: blocks });
+                    })();
+                    useSpawn(() => {
+                        empty = getActiveBox()!;
+                        useUi({ width: 0, height: 10, fit: 'cover' });
+                        useSpawn(Block)({ style: {}, width: 4, height: 4, out: blocks });
+                    })();
+                    useSpawn(() => {
+                        inner = getActiveBox()!;
+                        useUi({ safeArea: true, fitScale: 'whole' });
+                    })();
+                    useSpawn(() => {
+                        list = getActiveBox()!;
+                        useUi({ height: 10, overflow: 'scroll' });
+                        useSpawn(Block)({ style: {}, width: 4, height: 40, out: blocks });
+                    })();
+                })();
+                return createScene();
+            });
+            frame(store);
+            const rowSays = uiNoticesOf(row);
+            expect(rowSays.some((line) => line.startsWith('What is in it reaches past its edges (40 × 10 in 30 × 10)'))).toBe(true);
+            expect(rowSays.some((line) => line.includes('top place only a box whose position is absolute'))).toBe(true);
+            expect(rowSays.some((line) => line.includes('alignContent'))).toBe(true);
+            expect(rowSays.some((line) => line.includes('aspectRatio is not used'))).toBe(true);
+            const emptySays = uiNoticesOf(empty);
+            expect(emptySays.some((line) => line.startsWith('It was laid out 0 × 10'))).toBe(true);
+            expect(emptySays.some((line) => line.startsWith('Its fit (cover) sizes its sprite, and it has none'))).toBe(true);
+            const innerSays = uiNoticesOf(inner);
+            expect(innerSays.some((line) => line.includes('inside another UI'))).toBe(true);
+            expect(innerSays.some((line) => line.includes('fitScale counts only'))).toBe(true);
+            // Holding more than it shows is what a list that scrolls is for.
+            expect(uiNoticesOf(list)).toEqual([]);
+            // Nothing to say of a box with no UI, or one laid out as meant.
+            expect(uiNoticesOf(row.parent!.parent!)).toEqual([]);
+            expect(uiNoticesOf(row.parent!)).toEqual([]);
+        });
+
+        it('notices its own picture spilling past it or moved off it, and not one fitted to it', () => {
+            const { store } = createTestGame({}, createFakeCanvas(320, 180));
+            let small!: TBox;
+            let fitted!: TBox;
+            let moved!: TBox;
+            startTestScene(store, 'Level', () => {
+                useSpawn(() => {
+                    useUi({});
+                    useSpawn(() => {
+                        small = getActiveBox()!;
+                        useUi({ width: 10, height: 10 });
+                        createSprite({ width: 40, height: 40 });
+                    })();
+                    useSpawn(() => {
+                        fitted = getActiveBox()!;
+                        useUi({ width: 10, height: 10, fit: 'contain' });
+                        createSprite({ width: 40, height: 40 });
+                    })();
+                    useSpawn(() => {
+                        moved = getActiveBox()!;
+                        useUi({ width: 10, height: 10 });
+                        createSprite({ width: 5, height: 5, transform: { x: 100 } });
+                    })();
+                })();
+                return createScene();
+            });
+            frame(store);
+            expect(uiNoticesOf(small).some((line) => line.startsWith('What is in it reaches past its edges (40 × 40 in 10 × 10)'))).toBe(true);
+            expect(uiNoticesOf(fitted)).toEqual([]);
+            // Moved off it by its own offset: drawn past its edge.
+            expect(uiNoticesOf(moved).some((line) => line.startsWith('What is in it reaches past its edges'))).toBe(true);
         });
     });
 });

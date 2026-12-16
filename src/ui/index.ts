@@ -26,5 +26,6 @@ export { useButton } from './use_button';
 export { useFocusScope } from './use_focus_scope';
 export { focusUi } from './focus_ui';
 export { useUiFocus } from './use_ui_focus';
+export { getSafeInsets } from './safe_area';
 export type { TButtonHandle, TButtonOptions, TButtonPress, TFocusScopeHandle, TFocusScopeOptions, TUiDirection, TUiFocusHandle } from './types/t_button';
-export type { TUi, TUiAlign, TUiJustify, TUiLength, TUiOverflow, TUiPadding, TUiRect, TUiPictureDrag, TUiScrollAxis, TUiScrollbar, TUiScrollbarSpace, TUiStyle } from './types/t_ui';
+export type { TUi, TUiAlign, TUiAlignContent, TUiFit, TUiFitScale, TUiInsets, TUiJustify, TUiLength, TUiMargin, TUiOffset, TUiOverflow, TUiPadding, TUiRect, TUiPictureDrag, TUiScrollAxis, TUiScrollbar, TUiScrollbarSpace, TUiStyle } from './types/t_ui';

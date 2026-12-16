@@ -430,6 +430,12 @@ export type TRuntimeState = {
          */
         screenSize2d: { width: number; height: number } | null;
         /**
+         * How far in from each edge of the screen a device covers it, in game pixels, as a tool shows
+         * it (a phone with a notch, previewed), or `null` for the device's own. See
+         * `TEditorHandle.setSafeInsets`.
+         */
+        safeInsets: { top: number; right: number; bottom: number; left: number } | null;
+        /**
          * The kinds of drawing the screen shows, or `null` for all of them. An editor working on the
          * flat half of a level hides the models and the other way round, without taking anything
          * out of the scene. Pictures drawn inside the level keep everything, like the cameras.

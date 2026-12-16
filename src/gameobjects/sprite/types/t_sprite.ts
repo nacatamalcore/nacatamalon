@@ -73,6 +73,13 @@ export type TSprite = {
      */
     uvScale?: { x: number; y: number };
     /**
+     * The part of the image it shows inside its window, in 0-1 of it: set by a UI box that `cover`s
+     * with its picture, never by hand.
+     *
+     * @internal
+     */
+    fitCrop?: { x: number; y: number; width: number; height: number };
+    /**
      * Shows its picture mirrored left to right: a character facing the other way, with one drawing
      * instead of two. Omitted is not mirrored.
      *

@@ -33,6 +33,40 @@ export type TUiAlign = 'start' | 'center' | 'end' | 'stretch';
 export type TUiJustify = 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
 
 /**
+ * Where the lines of a box that wraps go across its direction, with the room left over: together at
+ * the start (`'start'`, the default), in the middle, at the end, each made taller to share it
+ * (`'stretch'`), or spread out.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiAlignContent = 'start' | 'center' | 'end' | 'stretch' | 'space-between' | 'space-around' | 'space-evenly';
+
+/**
+ * Room around a box, outside its edges: one number for all four, `[vertical, horizontal]`, or
+ * `[top, right, bottom, left]`. Less than none pulls it over its neighbours.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiMargin = number | readonly [number, number] | readonly [number, number, number, number];
+
+/**
+ * How far an absolutely placed box is from an edge of its parent: game pixels, or a share of the
+ * parent's size (`'50%'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiOffset = number | `${number}%`;
+
+/**
  * Room inside a box's edges: one number for all four, `[vertical, horizontal]`, or
  * `[top, right, bottom, left]`.
  *
@@ -77,8 +111,64 @@ export type TUiStyle = {
     alignSelf?: TUiAlign | 'auto';
     /** Room between its children, in game pixels. */
     gap?: number;
+    /** Room between its lines when it wraps (`wrap`), or between the children of a column: over `gap`. */
+    rowGap?: number;
+    /** Room between the children of a row, or between the columns of a column that wraps: over `gap`. */
+    columnGap?: number;
+    /**
+     * Whether its children go on to another line when they do not fit along its direction (a row
+     * of inventory slots that goes on underneath). `false` unless said: they stay in one line.
+     */
+    wrap?: boolean;
+    /** Where its lines go across its direction when it wraps, with the room left over. `'start'` unless said. */
+    alignContent?: TUiAlignContent;
     /** Room inside its edges, in game pixels. */
     padding?: TUiPadding;
+    /**
+     * Keeps what it holds clear of where the device covers the screen (a phone's notch, its rounded
+     * corners, its home bar): adds how far in each covers it to its padding, as `getSafeInsets`
+     * gives it. For a root pinned to the screen (a HUD as big as it); `false` unless said. Nothing on
+     * a screen the device covers nowhere.
+     */
+    safeArea?: boolean;
+    /** Room around it, outside its edges, in game pixels: less than none pulls it over its neighbours. */
+    margin?: TUiMargin;
+    /**
+     * How its parent places it: in turn with the others (`'relative'`, the default), or where its
+     * `top`, `right`, `bottom` and `left` say, over the others and taking no room from them
+     * (`'absolute'`: a badge on a button's corner, a window's close button).
+     */
+    position?: 'relative' | 'absolute';
+    /** Placed absolutely: how far its top edge is from its parent's. */
+    top?: TUiOffset;
+    /** Placed absolutely: how far its right edge is from its parent's. With `left` it stretches between. */
+    right?: TUiOffset;
+    /** Placed absolutely: how far its bottom edge is from its parent's. With `top` it stretches between. */
+    bottom?: TUiOffset;
+    /** Placed absolutely: how far its left edge is from its parent's. */
+    left?: TUiOffset;
+    /**
+     * Its width over its height (`1` square, `16 / 9` a screen): the size not given is worked out from
+     * the one that is, or from its width when neither is. Both given, both are kept.
+     */
+    aspectRatio?: number;
+    /**
+     * How its own pictures (its sprites) take its inner room, whatever size they were drawn at:
+     * `'none'` (the default) at their own size; `'fill'` stretched to it; `'contain'` grown or shrunk
+     * whole, keeping their shape, as big as fits (a portrait in a frame, with room left at two
+     * sides); `'cover'` grown or shrunk to fill it, keeping their shape, with what is left over cut
+     * off (a background). Where one sits in the room left, or which part of it is kept when cut, is
+     * its anchor: the middle unless set. Its size counts as its own size in the layout, never the
+     * fitted one.
+     */
+    fit?: TUiFit;
+    /**
+     * How `'contain'` and `'cover'` may scale a picture: by any amount (`'any'`, the default) or by
+     * whole steps only (`'whole'`: twice, three times, a half, a third), so pixel art keeps every
+     * pixel the same size. Under `'whole'` a picture that contains may be smaller than its room, and
+     * one that covers bigger.
+     */
+    fitScale?: TUiFitScale;
     /** Its share of the room left over along its parent's direction. `0` unless said: it does not grow. */
     grow?: number;
     /** Its share of what is missing when its parent's children do not fit. `1` unless said. */
@@ -147,6 +237,40 @@ export type TUiStyle = {
      */
     pictureDrag?: TUiPictureDrag;
 };
+
+/**
+ * How far in from each edge of the screen the device covers it, in game pixels: what
+ * `getSafeInsets` gives.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiInsets = { top: number; right: number; bottom: number; left: number };
+
+/**
+ * How a box's own pictures take its inner room: at their own size (`'none'`), stretched to it
+ * (`'fill'`), as big as fits keeping their shape (`'contain'`), or filling it keeping their shape,
+ * cut where they are left over (`'cover'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiFit = 'none' | 'fill' | 'contain' | 'cover';
+
+/**
+ * How a picture that contains or covers may scale: by any amount (`'any'`) or by whole steps only
+ * (`'whole'`), for pixel art.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiFitScale = 'any' | 'whole';
 
 /**
  * Where the scroll bar of a box that scrolls goes: over what it holds (`'over'`), in room taken from

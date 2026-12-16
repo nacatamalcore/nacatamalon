@@ -1,8 +1,9 @@
 import type { TColorOption } from '../color';
-import type { TUiAlign, TUiJustify, TUiLength, TUiPadding, TUiStyle } from './types/t_ui';
+import type { TUiAlign, TUiAlignContent, TUiJustify, TUiLength, TUiMargin, TUiOffset, TUiPadding, TUiStyle } from './types/t_ui';
 
 const JUSTIFY: readonly TUiJustify[] = ['start', 'center', 'end', 'space-between', 'space-around', 'space-evenly'];
 const ALIGN: readonly TUiAlign[] = ['start', 'center', 'end', 'stretch'];
+const ALIGN_CONTENT: readonly TUiAlignContent[] = ['start', 'center', 'end', 'stretch', 'space-between', 'space-around', 'space-evenly'];
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
@@ -38,6 +39,33 @@ const paddingOf = (value: unknown): TUiPadding | undefined => {
     return undefined;
 };
 
+/** A margin as a file may write it: as padding is, less than none kept. */
+const marginOf = (value: unknown): TUiMargin | undefined => {
+    if (typeof value === 'string') {
+        const sides = value.trim().split(/[\s,]+/).map(Number);
+        if (sides.length === 1 && isNumber(sides[0])) return sides[0];
+        return marginOf(sides);
+    }
+    if (isNumber(value)) return value;
+    if (Array.isArray(value) && (value.length === 2 || value.length === 4) && value.every(isNumber)) {
+        return [...value] as unknown as TUiMargin;
+    }
+    return undefined;
+};
+
+/** How far from an edge, as a file may write it: a number (less than none kept), `"10%"`, or a number as text. */
+const offsetOf = (value: unknown): TUiOffset | undefined => {
+    if (isNumber(value)) return value;
+    if (typeof value !== 'string') return undefined;
+    const text = value.trim();
+    if (text.endsWith('%')) {
+        const share = Number(text.slice(0, -1));
+        return text.length > 1 && Number.isFinite(share) ? (`${share}%` as `${number}%`) : undefined;
+    }
+    const number = text === '' ? Number.NaN : Number(text);
+    return Number.isFinite(number) ? number : undefined;
+};
+
 /** A number as a file may write it, or as text (what a form field gives). */
 const numberOf = (value: unknown): number | undefined => {
     const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
@@ -67,7 +95,7 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     if (width !== undefined) style.width = width;
     const height = lengthOf(raw.height);
     if (height !== undefined) style.height = height;
-    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'gap', 'grow', 'shrink'] as const) {
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'gap', 'rowGap', 'columnGap', 'grow', 'shrink'] as const) {
         const value = typeof raw[key] === 'string' ? Number(raw[key]) : raw[key];
         if (isNumber(value) && raw[key] !== '') style[key] = Math.max(0, value);
     }
@@ -77,6 +105,20 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     if (raw.alignSelf === 'auto' || ALIGN.includes(raw.alignSelf as TUiAlign)) style.alignSelf = raw.alignSelf as TUiAlign | 'auto';
     const padding = paddingOf(raw.padding);
     if (padding !== undefined) style.padding = padding;
+    if (typeof raw.wrap === 'boolean') style.wrap = raw.wrap;
+    if (typeof raw.safeArea === 'boolean') style.safeArea = raw.safeArea;
+    if (ALIGN_CONTENT.includes(raw.alignContent as TUiAlignContent)) style.alignContent = raw.alignContent as TUiAlignContent;
+    const margin = marginOf(raw.margin);
+    if (margin !== undefined) style.margin = margin;
+    if (raw.position === 'relative' || raw.position === 'absolute') style.position = raw.position;
+    for (const key of ['top', 'right', 'bottom', 'left'] as const) {
+        const offset = offsetOf(raw[key]);
+        if (offset !== undefined) style[key] = offset;
+    }
+    const ratio = numberOf(raw.aspectRatio);
+    if (ratio !== undefined && ratio > 0) style.aspectRatio = ratio;
+    if (raw.fit === 'none' || raw.fit === 'fill' || raw.fit === 'contain' || raw.fit === 'cover') style.fit = raw.fit;
+    if (raw.fitScale === 'any' || raw.fitScale === 'whole') style.fitScale = raw.fitScale;
     const basis = lengthOf(raw.basis);
     if (typeof basis === 'number' || basis === 'auto') style.basis = basis;
     if (raw.overflow === 'visible' || raw.overflow === 'clip' || raw.overflow === 'scroll') style.overflow = raw.overflow;

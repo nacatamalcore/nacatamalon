@@ -1,3 +1,4 @@
+import { forgetSafeInsets } from './safe_insets';
 import { computeCanvasLayout } from './canvas_layout';
 import { rememberScreenSize, resolvePixelRatio } from './screen_size';
 import type { TCanvasOptions } from './types/t_canvas_options';
@@ -126,6 +127,8 @@ export const fitCanvas = (canvas: HTMLCanvasElement, options: TCanvasOptions): v
     const bufferWidth = Math.max(1, Math.round(layout.bufferWidth * pixelRatio));
     const bufferHeight = Math.max(1, Math.round(layout.bufferHeight * pixelRatio));
     rememberScreenSize(canvas, { width: layout.bufferWidth, height: layout.bufferHeight, pixelRatio });
+    // Shown elsewhere or at another size: where the device covers it is measured again.
+    forgetSafeInsets(canvas);
 
     // Assigning `canvas.width` CLEARS the buffer even when the value is unchanged, so an
     // observer firing every frame would blank the game. Only write when it actually moved.

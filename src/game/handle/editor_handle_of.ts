@@ -1,4 +1,5 @@
 import { createGameHandle } from './create_game_handle';
+import { uiNoticesOf } from '../../ui/ui_notices';
 import { getAudioManager, startSoundLog } from '../../audio';
 import { loadHostScene } from '../../scene/load_host_scene';
 import type { TEditorHandle } from './t_editor_handle';
@@ -145,6 +146,14 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
             screenSize2d: size === null || !(size.width > 0 && size.height > 0) ? null : { width: size.width, height: size.height },
         }),
         getScreenSize2d: () => store.get('viewport').screenSize2d,
+        setSafeInsets: (insets) => {
+            const side = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0);
+            store.setState('viewport', {
+                safeInsets: insets === null ? null : { top: side(insets.top), right: side(insets.right), bottom: side(insets.bottom), left: side(insets.left) },
+            });
+        },
+        getSafeInsets: () => store.get('viewport').safeInsets,
+        uiNotices: (box) => uiNoticesOf(box),
         setViewportLayers: (layers) => store.setState('viewport', { layers }),
         getViewportLayers: () => store.get('viewport').layers,
         capture: (options) => captureScreen(store, options),

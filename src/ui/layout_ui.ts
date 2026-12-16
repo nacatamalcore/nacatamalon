@@ -6,7 +6,9 @@ import { anchorScreenOf } from '../box/anchor_screen';
 import { nanoId } from '../utils';
 import { layoutOfText } from '../layout/measure_text';
 import { spriteHeight, spriteWidth } from '../render/shared/sprite_size';
-import { solveUi, uiLayoutNode } from './solve_ui';
+import { solveUi, uiLayoutNode, uiMarginOf, uiPaddingOf } from './solve_ui';
+import { safeInsetsOf } from './safe_area';
+import type { TSafeInsets } from '../DOM/safe_insets';
 import type { TUiLayoutNode } from './solve_ui';
 import type { TUi, TUiStyle } from './types/t_ui';
 import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
@@ -99,6 +101,9 @@ const writtenSize = new WeakMap<TNineSlice, { width: number; height: number; wro
 const STYLE_KEYS: ReadonlyArray<keyof TUiStyle> = [
     'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
     'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
+    'rowGap', 'columnGap', 'wrap', 'alignContent', 'position', 'top', 'right', 'bottom', 'left', 'aspectRatio',
+    // How its pictures take its room: written when it is laid out.
+    'fit', 'fitScale', 'safeArea',
     // Where its bars take room: what it holds is laid out clear of them.
     'scrollbar', 'scrollbarSize', 'scrollbarSpace', 'scrollAxis',
 ];
@@ -116,6 +121,119 @@ const wrapWidthOf = (text: TText, room: number | undefined): number | undefined 
     const own = text.style.maxWidth;
     const limit = own === undefined || own <= 0 ? undefined : own;
     return room === undefined ? limit : limit === undefined ? room : Math.min(limit, room);
+};
+
+/** A picture's size as its author gave it, under the one a box that fits it last wrote. */
+const fittedSize = new WeakMap<TSprite, { width: number | undefined; height: number | undefined; wroteWidth: number; wroteHeight: number }>();
+
+/**
+ * How wide a picture is as its author made it: what it is drawn at, or under a size a box that fits
+ * it wrote, the one it had (or the one its author gave it since).
+ */
+const naturalWidth = (sprite: TSprite): number => {
+    const kept = fittedSize.get(sprite);
+    if (kept === undefined) return spriteWidth(sprite);
+    const own = sprite.width !== kept.wroteWidth ? sprite.width : kept.width;
+    return own ?? (sprite.texture?.width ?? 0) * (sprite.uvScale?.x ?? 1);
+};
+
+/** How tall a picture is as its author made it: see `naturalWidth`. */
+const naturalHeight = (sprite: TSprite): number => {
+    const kept = fittedSize.get(sprite);
+    if (kept === undefined) return spriteHeight(sprite);
+    const own = sprite.height !== kept.wroteHeight ? sprite.height : kept.height;
+    return own ?? (sprite.texture?.height ?? 0) * (sprite.uvScale?.y ?? 1);
+};
+
+/** A picture back at its author's size, showing all of itself, if a box had fitted it. */
+const unfit = (sprite: TSprite): void => {
+    const kept = fittedSize.get(sprite);
+    if (kept === undefined) return;
+    // A size its author gave it since stays.
+    if (sprite.width === kept.wroteWidth) sprite.width = kept.width;
+    if (sprite.height === kept.wroteHeight) sprite.height = kept.height;
+    sprite.fitCrop = undefined;
+    fittedSize.delete(sprite);
+};
+
+/** Down to a whole step (2, 3… or a half, a third…), with what a division misses by a hair. */
+const wholeDown = (scale: number): number => (scale >= 1 ? Math.floor(scale + 1e-9) : 1 / Math.ceil(1 / scale - 1e-9));
+
+/** Up to a whole step: see `wholeDown`. */
+const wholeUp = (scale: number): number => (scale >= 1 ? Math.ceil(scale - 1e-9) : 1 / Math.floor(1 / scale + 1e-9));
+
+/**
+ * Sizes a box's own pictures to its inner room as its `fit` says, and cuts those that cover it;
+ * puts them back as they were under `'none'`.
+ */
+const fitPictures = (box: TBox, node: TUiLayoutNode): void => {
+    const style = box.ui!.style;
+    const fit = style.fit ?? 'none';
+    const whole = style.fitScale === 'whole';
+    for (const drawable of box.drawables) {
+        if (drawable.type !== 'sprite' || drawable.visible === false) continue;
+        if (fit === 'none') {
+            unfit(drawable);
+            continue;
+        }
+        const naturalW = naturalWidth(drawable);
+        const naturalH = naturalHeight(drawable);
+        const sx = Math.abs(drawable.transform.scaleX);
+        const sy = Math.abs(drawable.transform.scaleY);
+        // Drawn at nothing, it has no shape to keep.
+        if (naturalW <= 0 || naturalH <= 0 || sx === 0 || sy === 0) {
+            unfit(drawable);
+            continue;
+        }
+        let kept = fittedSize.get(drawable);
+        if (kept === undefined) {
+            kept = { width: drawable.width, height: drawable.height, wroteWidth: NaN, wroteHeight: NaN };
+            fittedSize.set(drawable, kept);
+        } else {
+            if (drawable.width !== kept.wroteWidth) kept.width = drawable.width;
+            if (drawable.height !== kept.wroteHeight) kept.height = drawable.height;
+        }
+        // Its size on the screen, its own scale in it: what is fitted.
+        const drawnW = naturalW * sx;
+        const drawnH = naturalH * sy;
+        // The room it is placed in (see `uiDrawableShift`).
+        const roomW = Math.max(0, node.width - node.padding.left - node.padding.right);
+        const roomH = Math.max(0, node.height - node.padding.top - node.padding.bottom);
+        let width = roomW;
+        let height = roomH;
+        let crop: TSprite['fitCrop'] = undefined;
+        if (fit === 'contain') {
+            let scale = Math.min(roomW / drawnW, roomH / drawnH);
+            if (whole && scale > 0) scale = wholeDown(scale);
+            width = drawnW * scale;
+            height = drawnH * scale;
+        } else if (fit === 'cover') {
+            let scale = Math.max(roomW / drawnW, roomH / drawnH);
+            if (whole && scale > 0) scale = wholeUp(scale);
+            const fullW = drawnW * scale;
+            const fullH = drawnH * scale;
+            width = Math.min(roomW, fullW);
+            height = Math.min(roomH, fullH);
+            const cropW = fullW > 0 ? width / fullW : 1;
+            const cropH = fullH > 0 ? height / fullH : 1;
+            if (cropW < 1 || cropH < 1) {
+                // The part its anchor holds: a mirrored picture keeps the same side on the screen.
+                const ax = drawable.anchor?.x ?? 0.5;
+                const ay = drawable.anchor?.y ?? 0.5;
+                crop = {
+                    x: (1 - cropW) * (drawable.flipX === true ? 1 - ax : ax),
+                    y: (1 - cropH) * (drawable.flipY === true ? 1 - ay : ay),
+                    width: cropW,
+                    height: cropH,
+                };
+            }
+        }
+        drawable.width = width / sx;
+        drawable.height = height / sy;
+        drawable.fitCrop = crop;
+        kept.wroteWidth = drawable.width;
+        kept.wroteHeight = drawable.height;
+    }
 };
 
 const isContent = (drawable: { type: string; visible?: boolean }): drawable is TText | TSprite =>
@@ -158,6 +276,13 @@ const feedBox = (box: TBox, into: Inputs): void => {
         for (const side of padding) into.feed(side);
     } else {
         into.feed(padding);
+    }
+    const margin = style.margin;
+    if (typeof margin === 'object' && margin !== null) {
+        into.feed(margin.length);
+        for (const side of margin) into.feed(side);
+    } else {
+        into.feed(margin);
     }
     // While it scrolls, its growth and turn and those of the boxes above: they move where a
     // picture's pivot puts it.
@@ -233,8 +358,20 @@ const feedBox = (box: TBox, into: Inputs): void => {
                 into.feed(drawable.font.meta?.glyphHeight);
             }
         } else {
-            into.feed(spriteWidth(drawable));
-            into.feed(spriteHeight(drawable));
+            // As its author made it: the size a box that fits it wrote is not its own.
+            into.feed(naturalWidth(drawable));
+            into.feed(naturalHeight(drawable));
+            // And the size it is drawn at, written down after the layout: its author setting it back
+            // to the size it had (so its own size reads the same) is fitted again.
+            into.feed(drawable.width);
+            into.feed(drawable.height);
+            if (style.fit === 'cover') {
+                // Which part of it is kept when it is cut.
+                into.feed(drawable.anchor?.x);
+                into.feed(drawable.anchor?.y);
+                into.feed(drawable.flipX);
+                into.feed(drawable.flipY);
+            }
         }
     }
     // Only the children that take part, in order: a decoration added or taken away changes nothing.
@@ -256,7 +393,15 @@ const measureOf = (box: TBox): TUiLayoutNode['measure'] => {
         }
     }
     if (!any) return null;
-    return (maxWidth) => {
+    return (maxWidth) => contentSize(box, maxWidth, false);
+};
+
+/**
+ * How big a box's own texts and pictures are, given at most a width: pictures as their author made
+ * them for the layout, or as drawn (`drawn`), fitted to it, for where they reach.
+ */
+const contentSize = (box: TBox, maxWidth: number | undefined, drawn: boolean): { width: number; height: number } => {
+    {
         let width = 0;
         let height = 0;
         for (const drawable of box.drawables) {
@@ -276,14 +421,14 @@ const measureOf = (box: TBox): TUiLayoutNode['measure'] => {
                 w = laid.width * sx;
                 h = laid.height * sy;
             } else {
-                w = spriteWidth(drawable) * sx;
-                h = spriteHeight(drawable) * sy;
+                w = (drawn ? spriteWidth(drawable) : naturalWidth(drawable)) * sx;
+                h = (drawn ? spriteHeight(drawable) : naturalHeight(drawable)) * sy;
             }
             if (w > width) width = w;
             if (h > height) height = h;
         }
         return { width, height };
-    };
+    }
 };
 
 /** Which bars each box that scrolls showed when last laid out, for those that take room only then. */
@@ -382,13 +527,18 @@ const forgetBars = (box: TBox): void => {
 };
 
 /** The layout's view of a box and the boxes with `ui` under it, made again from the tree as it is. */
-const nodeOf = (box: TBox): TUiLayoutNode => {
+const nodeOf = (box: TBox, safe: TSafeInsets | null = null): TUiLayoutNode => {
     let node = nodes.get(box);
     if (node === undefined) {
         node = uiLayoutNode(box.ui!.style);
         nodes.set(box, node);
     }
     node.style = box.ui!.style;
+    if (safe !== null) {
+        // Clear of where the device covers the screen: that much more room inside its edges.
+        const own = uiPaddingOf(node.style);
+        node.style = { ...node.style, padding: [own.top + safe.top, own.right + safe.right, own.bottom + safe.bottom, own.left + safe.left] };
+    }
     node.barRoom = barRoomOf(node.style, barsShowing.get(box) ?? NO_BARS);
     node.measure = measureOf(box);
     node.children = [];
@@ -415,10 +565,24 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
     // How far what is in it reaches, its padding past the farthest child: what it scrolls through.
     let right = 0;
     let bottom = 0;
+    // One placed absolutely by its parent's edges, not its padding: where it reaches, as it is.
+    let absoluteRight = 0;
+    let absoluteBottom = 0;
     for (const child of node.children) {
-        if (child.x + child.width > right) right = child.x + child.width;
-        if (child.y + child.height > bottom) bottom = child.y + child.height;
+        // And the room it keeps after it: a list's last row with a margin is scrolled to in full.
+        const margin = uiMarginOf(child.style);
+        const reachX = child.x + child.width + Math.max(0, margin.right);
+        const reachY = child.y + child.height + Math.max(0, margin.bottom);
+        if (child.style.position === 'absolute') {
+            if (reachX > absoluteRight) absoluteRight = reachX;
+            if (reachY > absoluteBottom) absoluteBottom = reachY;
+            continue;
+        }
+        if (reachX > right) right = reachX;
+        if (reachY > bottom) bottom = reachY;
     }
+    // Its pictures sized to its room first: where they reach is where they are drawn.
+    fitPictures(box, node);
     // Its own texts and pictures too, while it scrolls: a long text in it is scrolled through.
     setUiOwnArea(box, null);
     if (ui.style.overflow === 'scroll' && node.measure !== null) {
@@ -428,8 +592,8 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
             if (reach.bottom > bottom) bottom = reach.bottom;
         }
     }
-    ui.contentWidth = Math.max(node.width, right + node.padding.right);
-    ui.contentHeight = Math.max(node.height, bottom + node.padding.bottom);
+    ui.contentWidth = Math.max(node.width, right + node.padding.right, absoluteRight);
+    ui.contentHeight = Math.max(node.height, bottom + node.padding.bottom, absoluteBottom);
     clipTo(box, ui);
     settleScroll(box, ui);
     const scrolls = ui.style.overflow === 'scroll';
@@ -496,20 +660,41 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
  * starts at its top. Kept for `uiDrawableShift`; `null` when nothing of its own is shown.
  */
 const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: number } | null => {
-    const area = node.measure!(node.innerWidth);
+    const area = contentSize(box, node.innerWidth, true);
     const kept = { width: area.width, height: area.height, x: 0, y: 0 };
     setUiOwnArea(box, kept);
     const ui = box.ui!;
+    // Past an end while it bounces, its pictures are drawn that much farther too.
+    const drawn = scrollStates.get(box);
+    const bounds = drawnBoundsOf(box, node.innerWidth, ui.scrollX + (drawn?.drawnOverX ?? 0), ui.scrollY + (drawn?.drawnOverY ?? 0));
+    if (bounds === null) {
+        setUiOwnArea(box, null);
+        return null;
+    }
+    const pad = ui.padding;
+    kept.x = bounds.minX < pad.left ? pad.left - bounds.minX : 0;
+    kept.y = bounds.minY < pad.top ? pad.top - bounds.minY : 0;
+    return { right: bounds.maxX + kept.x, bottom: bounds.maxY + kept.y };
+};
+
+/**
+ * Where a box's own texts and pictures are drawn, in its own space from its corner: each one's
+ * rectangle with its own offset, anchor, pivot, scale and turn, as the renderer places it, with
+ * `scrolledX`/`scrolledY` added back (a box that scrolls drew them scrolled). `null` when nothing of
+ * its own is shown.
+ */
+const drawnBoundsOf = (
+    box: TBox,
+    innerWidth: number,
+    scrolledX: number,
+    scrolledY: number,
+): { minX: number; minY: number; maxX: number; maxY: number } | null => {
     // This box's rectangle in the world, to bring what it draws back into it.
     const frame = worldPlacementOf(box);
     const back = Math.cos(-frame.rotation);
     const side = Math.sin(-frame.rotation);
     const frameScaleX = frame.scaleX !== 0 ? frame.scaleX : 1;
     const frameScaleY = frame.scaleY !== 0 ? frame.scaleY : 1;
-    // Past an end while it bounces, its pictures are drawn that much farther too.
-    const drawn = scrollStates.get(box);
-    const scrolledX = ui.scrollX + (drawn?.drawnOverX ?? 0);
-    const scrolledY = ui.scrollY + (drawn?.drawnOverY ?? 0);
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -521,7 +706,7 @@ const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: numb
         let h: number;
         if (drawable.type === 'text') {
             const ax = Math.abs(sx);
-            const max = wrapWidthOf(drawable, ax === 0 ? undefined : textRoom(node.innerWidth, ax));
+            const max = wrapWidthOf(drawable, ax === 0 ? undefined : textRoom(innerWidth, ax));
             const laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: max } });
             w = laid.width;
             h = laid.height;
@@ -544,7 +729,6 @@ const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: numb
             const cy = ((corner >= 2 ? 1 : 0) - hold.y) * h * placed.scaleY;
             const dx = placed.x + cx * cos - cy * sin - frame.x;
             const dy = placed.y + cx * sin + cy * cos - frame.y;
-            // With no scroll: it was read with this frame's scroll in it.
             const x = (dx * back - dy * side) / frameScaleX + scrolledX;
             const y = (dx * side + dy * back) / frameScaleY + scrolledY;
             if (x < minX) minX = x;
@@ -553,14 +737,19 @@ const ownReach = (box: TBox, node: TUiLayoutNode): { right: number; bottom: numb
             if (y > maxY) maxY = y;
         }
     }
-    if (minX === Infinity) {
-        setUiOwnArea(box, null);
-        return null;
-    }
-    const pad = ui.padding;
-    kept.x = minX < pad.left ? pad.left - minX : 0;
-    kept.y = minY < pad.top ? pad.top - minY : 0;
-    return { right: maxX + kept.x, bottom: maxY + kept.y };
+    return minX === Infinity ? null : { minX, minY, maxX, maxY };
+};
+
+/**
+ * Where a laid-out box that does not scroll draws its own texts and pictures, in its own space from
+ * its corner: what it shows past its edges, when it neither clips nor scrolls. `null` when it shows
+ * nothing of its own.
+ *
+ * @internal
+ */
+export const uiOwnBoundsOf = (box: TBox): { minX: number; minY: number; maxX: number; maxY: number } | null => {
+    const ui = box.ui!;
+    return drawnBoundsOf(box, Math.max(0, ui.width - ui.padding.left - ui.padding.right), 0, 0);
 };
 
 /** No placement of its own: a box's frame, read through `placementInside`. */
@@ -1445,15 +1634,30 @@ const pinnedAt = (box: TBox): { pinned: boolean; above: boolean } => {
     return { pinned: above || box.screenSpace, above };
 };
 
+/** Where the device covers the screen, for a root that keeps clear of it. */
+const feedSafe = (into: Inputs, safe: TSafeInsets | null): void => {
+    into.feed(safe?.top);
+    into.feed(safe?.right);
+    into.feed(safe?.bottom);
+    into.feed(safe?.left);
+};
+
 const layoutRoot = (root: TBox, screen: { width: number; height: number } | null, whole: boolean): void => {
     const { pinned, above } = pinnedAt(root);
     const room = pinned ? screen : null;
     const anchor = !above && root.screenSpace ? root.anchorTo : null;
+    // Pinned to the screen, a root that keeps clear of the notch.
+    let safe: TSafeInsets | null = null;
+    if (room !== null && root.ui!.style.safeArea === true && layingOut !== null) {
+        const insets = safeInsetsOf(layingOut);
+        if (insets.top > 0 || insets.right > 0 || insets.bottom > 0 || insets.left > 0) safe = insets;
+    }
 
     let kept = inputs.get(root);
     const check = new Inputs();
     if (kept !== undefined) {
         check.values = kept;
+        feedSafe(check, safe);
         check.feed(room?.width);
         check.feed(room?.height);
         check.feed(whole);
@@ -1479,7 +1683,7 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
     const passes = 2 + 2 * Math.min(32, autoBarsUnder(root));
     for (let pass = 0; pass < passes; pass++) {
         if (pass > 0) putScrollsBack(scrolls);
-        const node = nodeOf(root);
+        const node = nodeOf(root, safe);
         solveUi(node, room, whole);
         // The same point of the screen and of the root: a root pinned by its middle has its middle on the
         // screen's.
@@ -1501,6 +1705,7 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
     // Written down after, so the sizes it wrote (a text's `maxWidth`) are what is compared next time.
     const record = new Inputs();
     record.writing = true;
+    feedSafe(record, safe);
     record.feed(room?.width);
     record.feed(room?.height);
     record.feed(whole);
@@ -1566,6 +1771,23 @@ const layoutAll = (boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: n
  */
 export const forgetUiLayout = (root: TBox): void => {
     inputs.delete(root);
+};
+
+/**
+ * A picture's size as its author gave it, for what saves a scene: not the one a box that fits it
+ * wrote, which is the screen's. `undefined` where it had none (its texture's).
+ *
+ * @internal
+ */
+export const authoredSpriteSize = (sprite: TSprite): { width: number | undefined; height: number | undefined } => {
+    const kept = fittedSize.get(sprite);
+    if (kept === undefined) {
+        return { width: sprite.width, height: sprite.height };
+    }
+    return {
+        width: sprite.width === kept.wroteWidth ? kept.width : sprite.width,
+        height: sprite.height === kept.wroteHeight ? kept.height : sprite.height,
+    };
 };
 
 /**

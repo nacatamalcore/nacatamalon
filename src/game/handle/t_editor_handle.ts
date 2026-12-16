@@ -106,6 +106,28 @@ export type TEditorHandle = TGameHandle & {
      */
     getScreenSize2d(): { width: number; height: number } | null;
     /**
+     * How far in from each edge of the game's screen a device covers it (a notch, rounded corners, a
+     * home bar), in game pixels, as if the game ran on it; or the device's own again with `null`.
+     * What `getSafeInsets` gives, and what a UI root with `safeArea` keeps clear of.
+     *
+     * @example
+     * ```ts
+     * // A phone held upright, with a notch at the top and a home bar at the bottom.
+     * handle.setSafeInsets({ top: 16, right: 0, bottom: 8, left: 0 });
+     * ```
+     */
+    setSafeInsets(insets: { top: number; right: number; bottom: number; left: number } | null): void;
+    /**
+     * The insets set with `setSafeInsets`, or `null`.
+     */
+    getSafeInsets(): { top: number; right: number; bottom: number; left: number } | null;
+    /**
+     * What is likely not as its author meant in a box's part in a UI, as laid out now: what it holds
+     * spilling past its edges, a size of nothing, a field that does nothing where it is. Each a
+     * sentence saying what happens and what would change it. None for a box with no `ui`.
+     */
+    uiNotices(box: TBox): string[];
+    /**
      * Shows only these kinds of drawing on the screen, or all of them again with `null`. Nothing
      * leaves the scene: a hidden kind is simply not drawn, and comes back as it was. Like the
      * viewport cameras, it reaches the screen and not the pictures a scene draws into.

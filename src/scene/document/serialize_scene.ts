@@ -1,7 +1,7 @@
 import { buttonOf, focusScopeOf } from '../../ui/focus';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
-import { authoredNineSize, authoredRect, isUiClipMask } from '../../ui/layout_ui';
+import { authoredNineSize, authoredRect, authoredSpriteSize, isUiClipMask } from '../../ui/layout_ui';
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
 import { pluginEntriesOf } from '../../loaders/plugin/asset_types';
@@ -468,8 +468,9 @@ const writeSprite = (sprite: TSprite, writing: TWriting): TComponentDoc => {
                 ...(sprite.animation !== undefined ? { animation: { ...sprite.animation } } : {}),
             }
             : { texture: sprite.texture === null ? null : sprite.texture.key }),
-        ...unless('width', sprite.width, undefined),
-        ...unless('height', sprite.height, undefined),
+        // As its author gave it: not the size a box that fits it wrote.
+        ...unless('width', authoredSpriteSize(sprite).width, undefined),
+        ...unless('height', authoredSpriteSize(sprite).height, undefined),
         tint: { ...sprite.tint },
         ...(point(sprite.anchor) !== undefined ? { anchor: point(sprite.anchor) } : {}),
         ...(point(sprite.pivot) !== undefined ? { pivot: point(sprite.pivot) } : {}),
