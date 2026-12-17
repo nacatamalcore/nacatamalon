@@ -17,8 +17,10 @@ import { outsideSceneBody } from '../../utils/outside_scene_body';
  * there throws, as it does for a sprite: a key is always a deliberate reference, and a text silently
  * falling back to another font would hide the typo. The keys of the fonts built into the engine
  * need nothing loaded: they are always there.
+ *
+ * @internal
  */
-const fontByKey = (store: TRuntimeStore, box: TBox, key: string): TBitmapFont | TFont => {
+export const fontByKey = (store: TRuntimeStore, box: TBox, key: string): TBitmapFont | TFont => {
     if (isBuiltinFont(key)) {
         return builtinFontOf(store, box, key);
     }

@@ -14,7 +14,10 @@ import type { TUi, TUiStyle } from './types/t_ui';
 import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
 import type { TShapeRect } from '../gameobjects/shapes/types/t_shapes';
 import { getActiveGame } from '../store/active_game';
-import { setTextWrap } from '../gameobjects/text/text_wrap';
+import { setTextWrap, styleOf, fontOf } from '../gameobjects/text/text_wrap';
+import { forgetUiLook, styleUiRoot, uiLaidStyleOf } from './theme/style_ui';
+import { dropUiBindsOf, stepUiBinds } from './bind/ui_bind';
+import { dropUiControlOf, stepUiControls } from './controls/controls';
 import { createMask, markGivenMask } from '../mask/create_mask';
 import type { TMask } from '../mask/types/t_mask';
 import type { TPointerInfo, TPointerSource, TPointerWheelInfo } from '../input/types/t_pointer';
@@ -84,6 +87,11 @@ export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
             boxes?.delete(box);
             looseBoxes.delete(box);
         }
+        // Its control and its bindings too (a binding needs no UI): they would go on being stepped
+        // and written.
+        dropUiControlOf(store, box);
+        dropUiBindsOf(box);
+        forgetUiLook(box);
         for (const child of box.children) walk(child);
     };
     walk(root);
@@ -261,10 +269,12 @@ class Inputs {
     }
 }
 
+/** A text's size as it is laid out: its own, or the one its UI's theme gives it. */
+const themedSize = (text: TText): number | undefined => text.style.fontSize ?? styleOf(text).fontSize;
+
 const feedBox = (box: TBox, into: Inputs): void => {
     into.feed(box);
-    const ui = box.ui!;
-    const style = ui.style;
+    const style = uiLaidStyleOf(box);
     for (const key of STYLE_KEYS) {
         into.feed(style[key]);
     }
@@ -337,25 +347,27 @@ const feedBox = (box: TBox, into: Inputs): void => {
         if (drawable.type === 'text') {
             into.feed(drawable.text);
             into.feed(drawable.font);
-            into.feed(drawable.style.fontSize);
+            into.feed(fontOf(drawable));
+            into.feed(themedSize(drawable));
             into.feed(drawable.style.letterSpacing);
             into.feed(drawable.style.lineSpacing);
             into.feed(drawable.style.maxWidth);
             into.feed(drawable.style.align);
             // A font that arrives measures for the first time: its `meta` is replaced when it loads,
             // and a font file is ready only once its status says so.
-            into.feed(drawable.font.meta);
-            if (drawable.font.type === 'font') {
-                into.feed(drawable.font.status);
+            const shown = fontOf(drawable);
+            into.feed(shown.meta);
+            if (shown.type === 'font') {
+                into.feed(shown.status);
                 // And what a font file's text is measured by, for one changed in place.
-                into.feed(drawable.font.meta?.unitsPerEm);
-                into.feed(drawable.font.meta?.ascender);
-                into.feed(drawable.font.meta?.descender);
-                into.feed(drawable.font.meta?.lineGap);
+                into.feed(shown.meta?.unitsPerEm);
+                into.feed(shown.meta?.ascender);
+                into.feed(shown.meta?.descender);
+                into.feed(shown.meta?.lineGap);
             } else {
                 // What a bitmap font's text is measured by, changed in place as its renderer allows.
-                into.feed(drawable.font.meta?.tracking);
-                into.feed(drawable.font.meta?.glyphHeight);
+                into.feed(shown.meta?.tracking);
+                into.feed(shown.meta?.glyphHeight);
             }
         } else {
             // As its author made it: the size a box that fits it wrote is not its own.
@@ -414,9 +426,9 @@ const contentSize = (box: TBox, maxWidth: number | undefined, drawn: boolean): {
                 const room = maxWidth === undefined || sx === 0 ? undefined : textRoom(maxWidth, sx);
                 const max = wrapWidthOf(drawable, room);
                 // As wide as its words when they fit: a limit is where they wrap, not how wide they are.
-                let laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: undefined } });
+                let laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: undefined } });
                 if (max !== undefined && laid.width > max) {
-                    laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: max } });
+                    laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: max } });
                 }
                 w = laid.width * sx;
                 h = laid.height * sy;
@@ -530,10 +542,11 @@ const forgetBars = (box: TBox): void => {
 const nodeOf = (box: TBox, safe: TSafeInsets | null = null): TUiLayoutNode => {
     let node = nodes.get(box);
     if (node === undefined) {
-        node = uiLayoutNode(box.ui!.style);
+        node = uiLayoutNode(uiLaidStyleOf(box));
         nodes.set(box, node);
     }
-    node.style = box.ui!.style;
+    // Its own style, with the room its theme gives it under what that says.
+    node.style = uiLaidStyleOf(box);
     if (safe !== null) {
         // Clear of where the device covers the screen: that much more room inside its edges.
         const own = uiPaddingOf(node.style);
@@ -707,7 +720,7 @@ const drawnBoundsOf = (
         if (drawable.type === 'text') {
             const ax = Math.abs(sx);
             const max = wrapWidthOf(drawable, ax === 0 ? undefined : textRoom(innerWidth, ax));
-            const laid = layoutOfText({ ...drawable, style: { ...drawable.style, maxWidth: max } });
+            const laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: max } });
             w = laid.width;
             h = laid.height;
         } else {
@@ -1733,6 +1746,10 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
  * @internal
  */
 export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 0): void => {
+    // Bindings whose store was made since the last frame start showing it now: any box, UI or not.
+    stepUiBinds(store);
+    // And the numbers they brought a control (a bar's value), before it is drawn.
+    stepUiControls(store);
     const own = uiBoxesOf.get(store);
     if ((own === undefined || own.size === 0) && looseBoxes.size === 0) {
         return;
@@ -1741,15 +1758,19 @@ export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 
     const whole = store.get('config').pixelSnap !== 'off';
     layingOut = store;
     try {
-        if (own !== undefined) layoutAll(own, scenes, screen, whole);
-        if (looseBoxes.size > 0) layoutAll(looseBoxes, scenes, screen, whole);
+        if (own !== undefined) layoutAll(store, own, scenes, screen, whole, delta);
+        if (looseBoxes.size > 0) layoutAll(null, looseBoxes, scenes, screen, whole, delta);
     } finally {
         layingOut = null;
     }
     stepScrollers(store, delta);
 };
 
-const layoutAll = (boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: number; height: number } | null, whole: boolean): void => {
+/** The roots laid out this frame, kept between frames to make no list each one. */
+const rootsNow: TBox[] = [];
+
+const layoutAll = (store: TRuntimeStore | null, boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: number; height: number } | null, whole: boolean, delta: number): void => {
+    rootsNow.length = 0;
     for (const box of boxes) {
         if (box.destroyed || (box.parent !== null && box.parent.ui !== null)) {
             continue;
@@ -1759,8 +1780,14 @@ const layoutAll = (boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: n
         if (!scenes.includes(scene)) {
             continue;
         }
-        layoutRoot(box, screen, whole);
+        rootsNow.push(box);
     }
+    // How they look this frame (their theme, their states), before any is laid out: a theme gives
+    // room, and a root under a box with a UI (past a group without one) is styled by that box's walk,
+    // with what its texts take from above, before it is laid out.
+    for (const box of rootsNow) styleUiRoot(store, box, delta);
+    for (const box of rootsNow) layoutRoot(box, screen, whole);
+    rootsNow.length = 0;
 };
 
 /**
@@ -1869,6 +1896,27 @@ export const uiScreenRect = (store: TRuntimeStore, box: TBox): { x: number; y: n
     const x = Math.min(...xs);
     const y = Math.min(...ys);
     return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+};
+
+/**
+ * Where a screen point is in a box with `ui`, in its own pixels from its top-left corner: undone the
+ * way it is turned and stretched with everything it is in, and through its scene's camera. `null`
+ * while it is not laid out, or squashed flat.
+ *
+ * @internal
+ */
+export const uiLocalPoint = (store: TRuntimeStore, box: TBox, screenX: number, screenY: number): { x: number; y: number } | null => {
+    const ui = box.ui;
+    if (ui === null || !ui.laid) return null;
+    const place = worldPlacementOf(box);
+    if (place.scaleX === 0 || place.scaleY === 0) return null;
+    const pinned = pinnedAt(box).pinned;
+    const world = pinned ? { x: screenX, y: screenY } : unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), { x: screenX, y: screenY });
+    const dx = world.x - place.x;
+    const dy = world.y - place.y;
+    const cos = Math.cos(place.rotation);
+    const sin = Math.sin(place.rotation);
+    return { x: (dx * cos + dy * sin) / place.scaleX, y: (-dx * sin + dy * cos) / place.scaleY };
 };
 
 /**

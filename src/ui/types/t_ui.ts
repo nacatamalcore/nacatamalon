@@ -1,4 +1,5 @@
 import type { TColorOption } from '../../color';
+import type { TUiTheme } from '../theme/types/t_ui_theme';
 
 /**
  * A size in a UI: game pixels, a share of the room the parent gives (`'50%'`), or `'auto'`, what its
@@ -236,6 +237,79 @@ export type TUiStyle = {
      * (`'across'`: a list of cards to drag out of it). `'across'` needs it to scroll one way only.
      */
     pictureDrag?: TUiPictureDrag;
+    /**
+     * How far across it is drawn from where the layout put it, in pixels, with everything in it.
+     * Nothing else moves: what it is drawn as, never what it takes room as (a menu that slides in, a
+     * button that dips when pressed). Default `0`.
+     */
+    offsetX?: number;
+    /** How far down it is drawn from where the layout put it, in pixels, with everything in it. Default `0`. */
+    offsetY?: number;
+    /**
+     * How much bigger it is drawn, with everything in it, about its `pivot`: `1` as it is laid out.
+     * Nothing else moves (a button that grows when it has the focus). Default `1`.
+     */
+    scale?: number;
+    /** How far it is drawn turned, in radians, with everything in it, about its `pivot`. Default `0`. */
+    rotation?: number;
+    /**
+     * The point of its rectangle it grows and turns about, `0` to `1` across and down. Default its
+     * middle, `{ x: 0.5, y: 0.5 }`.
+     */
+    pivot?: { x: number; y: number };
+    /**
+     * How solid it and everything in it are drawn: `1` as they are, `0` not drawn at all. It
+     * multiplies what each one says, and what a box inside says too. What has a tint of its own takes
+     * it (pictures, texts, nine-slices, maps, polygons, shapes); particles and meshes are drawn as they
+     * are, and only hidden at `0`. Default `1`.
+     */
+    opacity?: number;
+    /**
+     * A colour that multiplies the colour of everything it and what is in it draw, of what has a tint
+     * of its own (as `opacity` says). Default white.
+     */
+    tint?: TColorOption;
+    /**
+     * The style of its theme it looks as (`'primary'`), on top of the one for its kind of box
+     * (`button`, `label`, `image`, `panel`). What it says itself here wins over both.
+     */
+    style?: string;
+    /**
+     * The theme it and the boxes under it look as: a theme (`createUiTheme`) or the path of a
+     * `.theme` file. Without one, the game's (`useUiTheme`). A scene written down keeps a theme
+     * loaded from a file by its path; one made in code is the code's, and is not written.
+     */
+    theme?: string | TUiTheme;
+    /** The colour its rectangle is filled with, behind what it holds. Default none. */
+    background?: TColorOption;
+    /** A picture stretched over its rectangle as its background, by its file (a nine-slice). */
+    backgroundImage?: string;
+    /** How much of the background picture's edge is kept unstretched: one number, or four. Default `0`. */
+    backgroundSlice?: number | readonly [number, number, number, number];
+    /** How wide a border is drawn inside its edge. Default `0`, none. */
+    border?: number;
+    /** The colour of its border. Default white. */
+    borderColor?: TColorOption;
+    /** How round the corners of its background and border are. Default `0`. */
+    radius?: number;
+    /**
+     * The colour of the texts in it and in the boxes under it that do not say theirs. It multiplies a
+     * text's own tint: a white text takes it as it is. Default white.
+     */
+    color?: TColorOption;
+    /** How tall a line of the texts in it is, and in the boxes under it that do not say theirs. */
+    fontSize?: number;
+    /**
+     * The font of the texts in it and in the boxes under it that are in the engine's default font:
+     * one of the engine's (`'nacatamalon:thin'`) or one the game loaded, by its key. Over its theme's.
+     */
+    font?: string;
+    /** The colour of the filled part, in a progress bar or a slider. Default white. */
+    fill?: TColorOption;
+    /** The colour of a slider's knob. Default white. */
+    knob?: TColorOption;
+    /** How wide a slider's knob is. Default as wide as the slider is tall. */
+    knobSize?: number;
 };
 
 /**

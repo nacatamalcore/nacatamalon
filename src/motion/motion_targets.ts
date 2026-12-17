@@ -1,4 +1,5 @@
 import { findObject } from '../box/find_object';
+import { uiControlOf } from '../ui/controls/controls';
 import { allPostEffects } from '../post/builtin/catalog';
 import type { TBox } from '../box';
 import type { TMotionTrack } from './types/t_motion_doc';
@@ -25,7 +26,18 @@ export type TMotionTarget = {
 /**
  * Fields that may be absent on a record until something sets them, and what they are then.
  */
-const ABSENT: Record<string, 'number' | 'boolean'> = { visible: 'boolean', zIndex: 'number' };
+const ABSENT: Record<string, 'number' | 'boolean'> = { visible: 'boolean', zIndex: 'number', reveal: 'number', revealLetters: 'number' };
+
+/**
+ * A UI box's presentation, which its style may not give until something moves it: numbers all.
+ */
+const UI_PRESENT: ReadonlySet<string> = new Set(['offsetX', 'offsetY', 'scale', 'rotation', 'opacity']);
+
+/**
+ * A UI control's numbers, which it keeps at their defaults until something gives them: a bar's
+ * `value` and `max`, a slider's `min` and `step`, a selector's `index`.
+ */
+const CONTROL_NUMBERS: ReadonlySet<string> = new Set(['value', 'max', 'min', 'step', 'index']);
 
 /**
  * Every box under these roots, roots included, the way they are drawn: parents first.
@@ -60,7 +72,7 @@ export const findMotionBox = (roots: readonly TBox[], id: string, name: string |
  * What a box carries that has an id of its own.
  */
 const partsOf = (box: TBox): Array<{ id: string } | null> => [
-    box.camera2d, box.camera3d, ...box.lights, box.fog, box.particleCollider, box.audioListener, ...box.drawables,
+    box.ui, box.camera2d, box.camera3d, ...box.lights, box.fog, box.particleCollider, box.audioListener, ...box.drawables,
 ];
 
 /**
@@ -71,6 +83,9 @@ const findComponent = (roots: readonly TBox[], box: TBox, id: string): Record<st
     for (const part of partsOf(box)) {
         if (part !== null && part.id === id) return part as unknown as Record<string, unknown>;
     }
+    // A UI control: its options, where its `value` is.
+    const control = uiControlOf(box);
+    if (control !== null && control.id === id) return control.options as unknown as Record<string, unknown>;
     for (const other of boxesOf(roots)) {
         for (const part of partsOf(other)) {
             if (part !== null && part.id === id) return part as unknown as Record<string, unknown>;
@@ -133,7 +148,10 @@ export const resolveMotionTrack = (roots: readonly TBox[], track: TMotionTrack, 
         holder = next;
     }
     const value = holder[field];
-    const kind = typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : value === undefined ? ABSENT[field] : undefined;
+    const presented = (record === box.ui && parts.length === 1 && parts[0] === 'style' && UI_PRESENT.has(field))
+        || (parts.length === 0 && CONTROL_NUMBERS.has(field) && record === (uiControlOf(box)?.options as unknown));
+    const kind = typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean'
+        : value === undefined ? (presented ? 'number' : ABSENT[field]) : undefined;
     if (kind === undefined) {
         return `"${track.path}" on "${box.name}" is not a number or a yes/no, so it cannot be moved`;
     }

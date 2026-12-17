@@ -60,6 +60,21 @@ export const markShownOnly = (root: TBox): void => {
 };
 
 /**
+ * Whether a box is shown and not played: in a scene being built that way, or in one built that way
+ * (marked for as long as it runs), long after its build.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const isShownOnlyBox = (store: TRuntimeStore, box: TBox): boolean => {
+    if (store.get('world').buildScripts === 'attach') return true;
+    let root = box;
+    while (root.parent !== null) root = root.parent;
+    return shownOnly.has(root);
+};
+
+/**
  * Whether the game is being laid out rather than played: every scene running is one shown only. Its
  * systems are taken down then, listeners and all, as the scenes' own behaviours do not run, and
  * started again once the game is played.

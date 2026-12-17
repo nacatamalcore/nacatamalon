@@ -1,6 +1,6 @@
 import { bitmapFontGlyphs, uploadFontAtlas } from '../../loaders';
 import { layoutTextOf } from './layout_text';
-import { styleOf } from './text_wrap';
+import { fontOf, styleOf } from './text_wrap';
 import type { TTextLayout } from './layout_text';
 import { layoutFontText } from './layout_font_text';
 import type { TDrawSprite } from '../../render/interface';
@@ -149,7 +149,8 @@ const newGlyphSprite = (text: TText): TGlyphSprite => {
  * @author Francisco Pereira Alvarado
  */
 export const expandText = (text: TText): readonly TDrawSprite[] => {
-    const { font } = text;
+    // Its own, or its UI theme's in place of the engine's default.
+    const font = fontOf(text);
     // With the width a UI wraps it at, when it is in one.
     const style = styleOf(text);
     // Where the block ends up, so a text inside a box that moved takes its characters with it.
@@ -197,7 +198,12 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
     const sin = Math.sin(place.rotation);
     const { atlasWidth, atlasHeight } = font.meta ?? { atlasWidth: 1, atlasHeight: 1 };
 
-    for (let i = 0; i < layout.placements.length; i++) {
+    // How many of its letters are shown: the rest are laid out and never drawn. Counted by the
+    // characters of its words, so a space takes its turn in a font that draws nothing for it too.
+    const upTo = revealEndOf(text, layout);
+    let shown = 0;
+    while (shown < layout.placements.length && layout.placements[shown].index < upTo) shown++;
+    for (let i = 0; i < shown; i++) {
         const placement = layout.placements[i];
         const sprite = pool[i];
 
@@ -228,5 +234,67 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
         sprite.uvScale.y = placement.source.height / atlasHeight;
     }
 
-    return pool;
+    if (shown === pool.length) return pool;
+    let part = shownParts.get(text);
+    if (part === undefined) {
+        part = [];
+        shownParts.set(text, part);
+    }
+    part.length = 0;
+    for (let i = 0; i < shown; i++) part.push(pool[i]);
+    return part;
+};
+
+/**
+ * How many characters a text's reveal goes through: up to its last one drawn, the spaces among them
+ * counted whether its font draws them or not.
+ *
+ * @internal
+ */
+export const revealSpanOf = (text: TText, layout: { placements: ReadonlyArray<{ index: number }> }): number => {
+    const last = layout.placements[layout.placements.length - 1];
+    if (last === undefined) return 0;
+    // By characters, not by the code units an index counts: one emoji is one letter to go through.
+    let letters = 1;
+    for (let at = 0; at < last.index; at++) {
+        if (!isLow(text.text.charCodeAt(at))) letters++;
+    }
+    return letters;
+};
+
+/** Whether a code unit is the second half of a character written in two (an emoji). */
+const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+/**
+ * Where in a text's words its reveal ends, as the index its placements count in: past the first
+ * characters it shows, each emoji one character.
+ *
+ * @internal
+ */
+export const revealEndOf = (text: TText, layout: { placements: ReadonlyArray<{ index: number }> }): number => {
+    const letters = revealedOf(text, revealSpanOf(text, layout));
+    const words = text.text;
+    let at = 0;
+    for (let counted = 0; counted < letters && at < words.length; counted++) {
+        at++;
+        if (at < words.length && isLow(words.charCodeAt(at))) at++;
+    }
+    return at;
+};
+
+/** The letters of each text shown while it is revealed, a list kept per text. */
+const shownParts = new WeakMap<TText, TGlyphSprite[]>();
+
+/**
+ * How many of a text's `letters` are shown, as its `revealLetters` or its `reveal` say: all of them
+ * when neither does.
+ *
+ * @internal
+ */
+export const revealedOf = (text: TText, letters: number): number => {
+    const count = text.revealLetters;
+    if (typeof count === 'number' && Number.isFinite(count)) return Math.max(0, Math.min(letters, Math.floor(count)));
+    const ratio = text.reveal;
+    if (typeof ratio === 'number' && Number.isFinite(ratio)) return Math.max(0, Math.min(letters, Math.floor(ratio * letters + 1e-9)));
+    return letters;
 };

@@ -1,6 +1,11 @@
-import { buttonOf, focusScopeOf } from '../../ui/focus';
+import { buttonOf, focusScopeOf, isUiControlButton } from '../../ui/focus';
+import { fontOf } from '../../gameobjects/text/text_wrap';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { parseUiBind, uiBindsOf } from '../../ui/bind/ui_bind';
+import { uiControlOf, uiSelectorIndex } from '../../ui/controls/controls';
+import type { TSelectorOptions } from '../../ui/controls/types/t_controls';
+import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
 import { authoredNineSize, authoredRect, authoredSpriteSize, isUiClipMask } from '../../ui/layout_ui';
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
@@ -554,16 +559,22 @@ const writeShapes = (shapes: TShapes): TComponentDoc => {
     };
 };
 
-const writeText = (text: TText, writing: TWriting): TComponentDoc => {
-    // One entry and not two: a font is its metrics **and** its sheet, so its sheet is not also
-    // registered as a texture of its own. Whoever loads the font loads both.
-    // The engine's own fonts are not files: every game has them, so the scene names one and lists nothing.
-    const font = text.font;
+/** A font listed among the scene's assets: not one of the engine's own, which every game has. */
+const noteFont = (font: TText['font'], writing: TWriting): void => {
     if (font.type === 'font') {
         writing.assets.set(font.key, { type: 'font', key: font.key, src: font.src, ...(font.size !== DEFAULT_FONT_ATLAS_SIZE ? { size: font.size } : {}) });
     } else if (!isBuiltinFont(font.key)) {
         writing.assets.set(font.key, { type: 'bitmap-font', key: font.key, json: font.src, atlas: font.texture.src });
     }
+};
+
+const writeText = (text: TText, writing: TWriting): TComponentDoc => {
+    // One entry and not two: a font is its metrics **and** its sheet, so its sheet is not also
+    // registered as a texture of its own. Whoever loads the font loads both.
+    // The engine's own fonts are not files: every game has them, so the scene names one and lists nothing.
+    // The one a UI gives it is listed too: it names it by key, and a game built from the scene needs it.
+    noteFont(text.font, writing);
+    noteFont(fontOf(text), writing);
     const place = writeFlatPlace(text.transform);
     return {
         type: 'text',
@@ -580,6 +591,8 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
         ...(text.parallax !== undefined && (text.parallax.x !== 1 || text.parallax.y !== 1) ? { parallax: point(text.parallax) } : {}),
         ...unless('visible', text.visible, true),
         ...unless('zIndex', text.zIndex, undefined),
+        ...(typeof text.reveal === 'number' && Number.isFinite(text.reveal) ? { reveal: text.reveal } : {}),
+        ...(typeof text.revealLetters === 'number' && Number.isFinite(text.revealLetters) ? { revealLetters: text.revealLetters } : {}),
         ...(text.material !== undefined ? { material: writeMaterial(text.material as TSpriteMaterial, writing) } : {}),
         ...(text.uniforms !== undefined ? { uniforms: uniformsAsNumbers(text.uniforms, text.material?.uniformSig ?? null) } : {}),
     };
@@ -1028,16 +1041,41 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
 
     // Its part in a UI: the style as it is now, only what was given.
     if (box.ui !== null) {
-        components.push({ type: 'ui', id: box.ui.id, ...parseUiStyle(box.ui.style as Record<string, unknown>) });
+        // A theme loaded from a file is written as its file; one made in code has none, and is the code's.
+        const given = box.ui.style.theme;
+        const style = typeof given === 'object' && given !== null && given.src !== null ? { ...box.ui.style, theme: given.src } : box.ui.style;
+        components.push({ type: 'ui', id: box.ui.id, ...parseUiStyle(style as Record<string, unknown>) });
     }
     // A button and a group of buttons: their options as they are now, only what was given.
     const button = buttonOf(box);
-    if (button !== null) {
+    // Not the one a control made for itself: written down as the control.
+    if (button !== null && !isUiControlButton(box)) {
         components.push({ type: 'button', id: button.id, ...parseButtonOptions(button.options as Record<string, unknown>) });
     }
     const scope = focusScopeOf(box);
     if (scope !== null) {
         components.push({ type: 'focus-scope', id: scope.id, ...parseFocusScopeOptions(scope.options as Record<string, unknown>) });
+    }
+    // Its control, its options as they are now.
+    const control = uiControlOf(box);
+    if (control !== null) {
+        let raw = control.options as unknown as Record<string, unknown>;
+        // Whether it can be used is its button's, the one given to it or the one it made: its options,
+        // a binding since stopped and the game may each have set it. Written the same as the button, so
+        // the control built after a given button does not change it; left out when it never said.
+        if (control.kind !== 'progress' && button !== null) {
+            const off = button.options.disabled === true;
+            if (off || raw.disabled !== undefined || !isUiControlButton(box)) raw = { ...raw, disabled: off };
+        }
+        if (control.kind === 'progress') components.push({ type: 'progress', id: control.id, ...parseProgressOptions(raw) });
+        else if (control.kind === 'slider') components.push({ type: 'slider', id: control.id, ...parseSliderOptions(raw) });
+        // The choice it shows, wrapped: one counted from the end (-1) is written as where it lands.
+        else components.push({ type: 'selector', id: control.id, ...parseSelectorOptions({ ...raw, index: uiSelectorIndex(control.options as TSelectorOptions) }) });
+    }
+    // Its bindings to stores, as they were given.
+    for (const bind of uiBindsOf(box)) {
+        const options = parseUiBind(bind.options as unknown as Record<string, unknown>);
+        if (options !== null) components.push({ type: 'bind', id: bind.id, ...options });
     }
 
     // Before the behaviours too: one that reaches for this object's mask finds it there. What it
@@ -1202,6 +1240,12 @@ export const serializeScene = (root: TBox): TSceneDoc => {
         const file = load as Partial<TMachineFile>;
         if (file.type === 'machine-file' && file.src !== undefined && file.src !== '' && file.key !== undefined && !writing.assets.has(file.key)) {
             writing.assets.set(file.key, { type: 'machine', key: file.key, src: file.src });
+        }
+        // A font it loaded, used by a text or not yet (one its UI's theme names, still on its way):
+        // listed, so the scene loads it again.
+        const font = load as Partial<TText['font']>;
+        if ((font.type === 'font' || font.type === 'bitmap-font') && font.key !== undefined && !writing.assets.has(font.key)) {
+            noteFont(font as TText['font'], writing);
         }
     }
     return {

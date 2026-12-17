@@ -5,6 +5,13 @@ import { placeCollider2d, placeCollider3d } from '../../../gameobjects/particles
 import type { TBox } from '../../../box';
 import { anchorShiftOf } from '../../../box/anchor_screen';
 import { uiDrawableShift, uiPlace3d } from '../../../ui/ui_place';
+import { uiPresentOf } from '../../../ui/ui_present';
+import { uiInkOf } from '../../../ui/theme/style_ui';
+import { uiUnderlaysOf } from '../../../ui/ui_underlays';
+
+const NO_EXTRAS: readonly TDrawable[] = [];
+import type { TColor } from '../../../color';
+import { noteStandIn } from '../../../box/drawable_owner';
 import type { TPlacedCollider2d, TPlacedCollider3d, TSceneColliders } from '../../../gameobjects/particles/collide';
 import type { TDrawable } from '../../../gameobjects/types';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
@@ -27,6 +34,7 @@ import { filtersNow } from '../../../filter/create_filter';
 import type { TMask } from '../../../mask/types/t_mask';
 import type { TMaskLevel, TMaskWalk } from '../../../mask/mask_walk';
 import { pictureBeingDrawn, recordOf, showsPicture, standInFor, viewKeeps, viewWalk } from './view_walk';
+import { fontOf } from '../../../gameobjects/text/text_wrap';
 
 /**
  * A placement to put children inside, or `null` for "nothing above has moved anything".
@@ -297,7 +305,7 @@ const cornerOffset = (drawable: TSprite | TText | TNineSlice, base: TTransform2d
         // Drawing it this frame takes this layout rather than working it out again. Not one of a
         // font still on its way: that is measured with the letters the engine carries, and drawn
         // with none.
-        if (drawable.font.type === 'font' || drawable.font.meta !== null) {
+        if (fontOf(drawable).type === 'font' || fontOf(drawable).meta !== null) {
             keepTextLayout(drawable, layout);
         }
         width = layout.width;
@@ -374,7 +382,7 @@ export const inSight = (drawable: TDrawable, sight: TSight, at?: TTransform2d): 
         height = drawable.height;
     } else {
         const layout = layoutOfText(drawable);
-        if (drawable.font.type === 'font' || drawable.font.meta !== null) {
+        if (fontOf(drawable).type === 'font' || fontOf(drawable).meta !== null) {
             keepTextLayout(drawable, layout);
         }
         // Noted here as well as when it is drawn: one left out is never drawn, and its hitbox and
@@ -461,6 +469,82 @@ const outOfView = (record: TDrawable, world: TWorld, sight: TSight, perUnit: num
         return !inSight(record, lookSight, record.transform);
     }
     return !inSight(record, lookSight, composeTransform2d(world.flat, record.transform, lookPlace));
+};
+
+/**
+ * What multiplies the colour of everything under a box in a UI with an `opacity` or a `tint`, one per
+ * level of the tree as the placements are: the walk is depth first.
+ */
+const tones: TColor[] = [];
+
+/** The colour a box and what is under it are multiplied by: its parent's and its own together. */
+const toneOf = (above: TColor | null, box: TBox, depth: number): TColor | null => {
+    const own = box.ui === null ? null : uiPresentOf(box)?.shade ?? null;
+    if (own === null) {
+        return above;
+    }
+    if (above === null) {
+        return own;
+    }
+    while (tones.length <= depth) {
+        tones.push({ r: 1, g: 1, b: 1, a: 1 });
+    }
+    const here = tones[depth];
+    here.r = above.r * own.r;
+    here.g = above.g * own.g;
+    here.b = above.b * own.b;
+    here.a = above.a * own.a;
+    return here;
+};
+
+/** The tone of the texts of a box: its tone with its texts' colour, one per level of the tree. */
+const inks: TColor[] = [];
+
+const inkedTone = (tone: TColor | null, ink: TColor, depth: number): TColor => {
+    if (tone === null) return ink;
+    while (inks.length <= depth) {
+        inks.push({ r: 1, g: 1, b: 1, a: 1 });
+    }
+    const here = inks[depth];
+    here.r = tone.r * ink.r;
+    here.g = tone.g * ink.g;
+    here.b = tone.b * ink.b;
+    here.a = tone.a * ink.a;
+    return here;
+};
+
+/** What can be drawn as a copy with another colour: what has a `tint` and keeps nothing it runs. */
+const TONED: ReadonlySet<string> = new Set(['sprite', 'text', 'nine-slice', 'tilemap', 'polygon', 'shapes']);
+
+/** The copy each drawing is drawn as under a tone, with a tint of its own, kept between frames. */
+const toned = new WeakMap<object, { copy: TDrawable; tint: TColor }>();
+
+/**
+ * `drawable` with its tint multiplied by `tone`: a copy, refreshed each frame, so the drawing itself
+ * keeps the tint its game gave it. A copy as a view's is (`standInFor`): it belongs where the drawing
+ * does.
+ */
+const tonedCopy = (drawable: TDrawable, tone: TColor): TDrawable => {
+    let kept = toned.get(drawable);
+    if (kept === undefined) {
+        kept = { copy: {} as TDrawable, tint: { r: 1, g: 1, b: 1, a: 1 } };
+        toned.set(drawable, kept);
+        noteStandIn(kept.copy, recordOf(drawable));
+    }
+    const copy = kept.copy as Record<string, unknown>;
+    for (const key in copy) {
+        if (!(key in drawable)) {
+            delete copy[key];
+        }
+    }
+    Object.assign(copy, drawable);
+    const tint = (drawable as { tint: TColor }).tint;
+    kept.tint.r = tint.r * tone.r;
+    kept.tint.g = tint.g * tone.g;
+    kept.tint.b = tint.b * tone.b;
+    kept.tint.a = tint.a * tone.a;
+    copy.tint = kept.tint;
+    return kept.copy;
 };
 
 const placedFlat = new WeakMap<object, TPlacedCollider2d>();
@@ -577,6 +661,11 @@ export const collectDrawables = (
     // The size the pass draws into, for a camera's `spare`: the game's screen when left out, none
     // (`null`) in a view's own walk.
     screen: { width: number; height: number } | null | undefined = undefined,
+    // What multiplies the colour of everything under the boxes above, from a UI's `opacity` and
+    // `tint`, or `null` for nothing.
+    shade: TColor | null = null,
+    // What multiplies the colour of the texts under the boxes above, from a UI's `color`.
+    ink: TColor | null = null,
 ): void => {
     // Before the check for hidden, because a hidden screen is a screen switched off: its picture is
     // still drawn, with nothing in it. The top of the walk is the picture's own, and is not stopped.
@@ -639,7 +728,15 @@ export const collectDrawables = (
     // What is pinned to the screen is drawn at zoom 1, where a pixel of the screen is one of the game.
     const perUnit = pixelsPerUnit(snap, pinned ? null : camera);
     const into = pictureBeingDrawn();
-    for (const record of box.drawables) {
+    const tone = toneOf(shade, box, depth);
+    const boxInk = box.ui === null ? ink : uiInkOf(box);
+    const textTone = boxInk === null ? tone : inkedTone(tone, boxInk, depth);
+    // What the engine draws behind what it holds (its look's background, a control's fill): kept off
+    // its drawables.
+    const extras = box.ui === null ? NO_EXTRAS : uiUnderlaysOf(box);
+    const count = box.drawables.length;
+    for (let at = -extras.length; at < count; at += 1) {
+        const record = at < 0 ? extras[extras.length + at]! : box.drawables[at];
         // A view leaves out what shows its own picture, and does not draw what its filter does not
         // take in; what it keeps whose place hangs on the camera, it draws as a copy of its own (see
         // `standInFor`). What the filter leaves out may still be a mask's shape, which cuts what the
@@ -678,8 +775,11 @@ export const collectDrawables = (
         if (drawable.visible === false) {
             continue;
         }
+        // A UI's opacity and tint, on a copy: what is drawn and what a mask's shape lets through alike.
+        const by = drawable.type === 'text' ? textTone : tone;
+        const toned = by !== null && TONED.has(drawable.type) ? tonedCopy(drawable, by) : drawable;
         if (shapes !== null) {
-            noteShape(masks!, shapes, drawable, view);
+            noteShape(masks!, shapes, toned, view);
             if (!shown || filtered) {
                 continue;
             }
@@ -690,13 +790,17 @@ export const collectDrawables = (
         if (sight !== null && !inSight(drawable, sight)) {
             continue;
         }
-        out.push(drawable);
+        // Under an opacity of none, there is nothing to draw.
+        if (by !== null && by.a <= 0) {
+            continue;
+        }
+        out.push(toned);
         cameraIndex.push(view);
         masks?.levels.push(here);
         pinnedOut?.push(pinned);
         boxesOut?.push(box);
     }
     for (const child of box.children) {
-        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, sights, unlitCamera, screen);
+        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, sights, unlitCamera, screen, tone, boxInk);
     }
 };

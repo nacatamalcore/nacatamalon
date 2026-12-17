@@ -6,6 +6,8 @@ import { useSpawn } from '../src/hooks/spawn/use_spawn';
 import { useSelf } from '../src/hooks/spawn/use_self';
 import { useTransform } from '../src/hooks/transform/use_transform';
 import { useMask } from '../src/hooks/mask/use_mask';
+import { useScreenSpace } from '../src/hooks/camera/use_screen_space';
+import { useUi } from '../src/ui';
 import { fillFrameContext } from '../src/game/loop/fill_frame_context';
 import { pickTargets } from '../src/input/pick_targets';
 import { destroy } from '../src/destroy/destroy';
@@ -358,6 +360,30 @@ describe('a soft mask', () => {
         const first = frame(store).passes[0]!.renderTarget;
         expect(frame(store).passes[0]!.renderTarget).toBe(first);
         expect(renderer.destroyedTextures).toHaveLength(0);
+    });
+});
+
+describe('masks shaped by a UI', () => {
+    it('let through as little as the UI\'s opacity draws its shape', () => {
+        const { store } = createTestGame();
+        startTestScene(store, 'Level', () => {
+            const shape = useSpawn(() => {
+                useScreenSpace();
+                useUi({ width: 20, height: 20, opacity: 0.25 });
+                createSprite({ width: 20, height: 20 });
+            })();
+            const content = useSpawn(() => {
+                useScreenSpace();
+                createSprite({ width: 20, height: 20 });
+            })();
+            useMask({ by: shape, soft: true, showShape: true }).add(content);
+            return createScene();
+        });
+        const ctx = frame(store);
+        // What it keeps, then the picture of its shape, then the screen.
+        const shapePass = ctx.passes[1]!;
+        const alphas = (shapePass.drawables ?? []).map((item) => (item as { tint?: { a: number } }).tint?.a);
+        expect(alphas).toEqual([0.25]);
     });
 });
 

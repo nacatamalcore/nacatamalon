@@ -1,5 +1,7 @@
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { parseUiBind } from '../../ui/bind/ui_bind';
+import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
 import { UV_PROJECTIONS } from '../../geometry/build/project_uvs';
 import { parseRules } from '../../rules/parse_rules';
 import type { TGeometryUvOptions, TUvProjection } from '../../geometry/build/project_uvs';
@@ -852,6 +854,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...(parsePoint(raw.parallax) !== undefined ? { parallax: parsePoint(raw.parallax) } : {}),
                 ...optionalBoolean(raw, 'visible'),
                 ...optionalNumber(raw, 'zIndex'),
+                ...optionalNumber(raw, 'reveal'),
+                ...optionalNumber(raw, 'revealLetters'),
                 ...(material !== undefined ? { material } : {}),
                 ...(uniforms !== undefined ? { uniforms } : {}),
             };
@@ -1283,6 +1287,17 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
             return { type: 'button', id, ...parseButtonOptions(raw) };
         case 'focus-scope':
             return { type: 'focus-scope', id, ...parseFocusScopeOptions(raw) };
+        case 'progress':
+            return { type: 'progress', id, ...parseProgressOptions(raw) };
+        case 'slider':
+            return { type: 'slider', id, ...parseSliderOptions(raw) };
+        case 'selector':
+            return { type: 'selector', id, ...parseSelectorOptions(raw) };
+        case 'bind': {
+            // One that does not say a store, a field and what it writes binds nothing: left out.
+            const bind = parseUiBind(raw);
+            return bind === null ? null : { type: 'bind', id, ...bind };
+        }
         case 'mask': {
             // A rectangle with a number missing is no rectangle, and a mask with neither one nor a
             // shape is kept as it is: it masks nothing until one is given.
@@ -1564,6 +1579,11 @@ const parseBox = (value: unknown, unknowns: TUnknowns): TBoxNode => {
         const component = parseComponent(entry);
         // A box takes part in a UI once: a second `ui` is left out rather than mixed into the first.
         // Nor is it a button, nor a group of buttons, twice.
+        // One control at most: a second, of any kind, is left out.
+        const control = (type: string): boolean => type === 'progress' || type === 'slider' || type === 'selector';
+        if (component !== null && control(component.type) && components.some((kept) => control(kept.type))) {
+            continue;
+        }
         if (component !== null && (component.type === 'ui' || component.type === 'button' || component.type === 'focus-scope') && components.some((kept) => kept.type === component.type)) {
             continue;
         }

@@ -80,6 +80,17 @@ export type TText = {
      */
     visible?: boolean;
     /**
+     * How much of it is shown, `0` to `1`, in the order it is read: a dialogue that appears letter by
+     * letter. It is laid out with all its words all the same, so nothing moves as it comes. Omitted
+     * is all of it. Experimental.
+     */
+    reveal?: number;
+    /**
+     * How many of its characters are shown, the first ones, over `reveal`: spaces count as the
+     * letters do. Omitted is all of them. Experimental.
+     */
+    revealLetters?: number;
+    /**
      * An effect of its own, from `createMaterial`. Omitted is the built-in shader.
      *
      * It is carried by every letter, and every letter carries the **same** one, so a title with an

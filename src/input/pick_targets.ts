@@ -1,4 +1,5 @@
 import { createFrameContext } from '../game/loop/create_frame_context';
+import { standingInFor } from '../box/drawable_owner';
 import { fillFrameContext } from '../game/loop/fill_frame_context';
 import { spriteSize, unapplyView2d } from '../render/shared';
 import { textBlockSize, textOfGlyph } from '../gameobjects/text/expand_text';
@@ -162,7 +163,11 @@ export const textPointAt = (store: TRuntimeStore, text: TText, screen: { x: numb
     const cameraIndex = masked?.cameraIndex ?? screenPass.cameraIndex ?? [];
 
     // Its letters are seen through its scene's camera: the first one found says which.
-    const first = drawables.findIndex((drawable) => textOfGlyph(drawable) === text);
+    const first = drawables.findIndex((drawable) => {
+        const of = textOfGlyph(drawable);
+        // Drawn as a copy (with a UI's colour) or as itself.
+        return of !== undefined && (of === text || standingInFor(of) === text);
+    });
     if (first === -1) {
         return null;
     }
@@ -370,13 +375,16 @@ const hitsAt = (
 ): Array<TPointerPicture> => {
     const hits: Array<TPointerPicture> = [];
     const tested = new Set<TText | TNineSlice>();
+    // What is drawn as a copy (with a UI's colour, or by a view) is touched as the drawing itself: the
+    // one its listeners are kept by. Measured as the copy, which is placed where it is.
+    const original = <T extends object>(drawn: T): T => (standingInFor(drawn) as T | undefined) ?? drawn;
 
     // Back to front: what was painted last is on top.
     for (let i = drawables.length - 1; i >= 0; i--) {
         // The engine's own (a focus frame): the pointer goes through it, drawn as itself or as the
         // pieces of a set of shapes.
         const drawn = drawables[i]!;
-        if (isUnpickable(drawn) || isUnpickable(shapesOfDrawn(drawn) ?? drawn)) {
+        if (isUnpickable(original(drawn)) || isUnpickable(original(shapesOfDrawn(drawn) ?? drawn))) {
             continue;
         }
         // What a mask keeps out is not drawn there, so it is not touched there either.
@@ -389,31 +397,31 @@ const hitsAt = (
 
         const text = textOfGlyph(drawables[i]);
         if (text !== undefined) {
-            if (tested.has(text)) {
+            if (tested.has(original(text))) {
                 continue;
             }
-            tested.add(text);
+            tested.add(original(text));
             if (text.destroyed) {
                 continue;
             }
             const { width, height } = textBlockSize(text);
             if (isOnPicture(text, width, height, TOP_LEFT, world.x, world.y)) {
-                hits.push(text);
+                hits.push(original(text));
             }
             continue;
         }
 
         const panel = nineSliceOfPiece(drawables[i]);
         if (panel !== undefined) {
-            if (tested.has(panel)) {
+            if (tested.has(original(panel))) {
                 continue;
             }
-            tested.add(panel);
+            tested.add(original(panel));
             if (panel.destroyed) {
                 continue;
             }
             if (isOnPicture(panel, panel.width, panel.height, CENTRE, world.x, world.y)) {
-                hits.push(panel);
+                hits.push(original(panel));
             }
             continue;
         }
@@ -425,7 +433,7 @@ const hitsAt = (
             const { bounds } = drawables[i] as { bounds?: { x: number; y: number; width: number; height: number } };
             // Nothing drawn this frame is nowhere to be touched.
             if (!set.destroyed && bounds !== undefined && shapesCover(set, world.x, world.y, bounds)) {
-                hits.push(set);
+                hits.push(original(set));
             }
             continue;
         }
@@ -444,7 +452,7 @@ const hitsAt = (
         }
         const { width, height } = spriteSize(sprite);
         if (isOnPicture(sprite, width, height, CENTRE, world.x, world.y)) {
-            hits.push(sprite);
+            hits.push(original(sprite));
         }
     }
 

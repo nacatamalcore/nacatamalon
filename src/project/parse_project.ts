@@ -127,5 +127,6 @@ export const parseProject = (value: unknown): TProjectSettings => {
         physicsLayers: cleanLayerNames(raw.physicsLayers),
         actionsPersist: asOneOf(raw.actionsPersist, ['none', 'localStorage', 'indexedDb'] as const, DEFAULT_PROJECT_SETTINGS.actionsPersist),
         post: normalizePostChain(raw.post),
+        ...(typeof raw.uiTheme === 'string' && raw.uiTheme.trim() !== '' ? { uiTheme: raw.uiTheme.trim() } : {}),
     };
 };

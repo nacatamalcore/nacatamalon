@@ -1,5 +1,7 @@
 import { createGameHandle } from './create_game_handle';
 import { uiNoticesOf } from '../../ui/ui_notices';
+import { previewUiState, uiStyleNamesOf, uiStyleSourceOf } from '../../ui/theme/style_ui';
+import { replaceUiThemeDoc } from '../../ui/theme/ui_theme';
 import { getAudioManager, startSoundLog } from '../../audio';
 import { loadHostScene } from '../../scene/load_host_scene';
 import type { TEditorHandle } from './t_editor_handle';
@@ -154,6 +156,10 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         },
         getSafeInsets: () => store.get('viewport').safeInsets,
         uiNotices: (box) => uiNoticesOf(box),
+        previewUiState: (box, state) => previewUiState(box, state),
+        uiStyleSource: (box, key) => uiStyleSourceOf(box, key),
+        uiStyleNames: (box) => uiStyleNamesOf(box),
+        updateUiTheme: (src, doc) => replaceUiThemeDoc(store, src, doc),
         setViewportLayers: (layers) => store.setState('viewport', { layers }),
         getViewportLayers: () => store.get('viewport').layers,
         capture: (options) => captureScreen(store, options),

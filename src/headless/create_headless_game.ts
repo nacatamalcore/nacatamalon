@@ -5,6 +5,7 @@ import { cleanGameOptions } from '../game/bootstrap/clean_gameoptions';
 import { createFrameContext, fillFrameContext } from '../game/loop';
 import { advanceFrame } from '../game/loop/tick';
 import { installPostChain, normalizePostChain } from '../post';
+import { giveUiTheme, loadedUiThemes } from '../ui/theme/ui_theme';
 import { registerScene, startScene } from '../scene';
 import { createRuntimeStore } from '../store';
 import { pendingWorkOf } from '../loaders/pending_work';
@@ -125,6 +126,8 @@ export const createHeadlessGame = (options: THeadlessGameOptions): THeadlessGame
     if (config.post !== undefined && config.post.length > 0) {
         installPostChain(store, normalizePostChain(config.post));
     }
+    // The UIs' theme, as a game in a page gives it: before any scene.
+    if (config.uiTheme !== undefined) giveUiTheme(store, config.uiTheme);
     for (const [name, scene] of Object.entries(scenes)) {
         registerScene(store, name, scene);
     }
@@ -291,23 +294,33 @@ export const createHeadlessGame = (options: THeadlessGameOptions): THeadlessGame
             saysMilliseconds('loaded', 'timeout', timeout, LONGEST_LOADED_WAIT, store);
             const until = Date.now() + timeout * 1000;
             const scenesNow = () => store.get('world').scenes;
-            const loading = () => scenesNow().flatMap((scene) => scene.loads).filter((load) => load.status === 'loading');
+            // The UIs' themes too, and the pictures they asked for (a panel's background): the game's,
+            // in no scene's loads.
+            const loading = () => [
+                ...scenesNow().flatMap((scene) => scene.loads),
+                ...loadedUiThemes(store).values(),
+                ...store.get('assets').textures.values(),
+            ].filter((load) => load.status === 'loading');
             // The files, and the work a scene started without waiting for it (a physics world
             // compiling its engine): a page lets that land between frames, and here there are none.
             const busy = () => loading().length > 0 || scenesNow().some((scene) => pendingWorkOf(scene).length > 0);
-            while (!destroyed && busy()) {
-                if (Date.now() > until) {
-                    const what = loading().map((load) => (load as { src?: string }).src || 'a file');
-                    throw new Error(`[NacatamalOn] headless game: still loading after ${timeout} seconds: ${what.join(', ') || 'a physics world'}.`);
+            // Until a picture asks for nothing more: what has come may ask for more as it is drawn (a
+            // theme that arrives names a background image, and a font).
+            for (;;) {
+                while (!destroyed && busy()) {
+                    if (Date.now() > until) {
+                        const what = loading().map((load) => (load as { src?: string }).src || 'a file');
+                        throw new Error(`[NacatamalOn] headless game: still loading after ${timeout} seconds: ${what.join(', ') || 'a physics world'}.`);
+                    }
+                    await turn();
                 }
+                // One more turn, for what the work that just settled goes on to do (bodies put into
+                // the world as it opens).
                 await turn();
-            }
-            // One more turn, for what the work that just settled goes on to do (bodies put into
-            // the world as it opens).
-            await turn();
-            // And a picture, so a text whose font has just arrived is measured and shows in drawn().
-            if (!destroyed) {
+                // And a picture, so a text whose font has just arrived is measured and shows in drawn().
+                if (destroyed) return;
                 redraw();
+                if (!busy()) return;
             }
         },
         capture: (options) => {

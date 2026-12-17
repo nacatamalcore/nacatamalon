@@ -3,6 +3,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHeadlessGame } from '../src/headless';
+import { useButton, useUi } from '../src/ui';
+import { useScreenSpace } from '../src/hooks/camera/use_screen_space';
+import { getActiveBox } from '../src/store/active_box';
+import type { TBox } from '../src/box';
 import { createScene } from '../src/scene/create_scene';
 import { createSprite } from '../src/gameobjects/sprite/create_sprite';
 import { createText } from '../src/gameobjects/text/create_text';
@@ -145,6 +149,91 @@ describe('a game with no browser', () => {
         game.run(2);
         expect(() => game.run(5)).toThrow('the floor gave way');
         said.mockRestore();
+    });
+
+    it('gives its UIs the theme it is asked for', () => {
+        let button!: TBox;
+        function Menu() {
+            useSpawn(() => {
+                useScreenSpace();
+                useUi({ direction: 'row' });
+                useSpawn(() => {
+                    useUi();
+                    button = getActiveBox()!;
+                    createText({ text: 'GO' });
+                    useButton();
+                })();
+            })();
+            return createScene();
+        }
+        const game = make({ width: 64, height: 64, scenes: { Menu }, uiTheme: 'nacatamalon:default' });
+        game.run(1);
+        // The engine's own theme's button: 6 at its sides.
+        expect(button.ui!.padding.left).toBe(6);
+    });
+
+    it('waits for its UIs\' theme file when asked whether it has loaded', async () => {
+        // A theme that takes its time to come.
+        const real = globalThis.fetch;
+        const slow = spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (String(input).endsWith('main.theme')) {
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                return new Response(JSON.stringify({ styles: { panel: { padding: 12 } } }));
+            }
+            return real(input, init);
+        }) as unknown as typeof fetch);
+        try {
+            let panel!: TBox;
+            function Menu() {
+                useSpawn(() => {
+                    useScreenSpace();
+                    useUi({ style: 'panel' });
+                    panel = getActiveBox()!;
+                })();
+                return createScene();
+            }
+            const game = createHeadlessGame({ width: 64, height: 64, scenes: { Menu }, uiTheme: 'https://example.test/main.theme' });
+            await game.loaded();
+            game.run(1);
+            expect(panel.ui!.padding.left).toBe(12);
+            // Gone before the spy is: the game puts back the fetch it found, which is the spy.
+            game.destroy();
+        } finally {
+            slow.mockRestore();
+        }
+    });
+
+    it('waits for what its UIs\' theme asks for once it comes', async () => {
+        const real = globalThis.fetch;
+        let delivered = false;
+        const slow = spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+            const src = String(input);
+            if (src.endsWith('main.theme')) {
+                await new Promise((resolve) => setTimeout(resolve, 30));
+                return new Response(JSON.stringify({ styles: { panel: { backgroundImage: 'https://example.test/panel.png' } } }));
+            }
+            if (src.endsWith('panel.png')) {
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                delivered = true;
+                return new Response(encodePng(createPixels(8, 8)).slice().buffer as ArrayBuffer);
+            }
+            return real(input, init);
+        }) as unknown as typeof fetch);
+        try {
+            function Menu() {
+                useSpawn(() => {
+                    useScreenSpace();
+                    useUi({ style: 'panel', width: 20, height: 20 });
+                })();
+                return createScene();
+            }
+            const game = createHeadlessGame({ width: 64, height: 64, scenes: { Menu }, uiTheme: 'https://example.test/main.theme' });
+            await game.loaded();
+            expect(delivered).toBe(true);
+            game.destroy();
+        } finally {
+            slow.mockRestore();
+        }
     });
 
     it('says nothing of a font still on its way when the game goes', async () => {

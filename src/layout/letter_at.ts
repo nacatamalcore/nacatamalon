@@ -2,6 +2,7 @@ import { ownerOfDrawable } from '../box/drawable_owner';
 import { textPointAt } from '../input/pick_targets';
 import { layoutOfText } from './measure_text';
 import type { TText } from '../gameobjects/text/types/t_text';
+import { revealEndOf } from '../gameobjects/text/expand_text';
 
 /**
  * A letter of a text, as `letterAt` finds it under a point.
@@ -74,7 +75,10 @@ export const letterAt = (text: TText, at: { screenX: number; screenY: number }):
         return null;
     }
 
+    // A text being revealed has only the letters shown: one still to come is not under the pointer.
+    const upTo = revealEndOf(text, layout);
     for (const placement of layout.placements) {
+        if (placement.index >= upTo) continue;
         if (placement.line === line && point.x >= placement.cellX && point.x < placement.cellX + placement.cellWidth) {
             const char = String.fromCodePoint(text.text.codePointAt(placement.index)!);
             // A font may draw a space as a blank letter of its own: it is still not one.

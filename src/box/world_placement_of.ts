@@ -3,7 +3,7 @@ import { placementOf } from './placement_of';
 import type { TBox } from './types/t_box';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import { anchorShiftOf } from './anchor_screen';
-import { uiCornerOf, uiDrawableShift, uiPlace2d } from '../ui/ui_place';
+import { uiDrawableShift, uiPlace2d, uiUnplace } from '../ui/ui_place';
 import type { TDrawable } from '../gameobjects/types';
 
 const identity = (): TTransform2d => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
@@ -94,12 +94,12 @@ export const localPositionFrom = (box: TBox, world: { x: number; y: number }): {
     const cos = Math.cos(-frame.rotation);
     const sin = Math.sin(-frame.rotation);
     // Turned back and then unscaled, which is the composition above read backwards, in that order;
-    // then the corner a UI's layout puts it at taken away, as it is added before its own placement.
-    const corner = uiCornerOf(box);
-    return {
-        x: (dx * cos - dy * sin) / (frame.scaleX === 0 ? 1 : frame.scaleX) - (corner?.x ?? 0),
-        y: (dx * sin + dy * cos) / (frame.scaleY === 0 ? 1 : frame.scaleY) - (corner?.y ?? 0),
+    // then what a UI puts before its own placement taken away: its layout's corner, its presentation.
+    const inParent = {
+        x: (dx * cos - dy * sin) / (frame.scaleX === 0 ? 1 : frame.scaleX),
+        y: (dx * sin + dy * cos) / (frame.scaleY === 0 ? 1 : frame.scaleY),
     };
+    return box.ui === null ? inParent : uiUnplace(box, inParent);
 };
 
 /**

@@ -137,7 +137,7 @@ describe('the tools door', () => {
             // the image. A game only reads one.
             'serializeAtlasDoc', 'emptyAtlasDoc', 'atlasDocFrames',
             // The same for maps and palettes, and a model's tree of pieces for bringing it in.
-            'serializeTilemapDoc', 'emptyTilemapDoc', 'serializePaletteDoc', 'emptyPaletteDoc', 'readGltfNodes',
+            'serializeTilemapDoc', 'serializeUiThemeDoc', 'emptyTilemapDoc', 'serializePaletteDoc', 'emptyPaletteDoc', 'readGltfNodes',
             // Where a store came from: an editor labels it, a game never asks.
             'isProvisionalStore',
             // An effect's: saving and starting one, and what an editor measures and draws around it.

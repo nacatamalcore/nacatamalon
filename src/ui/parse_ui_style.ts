@@ -72,6 +72,22 @@ const numberOf = (value: unknown): number | undefined => {
     return isNumber(number) ? number : undefined;
 };
 
+/** A point of a rectangle as a file may write it: `{ x, y }`, two numbers, or the same as text (`"0.5 1"`). */
+const pivotOf = (value: unknown): { x: number; y: number } | undefined => {
+    if (typeof value === 'string') {
+        return pivotOf(value.trim().split(/[\s,]+/).map(Number));
+    }
+    if (Array.isArray(value)) {
+        return value.length === 2 && value.every(isNumber) ? { x: value[0], y: value[1] } : undefined;
+    }
+    if (typeof value === 'object' && value !== null) {
+        const x = numberOf((value as Record<string, unknown>).x);
+        const y = numberOf((value as Record<string, unknown>).y);
+        return x !== undefined && y !== undefined ? { x, y } : undefined;
+    }
+    return undefined;
+};
+
 /** A colour as a file may write it: CSS text (`"#ffcc00"`, `"white"`), a number, or `{ r, g, b, a }`. */
 export const colorOf = (value: unknown): TColorOption | undefined => {
     if (typeof value === 'string') return value.trim() === '' ? undefined : value.trim();
@@ -139,5 +155,34 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     const wheelSpeed = numberOf(raw.scrollWheelSpeed);
     if (wheelSpeed !== undefined) style.scrollWheelSpeed = Math.max(0, wheelSpeed);
     if (raw.pictureDrag === 'picture' || raw.pictureDrag === 'across') style.pictureDrag = raw.pictureDrag;
+    for (const key of ['offsetX', 'offsetY', 'rotation'] as const) {
+        const value = numberOf(raw[key]);
+        if (value !== undefined) style[key] = value;
+    }
+    const scale = numberOf(raw.scale);
+    if (scale !== undefined) style.scale = scale;
+    const opacity = numberOf(raw.opacity);
+    if (opacity !== undefined) style.opacity = Math.min(1, Math.max(0, opacity));
+    const pivot = pivotOf(raw.pivot);
+    if (pivot !== undefined) style.pivot = pivot;
+    const tint = colorOf(raw.tint);
+    if (tint !== undefined) style.tint = tint;
+    for (const key of ['style', 'theme', 'backgroundImage', 'font'] as const) {
+        const value = raw[key];
+        if (typeof value === 'string' && value.trim() !== '') style[key] = value.trim();
+    }
+    for (const key of ['background', 'borderColor', 'color', 'fill', 'knob'] as const) {
+        const color = colorOf(raw[key]);
+        if (color !== undefined) style[key] = color;
+    }
+    for (const key of ['border', 'radius', 'fontSize', 'knobSize'] as const) {
+        const value = numberOf(raw[key]);
+        if (value !== undefined) style[key] = Math.max(0, value);
+    }
+    const slice = raw.backgroundSlice;
+    const sides = typeof slice === 'string' ? slice.trim().split(/[\s,]+/).map(Number) : slice;
+    if (isNumber(sides)) style.backgroundSlice = Math.max(0, sides);
+    else if (Array.isArray(sides) && sides.length === 1 && isNumber(sides[0])) style.backgroundSlice = Math.max(0, sides[0]);
+    else if (Array.isArray(sides) && sides.length === 4 && sides.every(isNumber)) style.backgroundSlice = sides.map((side) => Math.max(0, side)) as unknown as [number, number, number, number];
     return style;
 };

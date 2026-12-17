@@ -22,6 +22,7 @@ import { watchPage } from './watch_page';
 import { VERSION } from "../../version";
 import { settleCapture } from "../capture";
 import { windowOf } from "../../DOM/window_of";
+import { giveUiTheme } from "../../ui/theme/ui_theme";
 import type { TRendererBackend } from "../../render/interface";
 
 /**
@@ -223,6 +224,9 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
             if (askedChain !== undefined && askedChain.length > 0) {
                 installPostChain(runtime, normalizePostChain(askedChain));
             }
+            // The UIs' theme, asked for now so it has come by the time the first UI is laid out.
+            const uiTheme = (cleanedOptions as TGameConfig).uiTheme;
+            if (uiTheme !== undefined) giveUiTheme(runtime, uiTheme);
 
             // The object's keys are the names. The same door any later registration goes through.
             for (const [name, scene] of Object.entries(scenes)) {

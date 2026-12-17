@@ -49,6 +49,18 @@ describe('letterAt', () => {
         expect(text.text[3]).toBe('C');
     });
 
+    it('finds none of the letters a text being revealed still hides', () => {
+        const { text } = level('AB CD');
+        text.revealLetters = 1;
+        expect(letterAt(text, at(14, 24))).toEqual({ index: 0, char: 'A', line: 0 });
+        expect(letterAt(text, at(23, 24))).toBeNull();
+        text.revealLetters = undefined;
+        text.reveal = 0.6;
+        expect(letterAt(text, at(39, 24))).toBeNull();
+        text.reveal = 1;
+        expect(letterAt(text, at(39, 24))).toEqual({ index: 3, char: 'C', line: 0 });
+    });
+
     it('is null on a space, between two letters, and outside the text', () => {
         const { text } = level('AB CD');
 

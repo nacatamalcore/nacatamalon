@@ -126,6 +126,7 @@ export const cleanGameOptions = (game_options: TGameOptions ) => {
         contextMenu,
         debug,
         post,
+        ...(typeof game_options.uiTheme === 'string' && game_options.uiTheme !== '' ? { uiTheme: game_options.uiTheme } : {}),
         style,
         banner,
         splash,

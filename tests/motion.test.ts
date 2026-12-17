@@ -16,6 +16,8 @@ import { createTestGame, startTestScene } from './helpers/test_game';
 import { newPostEffect } from '../src/post/new_post_effect';
 import { createSprite } from '../src/gameobjects/sprite/create_sprite';
 import type { TBox } from '../src/box';
+import { attachUi } from '../src/ui/layout_ui';
+import type { TUi } from '../src/ui';
 import type { TMotionDoc, TMotionHandle } from '../src/motion';
 import type { TSoundAttachment, TSoundHandle } from '../src/audio';
 
@@ -502,6 +504,29 @@ describe('a motion shown at a moment by an editor', () => {
         expect(crate.transform!.x).toBe(0);
         expect(root.camera2d!.zoom).toBe(1);
         expect(endMotionPreview(store)).toBe(0);
+    });
+
+    it('moves a UI box\'s presentation its style has not given yet, and takes it away again after', () => {
+        const { store } = createTestGame();
+        let ui!: TUi;
+        startTestScene(store, 'Level', () => {
+            const box = getActiveBox()!;
+            box.id = 'menu';
+            ui = attachUi(box, { width: 10 }, 'menu-ui');
+            return createScene();
+        });
+        const doc = motion({
+            tracks: [
+                { box: 'menu', component: 'menu-ui', path: 'style.scale', keys: [{ t: 0, v: 0.5 }, { t: 1, v: 1.5 }] },
+                { box: 'menu', component: 'menu-ui', path: 'scrollY', keys: [{ t: 0, v: 0 }, { t: 1, v: 4 }] },
+            ],
+        });
+        expect(previewMotion(store, doc, 0.5).problems).toEqual([]);
+        expect(ui.style.scale).toBe(1);
+        expect(ui.scrollY).toBe(2);
+        endMotionPreview(store);
+        expect('scale' in ui.style).toBe(false);
+        expect(ui.style).toEqual({ width: 10 });
     });
 
     it('moves a screen effect by its name, and a picture\'s uniform that only its material had', () => {

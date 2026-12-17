@@ -1,0 +1,129 @@
+import type { TBox } from '../../../box/types/t_box';
+
+/**
+ * Which way a bar fills: from the left (`'ltr'`), the right (`'rtl'`), the bottom (`'up'`) or the top
+ * (`'down'`).
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiFillDirection = 'ltr' | 'rtl' | 'up' | 'down';
+
+/**
+ * How a progress bar is: how full and which way it fills. Change them at any time on its handle.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TProgressOptions = {
+    /** How much of `max` it is. Default `0`. */
+    value?: number;
+    /** What full is. Default `1`. */
+    max?: number;
+    /** Which way it fills. Default `'ltr'`. */
+    direction?: TUiFillDirection;
+};
+
+/**
+ * A progress bar (`useProgress`): its options, and how full it is.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TProgressHandle = {
+    readonly box: TBox;
+    readonly options: TProgressOptions;
+    /** How full it is, `0` to `1`. */
+    readonly ratio: number;
+};
+
+/**
+ * How a slider is: between what, by what steps and which way. Change them at any time on its handle.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSliderOptions = {
+    /** Where it starts. Default `min`. */
+    value?: number;
+    /** Its least. Default `0`. */
+    min?: number;
+    /** Its most. Default `1`. */
+    max?: number;
+    /**
+     * The steps it goes by, dragged or moved with `ui-left` and `ui-right`. Default `0`: any value
+     * dragged, and a tenth of the way with the keys.
+     */
+    step?: number;
+    /** Which way it grows: from the left (`'ltr'`, the default) or from the right (`'rtl'`). */
+    direction?: 'ltr' | 'rtl';
+    /** Whether it cannot be moved. Default `false`. */
+    disabled?: boolean;
+};
+
+/**
+ * A slider (`useSlider`): its value, changed by the player or by the game, and who hears it change.
+ * The box tells the report `change` too, with `{ value }`.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSliderHandle = {
+    readonly box: TBox;
+    readonly options: TSliderOptions;
+    /** Its value: set it to move it, kept between `min` and `max`, on a step. */
+    value: number;
+    /** Calls `listener` whenever the player changes it. Returns what stops it. */
+    onChange: (listener: (value: number) => void) => () => void;
+};
+
+/**
+ * How a selector is: what it chooses from and which it shows. Change them at any time on its handle.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSelectorOptions = {
+    /** What it chooses from, as words. */
+    choices: string[];
+    /** The one it shows. Default `0`. */
+    index?: number;
+    /** Whether going past the last comes back to the first. Default `true`. */
+    wrap?: boolean;
+    /** Whether it shows arrows around the choice (`◀ Normal ▶`). Default `true`. */
+    arrows?: boolean;
+    /** Whether it cannot be changed. Default `false`. */
+    disabled?: boolean;
+};
+
+/**
+ * A selector (`useSelector`): the choice it shows, changed by the player or by the game. The box tells
+ * the report `change` too, with `{ index, value }`.
+ *
+ * @category UI
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSelectorHandle = {
+    readonly box: TBox;
+    readonly options: TSelectorOptions;
+    /** Which of its choices it shows: set it to show another. */
+    index: number;
+    /** The choice it shows. */
+    readonly value: string;
+    /** Calls `listener` whenever the player changes it. Returns what stops it. */
+    onChange: (listener: (index: number, value: string) => void) => () => void;
+};

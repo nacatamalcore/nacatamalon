@@ -144,6 +144,11 @@ export type TProjectSettings = {
      */
     post: TPostChain;
     /**
+     * The `.theme` file every UI of the game looks as unless it names its own. Absent: none. See
+     * `TGameOptions.uiTheme`.
+     */
+    uiTheme?: string;
+    /**
      * Which scene the game starts on, by name. Empty means nobody has decided yet: better than
      * quietly starting whichever sorts first, which is impossible to debug later.
      */

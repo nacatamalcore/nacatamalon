@@ -1,3 +1,6 @@
+import { playUiSound } from './theme/ui_sounds';
+import { UI_DISABLED, UI_FOCUSED, UI_HOVER, UI_PRESSED, UI_SELECTED } from './ui_states';
+import { uiLookColor, uiLookNumber } from './theme/style_ui';
 import type { TBox } from '../box/types/t_box';
 import type { TRuntimeStore } from '../store';
 import { withActiveBox, withActiveGame } from '../store';
@@ -15,6 +18,7 @@ import type { TActionDef } from '../input/actions/types/t_action';
 import type { TPointerInfo } from '../input/types/t_pointer';
 import { isCancelledRelease } from '../input/create_pointer';
 import { rootOf } from '../box/root_of';
+import { gameOfBox } from '../box/box_game';
 import { isSceneStopped } from '../scene/stopped_scenes';
 import { scrollBoxToShow, scrollDragOf, uiDrawnAfter, uiListens, uiPointOn, uiScreenRect, uiShown, uiWithin } from './layout_ui';
 import type { TButtonHandle, TButtonOptions, TButtonPress, TFocusScopeHandle, TFocusScopeOptions, TUiDirection } from './types/t_button';
@@ -450,14 +454,19 @@ const moveFocus = (focus: TFocus, button: TButton | null, visible: boolean): voi
             }
             return;
         }
-        if (focus.visible) scrollBoxToShow(button.box, SHOW_DURATION);
+        if (focus.visible) {
+            scrollBoxToShow(button.box, SHOW_DURATION);
+            // Heard moving only where it is seen moving: a click focuses without a sound.
+            playUiSound(focus.store, button.box, 'focus');
+        }
         tell(button.focus, undefined);
         report(button.box, 'focus', undefined);
     }
 };
 
 /** Presses a button: turns it on or off when it stays pressed, and tells who listens. */
-const pressButton = (button: TButton, by: TButtonPress['by']): void => {
+const pressButton = (store: TRuntimeStore, button: TButton, by: TButtonPress['by']): void => {
+    playUiSound(store, button.box, 'press');
     if (button.options.toggle === true) {
         button.options.selected = button.options.selected !== true;
     }
@@ -497,7 +506,12 @@ const hearPointer = (store: TRuntimeStore, focus: TFocus, button: TButton): void
     const box = button.box;
     button.offs.push(pointer.on('down', box, (info: TPointerInfo) => {
         // The main button presses: the right one opens a menu, the middle one pans.
-        if (info.button !== 'main' || focus.buttons.get(box) !== button || button.options.disabled === true) return;
+        if (info.button !== 'main' || focus.buttons.get(box) !== button) return;
+        if (button.options.disabled === true) {
+            // Heard to be no use, when its theme says how.
+            if (pointerOn(store, focus, button, info)) playUiSound(store, box, 'disabled');
+            return;
+        }
         if (!pointerOn(store, focus, button, info)) return;
         button.pressers.add(info.pointerId);
         // Its own press: nothing under it is clicked by it.
@@ -517,7 +531,7 @@ const hearPointer = (store: TRuntimeStore, focus: TFocus, button: TButton): void
         if (!pointer.holdsPress(info.pointerId, box)) return;
         // Taken back by the system (a gesture of the browser's): no press.
         if (isCancelledRelease(info) || info.button !== 'main' || button.options.disabled === true || scrollDragOf(store, info.pointerId)) return;
-        if (pointerOn(store, focus, button, info)) pressButton(button, 'pointer');
+        if (pointerOn(store, focus, button, info)) pressButton(store, button, 'pointer');
     }));
 };
 
@@ -573,8 +587,9 @@ const drawRing = (store: TRuntimeStore, button: TButton, on: boolean): void => {
 
 /** Fits a focus frame to its button as it is laid out now, drawn around it or inside its edge. */
 const fitRing = (button: TButton, ring: TRing, ui: NonNullable<TBox['ui']>): void => {
-    const size = Math.max(0, button.options.focusRingSize ?? 1);
-    const fill = ringColor(button.options.focusRingColor);
+    // Its own options over its theme's look for it.
+    const size = Math.max(0, button.options.focusRingSize ?? uiLookNumber(button.box, 'ringSize') ?? 1);
+    const fill = button.options.focusRingColor !== undefined ? ringColor(button.options.focusRingColor) : uiLookColor(button.box, 'ringColor') ?? 0xffffff;
     const { width, height } = ui;
     // Around it, or inside its edge when it clips what it holds: drawn outside, it would be cut away.
     const clips = ui.style.overflow === 'clip' || ui.style.overflow === 'scroll';
@@ -605,6 +620,49 @@ const fitRing = (button: TButton, ring: TRing, ui: NonNullable<TBox['ui']>): voi
 };
 
 /**
+ * The buttons an editor shows focused (`previewUiState`), and those it just stopped showing so: their
+ * frame drawn though nothing has the focus, and hidden again once.
+ */
+const ringPreviews = new WeakMap<TRuntimeStore, Map<TBox, boolean>>();
+/** The boxes whose preview is let go with them: a cleanup each, once. */
+const ringCleanups = new WeakSet<TBox>();
+
+/**
+ * The buttons of a game shown focused by an editor, for a test.
+ *
+ * @internal
+ */
+export const uiRingPreviewsOf = (store: TRuntimeStore): ReadonlyMap<TBox, boolean> | undefined => ringPreviews.get(store);
+
+/**
+ * Draws a button's focus frame while an editor shows it focused, also in a scene only shown, where
+ * nothing ever has the focus; `false` hides it again. Kept by its game, and let go with it.
+ *
+ * @internal
+ */
+export const previewUiRing = (box: TBox, on: boolean): void => {
+    const game = gameOfBox(box);
+    if (game === undefined) return;
+    let shown = ringPreviews.get(game);
+    if (shown === undefined) {
+        if (!on) return;
+        shown = new Map();
+        ringPreviews.set(game, shown);
+    }
+    if (on) {
+        // Once a box, however many times it is shown focused and let go.
+        if (!ringCleanups.has(box)) {
+            ringCleanups.add(box);
+            const kept = shown;
+            box.cleanups.push(() => kept.delete(box));
+        }
+        shown.set(box, true);
+    } else if (shown.has(box)) {
+        shown.set(box, false);
+    }
+};
+
+/**
  * The focus frames as the focus is now, fitted to their buttons as the layout left them, just before
  * the picture is drawn: a focus moved after the focus's step (from an update) and a button that
  * changed size since are drawn right in the same picture.
@@ -620,6 +678,18 @@ export const fitUiRings = (store: TRuntimeStore): void => {
         // Nothing to hide on one that never had a frame.
         if (!on && button.ring === null) continue;
         drawRing(store, button, on);
+    }
+    // After the focus's own: a button shown focused on purpose has its frame whatever has the focus.
+    const previewed = ringPreviews.get(store);
+    if (previewed === undefined) return;
+    for (const [box, shown] of [...previewed]) {
+        const button = buttonOfBox.get(box);
+        if (box.destroyed || button === undefined) {
+            previewed.delete(box);
+            continue;
+        }
+        drawRing(store, button, shown && button.options.focusRing !== 'none');
+        if (!shown) previewed.delete(box);
     }
 };
 
@@ -667,6 +737,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     const gone = [...focus.open].filter(([box]) => !shownNow.has(box)).sort(([a], [b]) => (uiDrawnAfter(store, a, b) ? -1 : uiDrawnAfter(store, b, a) ? 1 : 0));
     for (const [box, was] of gone) {
         focus.open.delete(box);
+        if (!box.destroyed) playUiSound(store, box, 'close');
         // A window still shown that came while the focus was in this one goes back where this one would.
         for (const other of focus.open.values()) {
             if (other.within === box || (other.button !== null && uiWithin(other.button.box, box))) {
@@ -687,6 +758,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     }
     for (const box of shownNow) {
         if (focus.open.has(box)) continue;
+        playUiSound(store, box, 'open');
         // Already inside it (a click on it before this frame's step): it goes back where the focus
         // was before that, and keeps the button clicked.
         const inside = focus.focused !== null && uiWithin(focus.focused.box, box);
@@ -757,7 +829,9 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
             focus.visible = true;
             scrollBoxToShow(focus.focused.box, SHOW_DURATION);
         } else if (canTake(store, focus.focused, current)) {
-            move(store, focus, direction, current);
+            // A control that takes the direction itself (a slider, a selector) keeps the focus.
+            const steer = steerers.get(focus.focused.box);
+            if (steer === undefined || !steer(direction)) move(store, focus, direction, current);
         }
         // Taken by the UI only when a button has the focus to move: a menu not shown leaves the keys.
         if (focus.focused !== null) focus.took = true;
@@ -778,7 +852,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
             focus.took = true;
             focus.visible = true;
             button.accepting = true;
-            pressButton(button, 'action');
+            pressButton(store, button, 'action');
         }
     }
     if (focus.focused !== null && focus.focused.accepting && !actions.isDown('ui-accept')) {
@@ -872,19 +946,35 @@ const block = (store: TRuntimeStore, focus: TFocus): void => {
 };
 
 /**
+ * The boxes whose button a control (a slider, a selector) made for itself: written down as the
+ * control, never as a `button` of its own, until one is given to it.
+ */
+const controlButtons = new WeakSet<TBox>();
+
+/**
+ * Whether a box's button is the one its control made, not one given to it.
+ *
+ * @internal
+ */
+export const isUiControlButton = (box: TBox): boolean => controlButtons.has(box);
+
+/**
  * Makes a box with `ui` a button for the focus and the pointer.
  *
  * @internal
  */
-export const attachButton = (store: TRuntimeStore, box: TBox, options: TButtonOptions, id: string = nanoId()): TButtonHandle => {
+export const attachButton = (store: TRuntimeStore, box: TBox, options: TButtonOptions, id: string = nanoId(), forControl = false): TButtonHandle => {
     const focus = managerOf(store);
     // A scene shown rather than played (a tool laying it out): kept to write down, never pressed.
     const shownOnly = store.get('world').buildScripts === 'attach';
     const existing = buttonOfBox.get(box);
     if (existing !== undefined) {
         Object.assign(existing.options, options);
+        // Given as a button of its own over the one a control made: it is written down as a button now.
+        if (!forControl && controlButtons.delete(box)) existing.id = id;
         return existing.handle;
     }
+    if (forControl) controlButtons.add(box);
     const kept: TButtonOptions = { ...options };
     const button: TButton = {
         box,
@@ -1042,4 +1132,44 @@ export const buttonOf = (box: TBox): { id: string; options: TButtonOptions } | n
 export const focusScopeOf = (box: TBox): { id: string; options: TFocusScopeOptions } | null => {
     const scope = scopeOfBox.get(box);
     return scope === undefined ? null : { id: scope.id, options: scope.options };
+};
+
+/**
+ * The states a box is in as a button, as bits (`UI_HOVER`...): `0` for a box that is no button. Focused
+ * only while the focus is shown.
+ *
+ * @internal
+ */
+export const uiStatesOf = (store: TRuntimeStore | null, box: TBox): number => {
+    const button = buttonOfBox.get(box);
+    if (button === undefined) return 0;
+    let states = 0;
+    if (button.options.selected === true) states |= UI_SELECTED;
+    const focus = store === null ? undefined : focusOf.get(store);
+    if (focus !== undefined && focus.focused === button && focus.visible) states |= UI_FOCUSED;
+    if (button.hovered) states |= UI_HOVER;
+    if (button.pressers.size > 0 || button.accepting) states |= UI_PRESSED;
+    if (button.options.disabled === true) states |= UI_DISABLED;
+    return states;
+};
+
+/**
+ * Whether a box is a group of buttons (`useFocusScope`), which a theme's `panel` style is for.
+ *
+ * @internal
+ */
+export const isFocusScope = (box: TBox): boolean => scopeOfBox.has(box);
+
+/** What a control that takes a direction itself does with it, by its box: `true` when it took it. */
+const steerers = new WeakMap<TBox, (direction: TUiDirection) => boolean>();
+
+/**
+ * Gives a button a use for the directions while it has the focus (a slider's left and right): the
+ * focus moves only when it answers `false`. `null` takes it away.
+ *
+ * @internal
+ */
+export const setUiSteer = (box: TBox, steer: ((direction: TUiDirection) => boolean) | null): void => {
+    if (steer === null) steerers.delete(box);
+    else steerers.set(box, steer);
 };

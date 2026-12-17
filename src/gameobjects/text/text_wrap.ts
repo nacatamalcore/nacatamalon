@@ -1,13 +1,14 @@
 import type { TText } from './types/t_text';
 import type { TTextStyle } from './types/t_text_style';
 import { standingInFor } from '../../box/drawable_owner';
+import { ARCADE_FONT } from './fonts/arcade_font';
 
 /**
- * The width a text wraps at when something other than its author decides it (a UI's layout), kept
- * apart from its style: the style stays its author's, shared as they shared it, saved as they wrote
- * it, frozen if they froze it.
+ * The width a text wraps at when something other than its author decides it (a UI's layout), and the
+ * size its UI's theme gives it when its style says none, kept apart from its style: the style stays
+ * its author's, shared as they shared it, saved as they wrote it, frozen if they froze it.
  */
-type TWrap = { width: number; style: Required<Pick<TTextStyle, 'maxWidth'>> & TTextStyle };
+type TWrap = { width: number | undefined; size: number | undefined; font: TText['font'] | undefined; style: TTextStyle };
 
 const wraps = new WeakMap<TText, TWrap>();
 /** How many texts have one: none in a game with no UI, which then never looks. */
@@ -19,25 +20,49 @@ let count = 0;
  * @internal
  */
 export const setTextWrap = (text: TText, width: number | undefined): void => {
+    keep(text, 'width', width);
+};
+
+/**
+ * Gives a text the size its UI's theme says, used while its own style says none, or takes it away
+ * (`undefined`).
+ *
+ * @internal
+ */
+export const setTextThemeSize = (text: TText, size: number | undefined): void => {
+    keep(text, 'size', size);
+};
+
+/**
+ * Gives a text the font its UI's theme says, used while its own is the engine's default font, or
+ * takes it away (`undefined`).
+ *
+ * @internal
+ */
+export const setTextThemeFont = (text: TText, font: TText['font'] | undefined): void => {
+    keep(text, 'font', font);
+};
+
+const keep = <K extends 'width' | 'size' | 'font'>(text: TText, key: K, value: TWrap[K]): void => {
     const kept = wraps.get(text);
-    if (width === undefined) {
-        if (kept !== undefined) {
-            wraps.delete(text);
-            count -= 1;
-        }
+    if (kept === undefined) {
+        if (value === undefined) return;
+        const made: TWrap = { width: undefined, size: undefined, font: undefined, style: { fontSize: undefined, align: undefined, maxWidth: undefined, letterSpacing: undefined, lineSpacing: undefined } };
+        made[key] = value;
+        wraps.set(text, made);
+        count += 1;
         return;
     }
-    if (kept === undefined) {
-        wraps.set(text, { width, style: { fontSize: undefined, align: undefined, maxWidth: width, letterSpacing: undefined, lineSpacing: undefined } });
-        count += 1;
-    } else {
-        kept.width = width;
+    kept[key] = value;
+    if (kept.width === undefined && kept.size === undefined && kept.font === undefined) {
+        wraps.delete(text);
+        count -= 1;
     }
 };
 
 /**
- * The style a text is laid out with: its own, or, when it is given a width to wrap at, its own with
- * that width. The same object every time for a text, filled again from its style, so nothing is made
+ * The style a text is laid out with: its own, or, when it is given a width to wrap at or a size by its
+ * theme, its own with those. The same object every time for a text, filled again from its style, so nothing is made
  * per frame and a style changed in place is followed.
  *
  * @internal
@@ -53,12 +78,24 @@ export const styleOf = (text: TText): TTextStyle => {
     }
     const own = text.style;
     const style = kept.style;
-    style.fontSize = own.fontSize;
+    style.fontSize = own.fontSize ?? kept.size;
     style.align = own.align;
     style.letterSpacing = own.letterSpacing;
     style.lineSpacing = own.lineSpacing;
-    style.maxWidth = kept.width;
+    style.maxWidth = kept.width ?? own.maxWidth;
     return style;
+};
+
+/**
+ * The font a text is drawn and measured in: its own, or its UI theme's when its own is the engine's
+ * default font.
+ *
+ * @internal
+ */
+export const fontOf = (text: TText): TText['font'] => {
+    if (count === 0 || text.font.key !== ARCADE_FONT.key) return text.font;
+    const themed = (wraps.get(text) ?? wraps.get(standingInFor(text) as TText))?.font;
+    return themed ?? text.font;
 };
 
 /**

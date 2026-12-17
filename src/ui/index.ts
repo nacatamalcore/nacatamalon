@@ -10,6 +10,13 @@
  *   inside it by the wheel, a drag or its `scrollX`/`scrollY`.
  * - `useButton()` makes a box a button: pressed by a click and by `ui-accept`, with a focus the
  *   keys and a pad move between buttons; `useFocusScope()` keeps the focus to a menu or a window.
+ * - A theme (`createUiTheme`, a `.theme` file) says how boxes look: colours and sizes by name, a
+ *   style per kind of box and named ones, each with how it looks hovered, pressed, focused,
+ *   disabled and selected, and the sounds of the UI. `useUiTheme()` gives one to the whole game.
+ * - `useUiBind` shows a field of a store on a box, one way: its words, whether it is shown, a bar's
+ *   value. `useProgress`, `useSlider` and `useSelector` are the controls of an options menu.
+ * - `offsetX`, `scale`, `rotation`, `opacity` and `tint` in a style draw a box moved, grown, turned
+ *   or faded without laying anything out again: what states and animations move.
  *
  * Experimental: the UI is new, and what is here can change from one version to the next before it is
  * kept as it is.
@@ -27,5 +34,13 @@ export { useFocusScope } from './use_focus_scope';
 export { focusUi } from './focus_ui';
 export { useUiFocus } from './use_ui_focus';
 export { getSafeInsets } from './safe_area';
+export { createUiTheme, setUiThemeDoc, useUiTheme } from './theme/ui_theme';
+export { useUiBind } from './bind/ui_bind';
+export { useProgress, useSelector, useSlider } from './controls/controls';
+export { useTextReveal } from './reveal/use_text_reveal';
+export type { TTextRevealHandle, TTextRevealOptions } from './reveal/use_text_reveal';
+export type { TProgressHandle, TProgressOptions, TSelectorHandle, TSelectorOptions, TSliderHandle, TSliderOptions, TUiFillDirection } from './controls/types/t_controls';
+export type { TUiBindFormat, TUiBindOptions, TUiBindTarget, TUiBindWhen } from './bind/types/t_ui_bind';
+export type { TUiLook, TUiSound, TUiSounds, TUiTheme, TUiThemeDoc, TUiThemeHandle, TUiThemeStyle, TUiToken } from './theme/types/t_ui_theme';
 export type { TButtonHandle, TButtonOptions, TButtonPress, TFocusScopeHandle, TFocusScopeOptions, TUiDirection, TUiFocusHandle } from './types/t_button';
 export type { TUi, TUiAlign, TUiAlignContent, TUiFit, TUiFitScale, TUiInsets, TUiJustify, TUiLength, TUiMargin, TUiOffset, TUiOverflow, TUiPadding, TUiRect, TUiPictureDrag, TUiScrollAxis, TUiScrollbar, TUiScrollbarSpace, TUiStyle } from './types/t_ui';

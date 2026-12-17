@@ -2,6 +2,9 @@ import { attachButton, attachFocusScope } from '../../ui/focus';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { attachUi } from '../../ui/layout_ui';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { attachUiBind, parseUiBind } from '../../ui/bind/ui_bind';
+import { attachProgress, attachSelector, attachSlider } from '../../ui/controls/controls';
+import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
 import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
 import { builtFrom } from './built_from';
 import { useRules } from '../../rules';
@@ -663,6 +666,8 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
                 ...(component.uniforms !== undefined ? { uniforms: component.uniforms } : {}),
             });
             label.id = component.id;
+            if (component.reveal !== undefined) label.reveal = component.reveal;
+            if (component.revealLetters !== undefined) label.revealLetters = component.revealLetters;
             break;
         }
         case 'mesh': {
@@ -1003,6 +1008,27 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
         case 'focus-scope': {
             const { type: _type, id, ...options } = component;
             attachFocusScope(getActiveGame()!, getActiveBox()!, parseFocusScopeOptions(options), id);
+            break;
+        }
+        case 'progress': {
+            const { type: _type, id, ...options } = component;
+            attachProgress(getActiveGame()!, getActiveBox()!, parseProgressOptions(options), id);
+            break;
+        }
+        case 'slider': {
+            const { type: _type, id, ...options } = component;
+            attachSlider(getActiveGame()!, getActiveBox()!, parseSliderOptions(options), id);
+            break;
+        }
+        case 'selector': {
+            const { type: _type, id, ...options } = component;
+            attachSelector(getActiveGame()!, getActiveBox()!, parseSelectorOptions(options), id);
+            break;
+        }
+        case 'bind': {
+            const { type: _type, id, ...options } = component;
+            const bind = parseUiBind(options);
+            if (bind !== null) attachUiBind(getActiveGame()!, getActiveBox()!, bind, id);
             break;
         }
         case 'mask': {

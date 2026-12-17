@@ -44,6 +44,21 @@ releases are in [changelog/](./changelog/), one file each.
   `fitScale: 'whole'` keeps pixel art to whole steps. `getSafeInsets(box)` says where a phone's notch,
   corners and home bar cover the game's screen, and a pinned root with `safeArea: true` keeps clear of
   them; in a browser the page needs `viewport-fit=cover`.
+- **Themes, bindings, controls and presentation for a UI** (`nacatamalon/ui`, experimental): a theme
+  (a `.theme` file, `createUiTheme`, or the engine's own `'nacatamalon:default'`) says how boxes look,
+  with colours, sizes and fonts by name and styles by kind of box (`button`, `panel`, `label`,
+  `image`, `progress`, `slider`, `selector`) or by name (`useUi({ style })`, `basedOn`), each with how
+  it looks `hover`, `pressed`, `focused`, `disabled` and `selected`, eased by a `transition`, and the
+  sounds of the UI. A game gives one to all its UIs with `createGame`'s `uiTheme` and changes it with
+  `useUiTheme().set`; a box can name its own. What a box says itself wins over its theme.
+  `useUiBind` shows a field of a store on a box (its words, with a `format`; whether it is shown or
+  can be used; a bar's value and most), and a slider's, a selector's and a toggle's go both ways.
+  `useProgress`, `useSlider` and `useSelector` make the controls of an options menu, for the keys, a
+  pad and the pointer. `offsetX`, `offsetY`, `scale`, `rotation`, `opacity` and `tint` draw a box
+  moved, grown, turned or faded without laying anything out again: what states, tweens and motions
+  move. A text's `reveal` shows its first letters, laid out whole, and `useTextReveal` plays it at a
+  number of letters a second. Scene documents write them as `ui`, `bind`, `progress`, `slider` and
+  `selector` components.
 
 ## 0.8.9 — 2026-12-11
 

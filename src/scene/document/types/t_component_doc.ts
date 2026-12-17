@@ -1,5 +1,7 @@
 import type { TUiStyle } from '../../../ui/types/t_ui';
 import type { TButtonOptions, TFocusScopeOptions } from '../../../ui/types/t_button';
+import type { TUiBindOptions } from '../../../ui/bind/types/t_ui_bind';
+import type { TProgressOptions, TSelectorOptions, TSliderOptions } from '../../../ui/controls/types/t_controls';
 import type { TLightingLook, TStepLook } from '../../../shader_composer/surface/types';
 import type { TRule } from '../../../rules/types/t_rule';
 import type { TScriptProps } from '../../../scripts';
@@ -232,6 +234,10 @@ export type TComponentDoc =
     | TUiComponent
     | TButtonComponent
     | TFocusScopeComponent
+    | TUiBindComponent
+    | TProgressComponent
+    | TSliderComponent
+    | TSelectorComponent
     | TShapesComponent
     | TStoreComponent
     | TPhysicsBody2dComponent
@@ -445,6 +451,10 @@ export type TTextComponent = {
     parallax?: { x: number; y: number };
     visible?: boolean;
     zIndex?: number;
+    /** How much of it is shown, `0` to `1` (see `TText.reveal`). Absent, all of it. */
+    reveal?: number;
+    /** How many of its characters are shown (see `TText.revealLetters`). Absent, all of them. */
+    revealLetters?: number;
     material?: TMaterialDoc;
     uniforms?: TUniformNumbers;
 };
@@ -1099,6 +1109,63 @@ export type TButtonComponent = { type: 'button'; id: string } & TButtonOptions;
  * @author Francisco Pereira Alvarado
  */
 export type TFocusScopeComponent = { type: 'focus-scope'; id: string } & TFocusScopeOptions;
+
+/**
+ * The box shows a field of a store, one way (`useUiBind`): its text's words, whether it is shown or
+ * its button can be used, or a control's value. A box can have several. See `TUiBindOptions`.
+ *
+ * ```json
+ * { "type": "bind", "id": "bind-1", "store": "player", "field": "coins", "to": "text", "format": { "prefix": "x", "digits": 3 } }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiBindComponent = { type: 'bind'; id: string } & TUiBindOptions;
+
+/**
+ * The box is a progress bar (`useProgress`). Its fields are its options, only those given.
+ *
+ * ```json
+ * { "type": "progress", "id": "progress-1", "max": 100, "direction": "ltr" }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TProgressComponent = { type: 'progress'; id: string } & TProgressOptions;
+
+/**
+ * The box is a slider (`useSlider`). Its fields are its options, only those given.
+ *
+ * ```json
+ * { "type": "slider", "id": "slider-1", "min": 0, "max": 1, "step": 0.1 }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSliderComponent = { type: 'slider'; id: string } & TSliderOptions;
+
+/**
+ * The box is a selector (`useSelector`). Its fields are its options, only those given.
+ *
+ * ```json
+ * { "type": "selector", "id": "selector-1", "choices": ["Easy", "Normal", "Hard"], "index": 1 }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TSelectorComponent = { type: 'selector'; id: string } & TSelectorOptions;
 
 /**
  * Shapes on a box, what `createShapes` makes: rectangles, circles, ellipses and slices of them,

@@ -2,6 +2,8 @@ import type { TBox } from '../box/types/t_box';
 import type { TDrawable } from '../gameobjects/types';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import type { TTransform3d } from '../gameobjects/types/t_transform_3d';
+import { composeTransform2d } from '../render/shared/compose_transform_2d';
+import { uiPresentOf, uiPresentPlace } from './ui_present';
 
 /**
  * Where the layout put a box, before its own transform: the corner of its rectangle in its parent's
@@ -19,11 +21,58 @@ export const uiCornerOf = (box: TBox): { x: number; y: number } | null => {
 
 const flat: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
 const deep: TTransform3d = { x: 0, y: 0, z: 0, rotation: 0, rotationX: 0, rotationY: 0, scaleX: 1, scaleY: 1, scaleZ: 1, quaternion: null, pivot: null };
+const presented: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+const ownFlat: TTransform2d = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+
+/**
+ * A box's corner and its presentation (`uiPresentPlace`) with its own placement on top, into `flat`;
+ * `null` when it has no presentation.
+ */
+const presentedPlace = (box: TBox, place: TTransform2d | null): TTransform2d | null => {
+    const present = uiPresentOf(box);
+    if (present === null) {
+        return null;
+    }
+    uiPresentPlace(box, present, presented);
+    if (place === null) {
+        flat.x = presented.x;
+        flat.y = presented.y;
+        flat.rotation = presented.rotation;
+        flat.scaleX = presented.scaleX;
+        flat.scaleY = presented.scaleY;
+        return flat;
+    }
+    return composeTransform2d(presented, place, flat);
+};
+
+/**
+ * Where a point in a box's parent's space is in its own placement's terms: the layout's corner and its
+ * presentation (moved, turned, grown) taken away, as `uiPlace2d` puts them before its placement.
+ *
+ * @internal
+ */
+export const uiUnplace = (box: TBox, point: { x: number; y: number }): { x: number; y: number } => {
+    const present = uiPresentOf(box);
+    if (present === null) {
+        const corner = uiCornerOf(box);
+        return { x: point.x - (corner?.x ?? 0), y: point.y - (corner?.y ?? 0) };
+    }
+    uiPresentPlace(box, present, presented);
+    const dx = point.x - presented.x;
+    const dy = point.y - presented.y;
+    const cos = Math.cos(-presented.rotation);
+    const sin = Math.sin(-presented.rotation);
+    return {
+        x: (dx * cos - dy * sin) / (presented.scaleX === 0 ? 1 : presented.scaleX),
+        y: (dx * sin + dy * cos) / (presented.scaleY === 0 ? 1 : presented.scaleY),
+    };
+};
 
 /**
  * A box's placement with the layout's corner added before it: its transform moved across and down in
- * its parent's space, which is the same as the corner first and the transform on top of it. The
- * transform itself is never written; this is a copy, good until the next call.
+ * its parent's space, which is the same as the corner first and the transform on top of it. A box
+ * with a presentation in its style (`offsetX`, `scale`, `rotation`) has it between the two, about its
+ * pivot. The transform itself is never written; this is a copy, good until the next call.
  *
  * @param place Its placement, `null` for none.
  * @returns The placement to compose, `place` itself when the layout adds nothing.
@@ -31,6 +80,10 @@ const deep: TTransform3d = { x: 0, y: 0, z: 0, rotation: 0, rotationX: 0, rotati
  * @internal
  */
 export const uiPlace2d = (box: TBox, place: TTransform2d | null): TTransform2d | null => {
+    const shown = presentedPlace(box, place);
+    if (shown !== null) {
+        return shown;
+    }
     const corner = uiCornerOf(box);
     if (corner === null) {
         return place;
@@ -57,6 +110,29 @@ export const uiPlace2d = (box: TBox, place: TTransform2d | null): TTransform2d |
  * @internal
  */
 export const uiPlace3d = (box: TBox, place: TTransform3d | null): TTransform3d | null => {
+    if (place !== null) {
+        ownFlat.x = place.x;
+        ownFlat.y = place.y;
+        ownFlat.rotation = place.rotation;
+        ownFlat.scaleX = place.scaleX;
+        ownFlat.scaleY = place.scaleY;
+    }
+    // Its presentation turns and grows it in the plane, as a UI is: what it says in depth is kept.
+    const shown = presentedPlace(box, place === null ? null : ownFlat);
+    if (shown !== null) {
+        deep.z = place?.z ?? 0;
+        deep.rotation = shown.rotation;
+        deep.rotationX = place?.rotationX ?? 0;
+        deep.rotationY = place?.rotationY ?? 0;
+        deep.scaleX = shown.scaleX;
+        deep.scaleY = shown.scaleY;
+        deep.scaleZ = place?.scaleZ ?? 1;
+        deep.quaternion = place?.quaternion ?? null;
+        deep.pivot = place?.pivot ?? null;
+        deep.x = shown.x;
+        deep.y = shown.y;
+        return deep;
+    }
     const corner = uiCornerOf(box);
     if (corner === null) {
         return place;

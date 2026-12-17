@@ -15,6 +15,7 @@ import type { TSoundLog } from '../../audio/sound_log';
 import type { TMotionDoc } from '../../motion/types/t_motion_doc';
 import type { TMachineDoc } from '../../machine/types/t_machine_doc';
 import type { TMotionPreview } from '../../motion/preview_motion';
+import type { TUiThemeDoc } from '../../ui/theme/types/t_ui_theme';
 
 /**
  * What a tool may do with a running game on top of what the game may do with itself.
@@ -127,6 +128,30 @@ export type TEditorHandle = TGameHandle & {
      * sentence saying what happens and what would change it. None for a box with no `ui`.
      */
     uiNotices(box: TBox): string[];
+    /**
+     * Shows a box with a UI as its theme draws it in a state (hovered, pressed, focused, disabled,
+     * selected), whatever the pointer and the focus do; `null` shows it as they make it again. For
+     * seeing a button's states while the game is held still.
+     */
+    previewUiState(box: TBox, state: 'hover' | 'pressed' | 'focused' | 'disabled' | 'selected' | null): void;
+    /**
+     * Where what a box with a UI shows for one of its style's fields comes from: `'local'` (its own
+     * style), `'state:hover'` and the rest, `'style:name'` (a named style, or one it is based on),
+     * `'role:button'` and the rest (what its theme gives every box of its kind), `'inherited'` (a
+     * box above it: a text colour or size) or `'engine'` (nothing says it).
+     */
+    uiStyleSource(box: TBox, key: string): string;
+    /**
+     * The styles a box with a UI can name in the theme it is under (not those every box of a kind
+     * takes): none while it has no theme.
+     */
+    uiStyleNames(box: TBox): string[];
+    /**
+     * Puts a theme file's new document into the game as it runs: every theme loaded from this `src`
+     * takes it, and every UI using it looks again on the next frame. Says how many it changed: none
+     * when the game has not loaded it.
+     */
+    updateUiTheme(src: string, doc: TUiThemeDoc): number;
     /**
      * Shows only these kinds of drawing on the screen, or all of them again with `null`. Nothing
      * leaves the scene: a hidden kind is simply not drawn, and comes back as it was. Like the

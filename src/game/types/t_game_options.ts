@@ -356,6 +356,12 @@ export type TGameOptions = {
      */
     post?: TPostChain;
     /**
+     * The `.theme` file every UI of the game looks as, unless it names its own: what `useUiTheme().set`
+     * gives, from the first frame (`'themes/main.theme'`), or `'nacatamalon:default'`, the engine's
+     * own. Experimental, as `nacatamalon/ui` is.
+     */
+    uiTheme?: string;
+    /**
      * The style every scene is drawn in unless it asks for its own (`useRenderStyle`): how the models'
      * materials are drawn when they do not say, and the effects the game is seen through, after the
      * ones in `post`, and the resolution and smoothing the game is drawn with when `width`, `height`
