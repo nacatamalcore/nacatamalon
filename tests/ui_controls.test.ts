@@ -20,7 +20,7 @@ import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '
 import { parseSceneDoc, sceneFromDoc, serializeScene, SCENE_FORMAT } from '../src/scene/document';
 import { createFakeCanvas, createTestGame, startTestScene } from './helpers/test_game';
 import type { TBox } from '../src/box';
-import type { TShapeRect } from '../src/gameobjects/shapes/types/t_shapes';
+import type { TShapePolygon, TShapeRect } from '../src/gameobjects/shapes/types/t_shapes';
 import type { TText } from '../src/gameobjects/text/types/t_text';
 import type { TButtonHandle, TProgressHandle, TSelectorHandle, TSliderHandle } from '../src/ui';
 
@@ -88,6 +88,72 @@ describe('ui controls', () => {
         bar.options.value = 0;
         frame();
         expect(piecesOf(bar.box)[0]!.visible).toBe(false);
+    });
+
+    it('fills a round bar as a slice or a ring of the circle that fits, either way round', () => {
+        let bar!: TProgressHandle;
+        const { frame } = game(() => {
+            useSpawn(() => {
+                useUi({ width: 30, height: 20, padding: 0, fill: '#00ff00' });
+                bar = useProgress({ value: 1, max: 4, direction: 'clockwise' });
+            })();
+        });
+        const slice = () => uiControlPartsOf(bar.box)[0]!.shapes[2] as TShapePolygon;
+        // A quarter, clockwise from the top: the circle of radius 10 in the middle, to its middle.
+        expect(piecesOf(bar.box)[0]!.visible).toBe(false);
+        let points = slice().points;
+        expect(slice().visible).toBe(true);
+        expect(points[0]!.x).toBeCloseTo(15);
+        expect(points[0]!.y).toBeCloseTo(0);
+        expect(points.at(-2)!.x).toBeCloseTo(25);
+        expect(points.at(-2)!.y).toBeCloseTo(10);
+        expect(points.at(-1)).toEqual({ x: 15, y: 10 });
+        // The other way round, from the left: a quarter up to the top, as a half gauge fills.
+        bar.options.direction = 'counterclockwise';
+        bar.options.startAngle = 90;
+        frame();
+        points = slice().points;
+        expect(points[0]!.x).toBeCloseTo(25);
+        expect(points.at(-2)!.x).toBeCloseTo(15);
+        expect(points.at(-2)!.y).toBeCloseTo(0);
+        // Half of a half gauge, a ring 3 thick: the half circle as large as fits, radius 15 in a room
+        // 30 wide and 20 tall, its middle low in it; its inner edge going back.
+        bar.options.direction = 'clockwise';
+        bar.options.startAngle = -90;
+        bar.options.sweep = 180;
+        bar.options.value = 2;
+        bar.options.thickness = 3;
+        frame();
+        points = slice().points;
+        expect(points[0]!.x).toBeCloseTo(0);
+        expect(points[0]!.y).toBeCloseTo(17.5);
+        expect(points.at(-1)!.x).toBeCloseTo(3);
+        expect(points.at(-1)!.y).toBeCloseTo(17.5);
+        const top = points.find((p) => Math.abs(p.y - 2.5) < 1e-9)!;
+        expect(top.x).toBeCloseTo(15);
+        // Full, the whole circle; empty, nothing; and a straight bar again hides it.
+        bar.options.sweep = 360;
+        bar.options.value = 4;
+        frame();
+        expect(slice().visible).toBe(true);
+        bar.options.value = 0;
+        frame();
+        expect(slice().visible).toBe(false);
+        bar.options.value = 4;
+        bar.options.direction = 'ltr';
+        frame();
+        expect(slice().visible).toBe(false);
+        expect(piecesOf(bar.box)[0]!.visible).toBe(true);
+        // A start of any size is an angle once round: drawn, and from the same place as 90.
+        bar.options.direction = 'clockwise';
+        bar.options.startAngle = 2 ** 60;
+        bar.options.thickness = 0;
+        frame();
+        const far = slice().points[0]!;
+        bar.options.startAngle = (2 ** 60) % 360;
+        frame();
+        expect(slice().points[0]!.x).toBeCloseTo(far.x);
+        expect(slice().points[0]!.y).toBeCloseTo(far.y);
     });
 
     it('follows a store bound to its value and max', () => {
@@ -613,6 +679,8 @@ describe('ui controls', () => {
 
     it('reads and writes controls in a scene document', () => {
         expect(parseProgressOptions({ value: '3', max: 10, direction: 'up', other: 1 })).toEqual({ value: 3, max: 10, direction: 'up' });
+        expect(parseProgressOptions({ direction: 'clockwise', startAngle: '-90', sweep: 180, thickness: 'thick' }))
+            .toEqual({ direction: 'clockwise', startAngle: -90, sweep: 180 });
         expect(parseSliderOptions({ min: 0, max: 1, step: -1, direction: 'sideways' })).toEqual({ min: 0, max: 1, step: 0 });
         expect(parseSelectorOptions({ choices: 'Easy, Normal ,Hard', index: 1.4, arrows: false })).toEqual({ choices: ['Easy', 'Normal', 'Hard'], index: 1, arrows: false });
         // A list is kept as it is, an empty choice too: the index written with it still points at the same one.

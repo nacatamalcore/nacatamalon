@@ -5,7 +5,10 @@ import { useScreenSpace } from '../src/hooks/camera/use_screen_space';
 import { useSpawn } from '../src/hooks/spawn/use_spawn';
 import { getActiveBox } from '../src/store/active_box';
 import { fillFrameContext } from '../src/game/loop/fill_frame_context';
-import { getUiRect, useUi } from '../src/ui';
+import { getUiRect, scrollUiTo, useUi } from '../src/ui';
+import { uiMovesOf } from '../src/ui/ui_flip';
+import { createUiTheme, useUiTheme } from '../src/ui/theme/ui_theme';
+import { destroy } from '../src/destroy/destroy';
 import { parseUiStyle } from '../src/ui/parse_ui_style';
 import { localPositionFrom, worldPlacementOf } from '../src/box';
 import { ownerOfDrawable } from '../src/box/drawable_owner';
@@ -151,5 +154,149 @@ describe('ui presentation', () => {
         });
         expect(parseUiStyle({ pivot: { x: 1, y: 0.5 } }).pivot).toEqual({ x: 1, y: 0.5 });
         expect(parseUiStyle({ pivot: 'middle', opacity: 'x' })).toEqual({});
+    });
+    it('goes to where a new layout puts it over its layoutTransition, from where it was seen', () => {
+        const { store, boxes, uis } = row({ layoutTransition: 0.4 });
+        const step = (delta: number) => fillFrameContext(store, { passes: [{}], time: 0, progress: 0, phase: 0 }, delta);
+        step(0);
+        expect(worldPlacementOf(boxes[1]).x).toBe(20);
+        // The block before it grows: laid out at 40 at once, drawn where it was.
+        uis[0].style.width = 40;
+        step(0);
+        expect(uis[1].x).toBe(40);
+        expect(worldPlacementOf(boxes[1]).x).toBeCloseTo(20);
+        // What is inside it goes with it, and the one after, with no transition, is there at once.
+        expect(worldPlacementOf(boxes[2]).x).toBeCloseTo(20);
+        expect(worldPlacementOf(boxes[3]).x).toBe(70);
+        // Halfway in time, three quarters of the way along its curve (easeOutQuad).
+        step(0.2);
+        expect(worldPlacementOf(boxes[1]).x).toBeCloseTo(35);
+        // Sent back halfway: from where it is seen, not from where it was laid.
+        uis[0].style.width = 20;
+        step(0);
+        expect(uis[1].x).toBe(20);
+        expect(worldPlacementOf(boxes[1]).x).toBeCloseTo(35);
+        step(0.4);
+        expect(worldPlacementOf(boxes[1]).x).toBe(20);
+        // Without one it is there the moment it is laid out.
+        uis[1].style.layoutTransition = 0;
+        uis[0].style.width = 30;
+        step(0.016);
+        expect(worldPlacementOf(boxes[1]).x).toBe(30);
+    });
+
+    it('reads its layoutTransition and layoutEasing from a document', () => {
+        expect(parseUiStyle({ layoutTransition: '0.3', layoutEasing: 'linear' })).toMatchObject({ layoutTransition: 0.3, layoutEasing: 'linear' });
+        const odd = parseUiStyle({ layoutTransition: -1, layoutEasing: 'wobbly' });
+        expect(odd.layoutTransition).toBe(0);
+        expect(odd.layoutEasing).toBeUndefined();
+    });
+    it('goes from where it is seen inside a list that scrolls, and lets go when its transition is taken away or it goes', () => {
+        const { store } = createTestGame({}, createFakeCanvas(200, 100));
+        let list!: TBox;
+        let spacer!: TUi;
+        let item!: TBox;
+        let itemUi!: TUi;
+        startTestScene(store, 'Level', () => {
+            useSpawn(() => {
+                useScreenSpace();
+                useUi({ width: 50, height: 50, overflow: 'scroll' });
+                list = getActiveBox()!;
+                useSpawn(() => {
+                    spacer = useUi({ width: 50, height: 100 });
+                })();
+                useSpawn(() => {
+                    itemUi = useUi({ width: 50, height: 10, layoutTransition: 1, layoutEasing: 'linear' });
+                    item = getActiveBox()!;
+                })();
+            })();
+            return createScene();
+        });
+        const step = (delta: number) => fillFrameContext(store, { passes: [{}], time: 0, progress: 0, phase: 0 }, delta);
+        step(0);
+        expect(worldPlacementOf(item).y).toBe(100);
+        // Scrolled: it is seen at once 50 higher, never on its way.
+        scrollUiTo(list, { y: 50 });
+        step(0);
+        expect(worldPlacementOf(item).y).toBe(50);
+        // The one before it grows by 10: it goes from where it is seen, 50, to 60.
+        spacer.style.height = 110;
+        step(0);
+        expect(worldPlacementOf(item).y).toBeCloseTo(50);
+        step(0.5);
+        expect(worldPlacementOf(item).y).toBeCloseTo(55);
+        expect(uiMovesOf(store)).toBe(1);
+        // Its transition taken away on its way: there at once.
+        itemUi.style.layoutTransition = 0;
+        step(0.016);
+        expect(worldPlacementOf(item).y).toBeCloseTo(60);
+        expect(uiMovesOf(store)).toBe(0);
+        // On its way when the whole UI goes: nothing is kept of it.
+        itemUi.style.layoutTransition = 1;
+        step(0);
+        spacer.style.height = 120;
+        step(0);
+        expect(uiMovesOf(store)).toBe(1);
+        // Gone with all of its UI, the game's last: let go all the same.
+        destroy(list, { immediate: true });
+        step(0);
+        expect(uiMovesOf(store)).toBe(0);
+    });
+    it('goes over time from its next move once its transition is given, and as its theme says halfway', () => {
+        // Given while it stands still: the next move goes from where it stood.
+        {
+            const { store, boxes, uis } = row({});
+            const step = (delta: number) => fillFrameContext(store, { passes: [{}], time: 0, progress: 0, phase: 0 }, delta);
+            step(0);
+            uis[1].style.layoutTransition = 1;
+            uis[1].style.layoutEasing = 'linear';
+            step(0);
+            uis[0].style.width = 40;
+            step(0);
+            expect(uis[1].x).toBe(40);
+            expect(worldPlacementOf(boxes[1]).x).toBeCloseTo(20);
+        }
+        // Given by its theme, and taken away halfway by another theme: there at once.
+        {
+            const slow = createUiTheme({ styles: { mover: { layoutTransition: 1, layoutEasing: 'linear' } } });
+            const still = createUiTheme({ styles: { mover: {} } });
+            const quick = createUiTheme({ styles: { mover: { layoutTransition: 0.25, layoutEasing: 'linear' } } });
+            const { store } = createTestGame({}, createFakeCanvas(200, 100));
+            let first!: TUi;
+            let item!: TBox;
+            let theme!: ReturnType<typeof useUiTheme>;
+            startTestScene(store, 'Level', () => {
+                theme = useUiTheme();
+                theme.set(slow);
+                useSpawn(() => {
+                    useScreenSpace();
+                    useUi({ direction: 'row' });
+                    useSpawn(() => {
+                        first = useUi({ width: 20, height: 10 });
+                    })();
+                    useSpawn(() => {
+                        useUi({ width: 20, height: 10, style: 'mover' });
+                        item = getActiveBox()!;
+                    })();
+                })();
+                return createScene();
+            });
+            const step = (delta: number) => fillFrameContext(store, { passes: [{}], time: 0, progress: 0, phase: 0 }, delta);
+            step(0);
+            first.style.width = 40;
+            step(0);
+            step(0.5);
+            expect(worldPlacementOf(item).x).toBeCloseTo(30);
+            // Made quicker halfway: past its end already, there at once.
+            theme.set(quick);
+            step(0.016);
+            expect(worldPlacementOf(item).x).toBeCloseTo(40);
+            // Taken away on the next move: there at once.
+            first.style.width = 20;
+            step(0);
+            theme.set(still);
+            step(0.016);
+            expect(worldPlacementOf(item).x).toBeCloseTo(20);
+        }
     });
 });

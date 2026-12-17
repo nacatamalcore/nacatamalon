@@ -1,6 +1,7 @@
 import type { TColorOption } from '../../../color';
 import type { TSfxOptions } from '../../../audio/synth';
 import type { TUiPadding } from '../../types/t_ui';
+import type { TMotionEase } from '../../../motion/types/t_motion_doc';
 
 /**
  * A value in a theme, or the name of one of its tokens with a `$` before it (`'$accent'`): a colour
@@ -113,6 +114,10 @@ export type TUiThemeStyle = TUiLook & {
     minWidth?: TUiToken<number>;
     /** The least it is tall, unless its own `ui` says. */
     minHeight?: TUiToken<number>;
+    /** How long it takes to go to where a new layout puts it, unless its own `ui` says (`layoutTransition`). */
+    layoutTransition?: TUiToken<number>;
+    /** The curve it goes there along, unless its own `ui` says (`layoutEasing`). */
+    layoutEasing?: TMotionEase;
     /** How tall a line of the texts in it is, and in the boxes inside it that do not say theirs. */
     fontSize?: TUiToken<number>;
     /**

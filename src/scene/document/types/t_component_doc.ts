@@ -1132,6 +1132,12 @@ export type TUiBindComponent = { type: 'bind'; id: string } & TUiBindOptions;
  * { "type": "progress", "id": "progress-1", "max": 100, "direction": "ltr" }
  * ```
  *
+ * Round, as a cooldown ring:
+ *
+ * ```json
+ * { "type": "progress", "id": "progress-2", "direction": "clockwise", "thickness": 4 }
+ * ```
+ *
  * @category Scenes
  * @experimental
  * @since 1.0.0

@@ -1,3 +1,4 @@
+import { noteUiMoves, stepUiMoves } from './ui_flip';
 import type { TBox } from '../box/types/t_box';
 import type { TRuntimeStore } from '../store';
 import type { TText } from '../gameobjects/text/types/t_text';
@@ -278,6 +279,9 @@ const feedBox = (box: TBox, into: Inputs): void => {
     for (const key of STYLE_KEYS) {
         into.feed(style[key]);
     }
+    // Whether it goes to a new place over time: one that starts to is laid out, so where it is now is
+    // kept to go from.
+    into.feed((style.layoutTransition ?? 0) > 0);
     // Its mask, while it clips: one of the author's put on or taken off decides whether it can.
     if (style.overflow === 'clip' || style.overflow === 'scroll') into.feed(box.mask);
     const padding = style.padding;
@@ -1547,6 +1551,19 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
     }
 };
 
+/** How far a box that scrolls moves what it holds, past an end too while it bounces; none for another. */
+const scrollShiftOf = (box: TBox): { x: number; y: number } => {
+    const ui = box.ui;
+    if (ui === null || ui.style.overflow !== 'scroll') return NO_SHIFT;
+    const state = scrollStates.get(box);
+    shiftNow.x = ui.scrollX + (state?.overX ?? 0);
+    shiftNow.y = ui.scrollY + (state?.overY ?? 0);
+    return shiftNow;
+};
+
+const NO_SHIFT = Object.freeze({ x: 0, y: 0 });
+const shiftNow = { x: 0, y: 0 };
+
 /**
  * Scrolls a box that scrolls to `x`, `y` (either left out stays), at once or over `duration`
  * seconds, eased out. A wheel, a drag or another call on the way takes over.
@@ -1726,6 +1743,8 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
     record.feed(anchor?.y);
     feedBox(root, record);
     kept = record.values;
+    // Those that move to their new places over a `layoutTransition` set off from where they were seen.
+    noteUiMoves(layingOut, root, scrollShiftOf);
     if (settled) {
         inputs.set(root, kept);
         unsettled.delete(root);
@@ -1752,25 +1771,42 @@ export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 
     stepUiControls(store);
     const own = uiBoxesOf.get(store);
     if ((own === undefined || own.size === 0) && looseBoxes.size === 0) {
+        // A game whose last UI just went lets go of those that were on their way.
+        stepUiMoves(store, delta);
         return;
     }
     const screen = anchorScreenOf(store);
     const whole = store.get('config').pixelSnap !== 'off';
     layingOut = store;
     try {
-        if (own !== undefined) layoutAll(store, own, scenes, screen, whole, delta);
-        if (looseBoxes.size > 0) layoutAll(null, looseBoxes, scenes, screen, whole, delta);
+        // How they look this frame first, every one; then those on their way to where the last layout
+        // put them go on, as they say now (a theme that just took their transition away puts them
+        // there), before this one may move them again: one moved now is drawn this frame where it was.
+        rootsOf(store, own, scenes, delta, ownRootsNow);
+        rootsOf(null, looseBoxes, scenes, delta, looseRootsNow);
+        stepUiMoves(store, delta);
+        for (const root of ownRootsNow) layoutRoot(root, screen, whole);
+        for (const root of looseRootsNow) layoutRoot(root, screen, whole);
     } finally {
+        ownRootsNow.length = 0;
+        looseRootsNow.length = 0;
         layingOut = null;
     }
     stepScrollers(store, delta);
 };
 
 /** The roots laid out this frame, kept between frames to make no list each one. */
-const rootsNow: TBox[] = [];
+const ownRootsNow: TBox[] = [];
+const looseRootsNow: TBox[] = [];
 
-const layoutAll = (store: TRuntimeStore | null, boxes: Set<TBox>, scenes: readonly TBox[], screen: { width: number; height: number } | null, whole: boolean, delta: number): void => {
-    rootsNow.length = 0;
+/**
+ * The roots of these boxes in the running scenes, styled for this frame (their theme, their states)
+ * before any is laid out: a theme gives room, and a root under a box with a UI (past a group without
+ * one) is styled by that box's walk, with what its texts take from above, before it is laid out.
+ */
+const rootsOf = (store: TRuntimeStore | null, boxes: Set<TBox> | undefined, scenes: readonly TBox[], delta: number, roots: TBox[]): void => {
+    roots.length = 0;
+    if (boxes === undefined) return;
     for (const box of boxes) {
         if (box.destroyed || (box.parent !== null && box.parent.ui !== null)) {
             continue;
@@ -1780,14 +1816,9 @@ const layoutAll = (store: TRuntimeStore | null, boxes: Set<TBox>, scenes: readon
         if (!scenes.includes(scene)) {
             continue;
         }
-        rootsNow.push(box);
+        roots.push(box);
     }
-    // How they look this frame (their theme, their states), before any is laid out: a theme gives
-    // room, and a root under a box with a UI (past a group without one) is styled by that box's walk,
-    // with what its texts take from above, before it is laid out.
-    for (const box of rootsNow) styleUiRoot(store, box, delta);
-    for (const box of rootsNow) layoutRoot(box, screen, whole);
-    rootsNow.length = 0;
+    for (const box of roots) styleUiRoot(store, box, delta);
 };
 
 /**

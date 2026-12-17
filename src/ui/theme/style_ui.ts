@@ -1,3 +1,4 @@
+import type { TMotionEase } from '../../motion/types/t_motion_doc';
 import type { TBox } from '../../box/types/t_box';
 import { disposeDrawable } from '../../destroy/dispose_drawable';
 import { isShownOnlyBox } from '../../game_systems/game_systems';
@@ -46,7 +47,7 @@ type TFlat = {
     base: TLookValues;
     /** Each state's look, in `STATE_ORDER`. */
     states: Array<TLookValues | null>;
-    layout: { padding?: TUiPadding; gap?: number; minWidth?: number; minHeight?: number };
+    layout: { padding?: TUiPadding; gap?: number; minWidth?: number; minHeight?: number; layoutTransition?: number; layoutEasing?: TMotionEase };
     fontSize?: number;
     /** Its texts' font, by its key. */
     font?: string;
@@ -151,11 +152,12 @@ const flatten = (theme: TUiTheme, name: string, source: string, seen: string[] =
     } else if (padding !== undefined) {
         flat.layout.padding = padding;
     }
-    for (const key of ['gap', 'minWidth', 'minHeight'] as const) {
+    for (const key of ['gap', 'minWidth', 'minHeight', 'layoutTransition'] as const) {
         const number = style[key] === undefined ? undefined : themeNumber(theme, style[key]);
         if (number !== undefined) flat.layout[key] = Math.max(0, number);
     }
-    for (const key of ['padding', 'gap', 'minWidth', 'minHeight'] as const) {
+    if (style.layoutEasing !== undefined) flat.layout.layoutEasing = style.layoutEasing;
+    for (const key of ['padding', 'gap', 'minWidth', 'minHeight', 'layoutTransition', 'layoutEasing'] as const) {
         if (flat.layout[key] !== undefined && style[key] !== undefined) flat.from[key] = source;
     }
     const fontSize = style.fontSize === undefined ? undefined : themeNumber(theme, style.fontSize);
@@ -689,11 +691,12 @@ const styleBox = (
         if (typeface !== undefined) ownFont = typeface;
         // What its theme gives its room, under what its own style says.
         const layout = flat?.layout;
-        if (layout !== undefined && (layout.padding !== undefined || layout.gap !== undefined || layout.minWidth !== undefined || layout.minHeight !== undefined)) {
+        if (layout !== undefined && (layout.padding !== undefined || layout.gap !== undefined || layout.minWidth !== undefined || layout.minHeight !== undefined
+            || layout.layoutTransition !== undefined || layout.layoutEasing !== undefined)) {
             const laid = styled.laid ?? {};
             for (const key in laid) delete (laid as Record<string, unknown>)[key];
             Object.assign(laid, layout, box.ui.style);
-            for (const key of ['padding', 'gap', 'minWidth', 'minHeight'] as const) {
+            for (const key of ['padding', 'gap', 'minWidth', 'minHeight', 'layoutTransition', 'layoutEasing'] as const) {
                 if (box.ui.style[key] === undefined && layout[key] !== undefined) (laid as Record<string, unknown>)[key] = layout[key];
             }
             styled.laid = laid;

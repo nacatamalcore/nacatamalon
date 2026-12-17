@@ -1,5 +1,6 @@
 import type { TColorOption } from '../../color';
 import type { TUiTheme } from '../theme/types/t_ui_theme';
+import type { TMotionEase } from '../../motion/types/t_motion_doc';
 
 /**
  * A size in a UI: game pixels, a share of the room the parent gives (`'50%'`), or `'auto'`, what its
@@ -237,6 +238,15 @@ export type TUiStyle = {
      * (`'across'`: a list of cards to drag out of it). `'across'` needs it to scroll one way only.
      */
     pictureDrag?: TUiPictureDrag;
+    /**
+     * How long, in seconds, it takes to go to where a new layout puts it (a list item that moves up as
+     * one above it goes, a button pushed down by one that came): drawn from where it was to its new
+     * place, through how it is drawn, and never laid out again on the way. Its size changes at once.
+     * Default `0`: it is at its new place the moment it is laid out.
+     */
+    layoutTransition?: number;
+    /** How it goes there with `layoutTransition`: the name of one of the engine's easing curves. Default `'easeOutQuad'`. */
+    layoutEasing?: TMotionEase;
     /**
      * How far across it is drawn from where the layout put it, in pixels, with everything in it.
      * Nothing else moves: what it is drawn as, never what it takes room as (a menu that slides in, a

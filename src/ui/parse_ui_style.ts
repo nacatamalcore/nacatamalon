@@ -1,3 +1,4 @@
+import { isMotionEase } from '../motion/motion_eases';
 import type { TColorOption } from '../color';
 import type { TUiAlign, TUiAlignContent, TUiJustify, TUiLength, TUiMargin, TUiOffset, TUiPadding, TUiStyle } from './types/t_ui';
 
@@ -155,6 +156,9 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     const wheelSpeed = numberOf(raw.scrollWheelSpeed);
     if (wheelSpeed !== undefined) style.scrollWheelSpeed = Math.max(0, wheelSpeed);
     if (raw.pictureDrag === 'picture' || raw.pictureDrag === 'across') style.pictureDrag = raw.pictureDrag;
+    const layoutTransition = numberOf(raw.layoutTransition);
+    if (layoutTransition !== undefined) style.layoutTransition = Math.max(0, layoutTransition);
+    if (isMotionEase(raw.layoutEasing)) style.layoutEasing = raw.layoutEasing;
     for (const key of ['offsetX', 'offsetY', 'rotation'] as const) {
         const value = numberOf(raw[key]);
         if (value !== undefined) style[key] = value;

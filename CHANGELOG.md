@@ -58,7 +58,9 @@ releases are in [changelog/](./changelog/), one file each.
   moved, grown, turned or faded without laying anything out again: what states, tweens and motions
   move. A text's `reveal` shows its first letters, laid out whole, and `useTextReveal` plays it at a
   number of letters a second. Scene documents write them as `ui`, `bind`, `progress`, `slider` and
-  `selector` components.
+  `selector` components. A progress bar fills round too (`direction: 'clockwise'` or
+  `'counterclockwise'`, `startAngle`, `sweep`, `thickness`): a cooldown ring or a half gauge. And
+  `layoutTransition` makes a box slide to where a new layout puts it, without laying it out again.
 
 ## 0.8.9 — 2026-12-11
 

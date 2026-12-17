@@ -1,3 +1,4 @@
+import { uiMoveOffsetX, uiMoveOffsetY } from './ui_flip';
 import type { TBox } from '../box/types/t_box';
 import type { TColor } from '../color';
 import { uiLookColor, uiLookNumber } from './theme/style_ui';
@@ -43,8 +44,9 @@ export const uiPresentOf = (box: TBox): TUiPresent | null => {
     if (ui === null || !ui.laid) {
         return null;
     }
-    const offsetX = finite(uiLookNumber(box, 'offsetX'), 0);
-    const offsetY = finite(uiLookNumber(box, 'offsetY'), 0);
+    // What it is drawn moved by, and how far it still is from where a new layout put it.
+    const offsetX = finite(uiLookNumber(box, 'offsetX'), 0) + uiMoveOffsetX(box);
+    const offsetY = finite(uiLookNumber(box, 'offsetY'), 0) + uiMoveOffsetY(box);
     const scale = finite(uiLookNumber(box, 'scale'), 1);
     const rotation = finite(uiLookNumber(box, 'rotation'), 0);
     const opacity = Math.min(1, Math.max(0, finite(uiLookNumber(box, 'opacity'), 1)));

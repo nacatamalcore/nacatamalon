@@ -19,7 +19,7 @@ import { newAudio } from '../src/loaders';
 import type { TAudioClip } from '../src/loaders';
 import { parseProject } from '../src/project/parse_project';
 import { gameOptionsFromProject } from '../src/project/game_options_from_project';
-import { previewUiState, uiStyleNamesOf, uiStyleSourceOf } from '../src/ui/theme/style_ui';
+import { previewUiState, uiLaidStyleOf, uiStyleNamesOf, uiStyleSourceOf } from '../src/ui/theme/style_ui';
 import { parseUiStyle } from '../src/ui/parse_ui_style';
 import { layoutOfText } from '../src/layout/measure_text';
 import { fontOf, styleOf } from '../src/gameobjects/text/text_wrap';
@@ -401,6 +401,17 @@ describe('ui themes', () => {
         previewUiState(button(), 'hover');
         frame(store);
         expect(uiStyleSourceOf(button(), 'background')).toBe('state:hover');
+    });
+
+    it('gives a style\'s layoutTransition and layoutEasing, under the box\'s own', () => {
+        const theme = createUiTheme({ sizes: { slow: 0.5 }, styles: { button: { layoutTransition: '$slow', layoutEasing: 'linear' } } });
+        const { store, button, ui } = withButton(theme);
+        frame(store);
+        expect(uiLaidStyleOf(button())).toMatchObject({ layoutTransition: 0.5, layoutEasing: 'linear' });
+        ui().style.layoutTransition = 0.1;
+        frame(store);
+        expect(uiLaidStyleOf(button())).toMatchObject({ layoutTransition: 0.1, layoutEasing: 'linear' });
+        expect(parseUiThemeDoc({ styles: { button: { layoutTransition: '0.2', layoutEasing: 'nope' } } }).styles!.button).toEqual({ layoutTransition: 0.2 });
     });
 
     it('reads a padding of one number written as words', () => {

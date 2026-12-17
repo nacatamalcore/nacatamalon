@@ -1,3 +1,4 @@
+import { isMotionEase } from '../../motion/motion_eases';
 import { colorOf } from '../parse_ui_style';
 import type { TUiLook, TUiSound, TUiSounds, TUiThemeDoc, TUiThemeStyle } from './types/t_ui_theme';
 
@@ -77,7 +78,8 @@ const styleOf = (raw: Record<string, unknown>): TUiThemeStyle => {
     const padding = sidesOf(raw.padding);
     if (padding !== undefined) style.padding = padding;
     if (typeof raw.font === 'string' && raw.font.trim() !== '') style.font = raw.font.trim();
-    for (const key of ['gap', 'minWidth', 'minHeight', 'fontSize', 'transition'] as const) {
+    if (isMotionEase(raw.layoutEasing)) style.layoutEasing = raw.layoutEasing;
+    for (const key of ['gap', 'minWidth', 'minHeight', 'fontSize', 'transition', 'layoutTransition'] as const) {
         const value = numberOf(raw[key]);
         if (value !== undefined) style[key] = value;
     }

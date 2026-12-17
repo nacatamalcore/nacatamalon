@@ -16,7 +16,12 @@ export const parseProgressOptions = (raw: Record<string, unknown>): TProgressOpt
     if (value !== undefined) options.value = value;
     const max = numberOf(raw.max);
     if (max !== undefined) options.max = max;
-    if (raw.direction === 'ltr' || raw.direction === 'rtl' || raw.direction === 'up' || raw.direction === 'down') options.direction = raw.direction;
+    if (raw.direction === 'ltr' || raw.direction === 'rtl' || raw.direction === 'up' || raw.direction === 'down'
+        || raw.direction === 'clockwise' || raw.direction === 'counterclockwise') options.direction = raw.direction;
+    for (const key of ['startAngle', 'sweep', 'thickness'] as const) {
+        const number = numberOf(raw[key]);
+        if (number !== undefined) options[key] = number;
+    }
     return options;
 };
 

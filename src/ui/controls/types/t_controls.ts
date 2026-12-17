@@ -2,14 +2,15 @@ import type { TBox } from '../../../box/types/t_box';
 
 /**
  * Which way a bar fills: from the left (`'ltr'`), the right (`'rtl'`), the bottom (`'up'`) or the top
- * (`'down'`).
+ * (`'down'`); or round, as a dial or a cooldown, turning `'clockwise'` or `'counterclockwise'` from
+ * its `startAngle`.
  *
  * @category UI
  * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export type TUiFillDirection = 'ltr' | 'rtl' | 'up' | 'down';
+export type TUiFillDirection = 'ltr' | 'rtl' | 'up' | 'down' | 'clockwise' | 'counterclockwise';
 
 /**
  * How a progress bar is: how full and which way it fills. Change them at any time on its handle.
@@ -26,6 +27,19 @@ export type TProgressOptions = {
     max?: number;
     /** Which way it fills. Default `'ltr'`. */
     direction?: TUiFillDirection;
+    /**
+     * Round (`'clockwise'`, `'counterclockwise'`): where it starts, in degrees turned clockwise from
+     * the top. Default `0`: from the top; `-90` from the left, as a half gauge.
+     */
+    startAngle?: number;
+    /** Round: how far round full is, in degrees. Default `360`: a whole circle; `180` for a half gauge. */
+    sweep?: number;
+    /**
+     * Round: how thick its ring is, in pixels. Default `0`: a whole slice of the circle, to its
+     * middle. The circle is as large as its whole `sweep` fits inside the box's padding, in its
+     * middle: a half gauge takes a box twice as wide as it is tall.
+     */
+    thickness?: number;
 };
 
 /**

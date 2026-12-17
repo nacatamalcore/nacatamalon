@@ -3,7 +3,7 @@ import { disposeDrawable } from '../../destroy/dispose_drawable';
 import type { TColor } from '../../color';
 import type { TRuntimeStore } from '../../store';
 import { getActiveBox, getActiveGame } from '../../store';
-import type { TShapeRect, TShapes } from '../../gameobjects/shapes/types/t_shapes';
+import type { TShapePolygon, TShapeRect, TShapes } from '../../gameobjects/shapes/types/t_shapes';
 import { createRecord } from '../../gameobjects/create_record';
 import { trackDrawableOwner } from '../../box/drawable_owner';
 import { ownTexts, setText } from '../../box/set_text';
@@ -417,6 +417,81 @@ const WHITE: TColor = { r: 1, g: 1, b: 1, a: 1 };
 
 const rect = (): TShapeRect => ({ type: 'rect', x: 0, y: 0, width: 0, height: 0, visible: false, fill: { r: 1, g: 1, b: 1, a: 1 } });
 
+const polygon = (): TShapePolygon => ({ type: 'polygon', points: [], visible: false, fill: { r: 1, g: 1, b: 1, a: 1 } });
+
+/** Where each round bar's slice was last cut: its corners are made again only when it changes. */
+const sliceCut = new WeakMap<TShapePolygon, string>();
+
+/** No more than this many degrees between two corners of a slice's curve: round at any size a UI has. */
+const ARC_STEP = 6;
+
+/** The extent of a round bar's whole sweep on a circle of radius 1 about its middle, its middle too. */
+const sweepExtent = (startAngle: number, sweep: number): { minX: number; maxX: number; minY: number; maxY: number } => {
+    let minX = 0;
+    let maxX = 0;
+    let minY = 0;
+    let maxY = 0;
+    const take = (degrees: number) => {
+        const turn = (degrees * Math.PI) / 180;
+        const x = Math.sin(turn);
+        const y = -Math.cos(turn);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+    };
+    const from = Math.min(startAngle, startAngle + sweep);
+    const to = Math.max(startAngle, startAngle + sweep);
+    take(from);
+    take(to);
+    // Where it passes the top, the right, the bottom or the left of the circle: five at most.
+    const first = Math.ceil(from / 90);
+    for (let i = 0; i < 5 && (first + i) * 90 < to; i += 1) take((first + i) * 90);
+    return { minX, maxX, minY, maxY };
+};
+
+/**
+ * A round bar's slice: of the circle as large as its whole sweep fits in the room (`x`, `y`, `width`,
+ * `height`), so a half gauge takes a room twice as wide as tall, from `startAngle` (degrees clockwise
+ * from the top) round `turned` degrees of the `sweep` it has, clockwise when positive; a ring
+ * `thickness` thick, or a whole slice to the middle when `0`.
+ */
+const setSlice = (
+    piece: TShapePolygon, x: number, y: number, width: number, height: number,
+    startAngle: number, sweep: number, turned: number, thickness: number, fill: TColor,
+): void => {
+    const extent = sweepExtent(startAngle, sweep);
+    const spanX = extent.maxX - extent.minX;
+    const spanY = extent.maxY - extent.minY;
+    const outer = Math.max(0, Math.min(spanX > 0 ? width / spanX : Infinity, spanY > 0 ? height / spanY : Infinity));
+    const inner = thickness > 0 ? Math.max(0, outer - thickness) : 0;
+    // A whole circle is cut a hair short: its two ends would meet on one edge, which no corner list can hold.
+    const span = Math.max(-359.9, Math.min(359.9, turned));
+    const shown = Number.isFinite(outer) && outer > 0 && outer > inner && Math.abs(span) > 1e-6 && fill.a > 0;
+    if (piece.visible !== shown) piece.visible = shown;
+    if (!shown) return;
+    // Its whole sweep in the middle of the room.
+    const cx = x + (width - spanX * outer) / 2 - extent.minX * outer;
+    const cy = y + (height - spanY * outer) / 2 - extent.minY * outer;
+    const key = `${cx},${cy},${outer},${inner},${startAngle},${span}`;
+    if (sliceCut.get(piece) !== key) {
+        sliceCut.set(piece, key);
+        const steps = Math.max(1, Math.ceil(Math.abs(span) / ARC_STEP));
+        const at = (radius: number, i: number) => {
+            const turn = ((startAngle + (span * i) / steps) * Math.PI) / 180;
+            return { x: cx + Math.sin(turn) * radius, y: cy - Math.cos(turn) * radius };
+        };
+        const points: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i <= steps; i += 1) points.push(at(outer, i));
+        if (inner > 0) for (let i = steps; i >= 0; i -= 1) points.push(at(inner, i));
+        else points.push({ x: cx, y: cy });
+        // A new list: the shape's triangles are kept for the list it is given.
+        piece.points = points;
+    }
+    const was = piece.fill as TColor;
+    if (was.r !== fill.r || was.g !== fill.g || was.b !== fill.b || was.a !== fill.a) piece.fill = { ...fill };
+};
+
 const setRect = (piece: TShapeRect, x: number, y: number, width: number, height: number, fill: TColor, radius: number): void => {
     const shown = width > 0 && height > 0 && fill.a > 0;
     if (piece.visible !== shown) piece.visible = shown;
@@ -446,7 +521,7 @@ export const uiControlPartsOf = (box: TBox): readonly TShapes[] => {
     if (kept === undefined) {
         const shapes = createRecord('shapes', {
             transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
-            shapes: [rect(), rect()],
+            shapes: [rect(), rect(), polygon()],
             tint: { r: 1, g: 1, b: 1, a: 1 }, zIndex: 0, destroyed: false,
         }) as unknown as TShapes;
         const store = gameOf.get(control) ?? getActiveGame();
@@ -461,11 +536,23 @@ export const uiControlPartsOf = (box: TBox): readonly TShapes[] => {
     const height = Math.max(0, ui.height - pad.top - pad.bottom);
     const fill = uiLookColor(box, 'fill') ?? WHITE;
     const radius = Math.max(0, uiLookNumber(box, 'radius') ?? 0);
-    const [bar, knob] = kept.shapes.shapes as TShapeRect[];
+    const [bar, knob, slice] = kept.shapes.shapes as [TShapeRect, TShapeRect, TShapePolygon];
     if (control.kind === 'progress') {
         const max = finite(control.options.max, 1);
         const ratio = max <= 0 ? 0 : Math.min(1, Math.max(0, finite(control.options.value, 0) / max));
-        switch (control.options.direction ?? 'ltr') {
+        const direction = control.options.direction ?? 'ltr';
+        const round = direction === 'clockwise' || direction === 'counterclockwise';
+        if (round) {
+            setRect(bar, 0, 0, 0, 0, WHITE, 0);
+            const way = direction === 'clockwise' ? 1 : -1;
+            const sweep = Math.min(360, Math.max(0, finite(control.options.sweep, 360))) * way;
+            // Once round: a start of any size is the same angle, and keeps its figures.
+            const start = ((finite(control.options.startAngle, 0) % 360) + 360) % 360;
+            setSlice(slice, x, y, width, height, start, sweep, sweep * ratio, Math.max(0, finite(control.options.thickness, 0)), fill);
+        } else if (slice.visible) {
+            slice.visible = false;
+        }
+        switch (round ? null : direction) {
             case 'ltr': setRect(bar, x, y, width * ratio, height, fill, radius); break;
             case 'rtl': setRect(bar, x + width * (1 - ratio), y, width * ratio, height, fill, radius); break;
             case 'up': setRect(bar, x, y + height * (1 - ratio), width, height * ratio, fill, radius); break;
@@ -474,6 +561,7 @@ export const uiControlPartsOf = (box: TBox): readonly TShapes[] => {
         setRect(knob, 0, 0, 0, 0, WHITE, 0);
         return kept.list;
     }
+    if (slice.visible) slice.visible = false;
     const ratio = sliderRatio(control.options);
     const knobWidth = Math.min(width, Math.max(0, uiLookNumber(box, 'knobSize') ?? height));
     const room = width - knobWidth;
@@ -510,7 +598,9 @@ const begin = (name: string): { store: TRuntimeStore; box: TBox } => {
 /**
  * Makes this box a progress bar: its background (its theme's or its own `background`) with a part
  * filled, as much of it as `value` is of `max`, in the colour of its `fill`, inside its padding. Bind
- * it to a store (`to: 'value'`, `to: 'max'`) and it follows a field.
+ * it to a store (`to: 'value'`, `to: 'max'`) and it follows a field. Round (`direction:
+ * 'clockwise'` or `'counterclockwise'`), it fills a slice of the circle as large as its whole sweep fits there, or a
+ * ring `thickness` thick: a cooldown, or a half gauge with `startAngle: -90` and `sweep: 180`.
  *
  * Experimental: what is here can change from one version to the next before it is kept as it is.
  *
@@ -525,6 +615,11 @@ const begin = (name: string): { store: TRuntimeStore; box: TBox } => {
  *     useUi({ width: 60, height: 6, padding: 1, background: '#301018', fill: '#e8404f' });
  *     useProgress({ max: 100 });
  *     useUiBind({ store: 'player', field: 'hp', to: 'value' });
+ * }
+ *
+ * export function Cooldown() {
+ *     useUi({ width: 24, height: 24, fill: '#ffcc00' });
+ *     useProgress({ max: 3, direction: 'clockwise', thickness: 4 });
  * }
  * ```
  *
