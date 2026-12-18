@@ -1,6 +1,7 @@
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { parseUiBind } from '../../ui/bind/ui_bind';
+import { parseUiList } from '../../ui/list/ui_list';
 import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
 import { UV_PROJECTIONS } from '../../geometry/build/project_uvs';
 import { parseRules } from '../../rules/parse_rules';
@@ -1297,6 +1298,11 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
             // One that does not say a store, a field and what it writes binds nothing: left out.
             const bind = parseUiBind(raw);
             return bind === null ? null : { type: 'bind', id, ...bind };
+        }
+        case 'list': {
+            // One that does not say a store and a field shows no list: left out.
+            const list = parseUiList(raw);
+            return list === null ? null : { type: 'list', id, ...list };
         }
         case 'mask': {
             // A rectangle with a number missing is no rectangle, and a mask with neither one nor a

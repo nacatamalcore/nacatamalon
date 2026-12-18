@@ -29,6 +29,8 @@ export type TUiLayoutNode = {
      * laid out clear of them. Counted in its `padding` once solved.
      */
     barRoom: { right: number; bottom: number };
+    /** Whether it takes a line of its own in a grid, across all its columns: what a list shows while empty. */
+    wholeLine?: boolean;
     /**
      * Written by `solveUi`: the width inside its padding its drawables were measured at, before
      * edges went on whole pixels. What a text wraps at, so it breaks where it was counted.
@@ -53,6 +55,29 @@ const sidesOf = (padding: TUiPadding | undefined): TSides => {
  * @internal
  */
 export const uiPaddingOf = (style: TUiStyle): TSides => sidesOf(style.padding);
+
+/**
+ * The places of a grid's children, line by line: `columns` in each, and one that takes a whole line
+ * on its own.
+ *
+ * @internal
+ */
+export const uiGridLines = <T>(items: readonly T[], columns: number, whole: (item: T) => boolean): number[][] => {
+    const lines: number[][] = [];
+    let line: number[] = [];
+    const close = (): void => {
+        if (line.length > 0) lines.push(line);
+        line = [];
+    };
+    items.forEach((item, i) => {
+        const alone = whole(item);
+        if (alone || line.length === columns) close();
+        line.push(i);
+        if (alone) close();
+    });
+    close();
+    return lines;
+};
 
 /** A length against the room it is a share of; `undefined` when it is `auto`, or a share of an unknown room. */
 const lengthIn = (length: TUiLength | undefined, room: number | undefined): number | undefined => {
@@ -158,6 +183,17 @@ const ratioOf = (node: TUiLayoutNode): number | undefined => {
     return typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 ? ratio : undefined;
 };
 
+/**
+ * How many columns a style lays its children out in, or `undefined` for one that is no grid: a whole
+ * number from 1, as a document reads it.
+ *
+ * @internal
+ */
+export const uiColumnsOf = (style: TUiStyle): number | undefined => {
+    const columns = style.columns;
+    return typeof columns === 'number' && Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : undefined;
+};
+
 /** Whether its parent places it by its offsets, out of turn. */
 const isAbsolute = (node: TUiLayoutNode): boolean => node.style.position === 'absolute';
 
@@ -191,12 +227,14 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
     pad.bottom += node.barRoom.bottom;
     const padX = pad.left + pad.right;
     const padY = pad.top + pad.bottom;
-    const row = style.direction === 'row';
+    // A grid is a row that goes on to another line after so many.
+    const columns = uiColumnsOf(style);
+    const row = columns !== undefined || style.direction === 'row';
     const gap = Math.max(0, style.gap ?? 0);
     // Between the children along, and between its lines when it wraps.
     const mainGap = Math.max(0, (row ? style.columnGap : style.rowGap) ?? gap);
     const crossGap = Math.max(0, (row ? style.rowGap : style.columnGap) ?? gap);
-    const wraps = style.wrap === true;
+    const wraps = columns !== undefined || style.wrap === true;
 
     const innerW = width === undefined ? undefined : Math.max(0, width - padX);
     const innerH = height === undefined ? undefined : Math.max(0, height - padY);
@@ -227,6 +265,14 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
     const mainMargin: number[] = new Array(count);
     const crossMargin: number[] = new Array(count);
 
+    /** How wide each column of a grid is: known now when its room is, or once its children are measured. */
+    let cell = columns !== undefined && mainRoom !== undefined ? Math.max(0, (mainRoom - mainGap * (columns - 1)) / columns) : undefined;
+    /** Whether a share (`50%`) counts from its column: not from one only as wide as its children are. */
+    const cellKnown = cell !== undefined;
+    /** A grid child's width in its column: what it says, or the column's, less its margins. */
+    const roomIn = (i: number): number => (kids[i].wholeLine === true ? cell! * columns! + mainGap * (columns! - 1) : cell!);
+    const widthInCell = (i: number): number => clampWidth(kids[i], lengthIn(kids[i].style.width, cellKnown ? roomIn(i) : undefined) ?? Math.max(0, roomIn(i) - mainMargin[i]));
+
     // Each child's size before growing or shrinking: what it says, or what it needs.
     for (let i = 0; i < count; i++) {
         const kid = kids[i];
@@ -249,7 +295,13 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
         }
         if (cross !== undefined) cross = row ? clampHeight(kid, cross) : clampWidth(kid, cross);
         crossGiven[i] = cross;
-        const fixedMain = typeof ks.basis === 'number' ? Math.max(0, ks.basis) : lengthIn(row ? ks.width : ks.height, mainRoom);
+        if (cell !== undefined) {
+            mains[i] = bases[i] = widthInCell(i);
+            natural[i] = false;
+            floors[i] = 0;
+            continue;
+        }
+        const fixedMain = typeof ks.basis === 'number' && columns === undefined ? Math.max(0, ks.basis) : lengthIn(row ? ks.width : ks.height, mainRoom);
         let base: number;
         natural[i] = fixedMain === undefined;
         if (fixedMain !== undefined) {
@@ -265,9 +317,24 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
         mains[i] = row ? clampWidth(kid, base) : clampHeight(kid, base);
     }
 
+    if (columns !== undefined && cell === undefined) {
+        // As wide as it needs: every column as wide as the widest of its children.
+        cell = 0;
+        for (let i = 0; i < count; i++) {
+            const outer = mains[i] + mainMargin[i];
+            cell = Math.max(cell, kids[i].wholeLine === true ? (outer - mainGap * (columns - 1)) / columns : outer);
+        }
+        for (let i = 0; i < count; i++) {
+            mains[i] = bases[i] = widthInCell(i);
+            natural[i] = false;
+        }
+    }
+
     // Its lines: one, or, when it wraps in a known room, as many as it takes for each to fit.
     const lines: number[][] = [];
-    if (wraps && mainRoom !== undefined) {
+    if (columns !== undefined) {
+        lines.push(...uiGridLines(kids, columns, (kid) => kid.wholeLine === true));
+    } else if (wraps && mainRoom !== undefined) {
         let line: number[] = [];
         let used = 0;
         for (let i = 0; i < count; i++) {
@@ -287,7 +354,7 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
 
     // The room left over, or missing, shared out in each line. One that reaches its limit keeps it and
     // the rest is shared again among the others, so no room is lost to a `maxWidth`.
-    if (mainRoom !== undefined) {
+    if (mainRoom !== undefined && columns === undefined) {
         for (const line of lines) {
             const gaps = line.length > 1 ? mainGap * (line.length - 1) : 0;
             // Whether there is room over or missing, counted with the limits; shared from the sizes
@@ -343,6 +410,8 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
     });
     /** How long a line is along: its children, their margins and the gaps between them. */
     const lineMain = (line: number[]): number => {
+        // Every column counts, those its last row leaves empty too.
+        if (columns !== undefined) return cell! * columns + mainGap * (columns - 1);
         let along = line.length > 1 ? mainGap * (line.length - 1) : 0;
         for (const i of line) along += mains[i] + mainMargin[i];
         return along;
@@ -481,9 +550,14 @@ const layout = (node: TUiLayoutNode, askedWidth: number | undefined, askedHeight
             case 'space-evenly': if (n > 0) { at = leftover / (n + 1); between = mainGap + leftover / (n + 1); } break;
             default: break;
         }
-        for (const i of line) {
+        for (const [column, i] of line.entries()) {
             const kid = kids[i];
             const m = margins[i];
+            if (columns !== undefined) {
+                // At its column, and in it where `justifyContent` says when it is narrower.
+                const spareInCell = Math.max(0, roomIn(i) - mains[i] - mainMargin[i]);
+                at = (column * (cell! + mainGap)) + (style.justifyContent === 'center' ? spareInCell / 2 : style.justifyContent === 'end' ? spareInCell : 0);
+            }
             const spare = lineCross[l] - crosses[i] - crossMargin[i];
             const offset = aligns[i] === 'center' ? spare / 2 : aligns[i] === 'end' ? spare : 0;
             if (row) {

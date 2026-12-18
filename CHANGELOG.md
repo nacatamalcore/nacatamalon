@@ -61,6 +61,14 @@ releases are in [changelog/](./changelog/), one file each.
   `selector` components. A progress bar fills round too (`direction: 'clockwise'` or
   `'counterclockwise'`, `startAngle`, `sweep`, `thickness`): a cooldown ring or a half gauge. And
   `layoutTransition` makes a box slide to where a new layout puts it, without laying it out again.
+- **Lists and grids in a UI** (`nacatamalon/ui`, experimental): `columns` lays children out in a grid
+  of equal columns, and the focus finds its way into a last line that is not full. `useUiList` shows a
+  list of a store, a box per item made by a component: the game changes the store and the boxes
+  follow, each with its item when it is sorted (`key`), with the focus passing on when a row goes.
+  `useUiBind({ from: 'row' })` shows or edits a field of the row's item, `to: 'image'` shows a
+  picture, and the list tells which row was pressed (`onPress`, the report `row-press`). Scene
+  documents write it as a `list` component, whose first box is what every row is made of.
+- **Lists in a `.store` file**: a field of type `list`, with typed `columns` and the rows it starts with.
 
 ## 0.8.9 — 2026-12-11
 

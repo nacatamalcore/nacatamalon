@@ -6,10 +6,15 @@ import { ownTexts, setText } from '../../box/set_text';
 import { nanoId } from '../../utils/nano_id';
 import { outsideSceneBody } from '../../utils/outside_scene_body';
 import { sceneOnly } from '../../game_systems/game_systems';
+import { documentComponentIds } from '../../scene/document/built_from';
+import type { TSprite } from '../../gameobjects/sprite/types/t_sprite';
 import { buttonOf } from '../focus';
+import { uiRowOf } from '../list/ui_rows';
+import type { TUiRow } from '../list/ui_rows';
+import { uiTextureFor } from '../ui_texture';
 import type { TUiBindFormat, TUiBindOptions, TUiBindTarget, TUiBindWhen } from './types/t_ui_bind';
 
-const TARGETS: readonly TUiBindTarget[] = ['text', 'visible', 'disabled', 'selected', 'value', 'max'];
+const TARGETS: readonly TUiBindTarget[] = ['text', 'visible', 'disabled', 'selected', 'value', 'max', 'image'];
 const OPS: ReadonlyArray<TUiBindWhen['op']> = ['==', '!=', '<', '<=', '>', '>='];
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -21,7 +26,8 @@ const numberOf = (value: unknown): number | undefined => {
 };
 
 /**
- * A binding as a file wrote it, or `null` when it does not say a store, a field and what it writes.
+ * A binding as a file wrote it, or `null` when it does not say a store (or its row), a field and what
+ * it writes.
  *
  * @internal
  */
@@ -29,8 +35,9 @@ export const parseUiBind = (raw: Record<string, unknown>): TUiBindOptions | null
     const store = typeof raw.store === 'string' ? raw.store.trim() : '';
     const field = typeof raw.field === 'string' ? raw.field.trim() : '';
     const to = raw.to as TUiBindTarget;
-    if (store === '' || field === '' || !TARGETS.includes(to)) return null;
-    const bind: TUiBindOptions = { store, field, to };
+    const row = raw.from === 'row';
+    if ((store === '' && !row) || field === '' || !TARGETS.includes(to)) return null;
+    const bind: TUiBindOptions = row ? { from: 'row', field, to } : { store, field, to };
     if (isObject(raw.format)) {
         const format: TUiBindFormat = {};
         if (typeof raw.format.prefix === 'string' && raw.format.prefix !== '') format.prefix = raw.format.prefix;
@@ -110,6 +117,8 @@ type TBind = {
     stop: (() => void) | null;
     /** The game it is in. */
     game: TRuntimeStore;
+    /** The row of a list it reads, one that does. */
+    row: TUiRow | null;
     /** For a `selected` binding, what it last gave its button: a toggle pressed since is written back. */
     selected?: boolean;
 };
@@ -157,6 +166,52 @@ const show = (bind: TBind, value: unknown): void => {
     }
 };
 
+/** The sprites a binding hid for having no picture to show: shown again when there is one. */
+const emptied = new WeakSet<TSprite>();
+
+/** The sheet of each sprite a binding shows another picture on: its frames, for a number again. */
+const sheets = new WeakMap<TSprite, { atlas: TSprite['atlas']; texture: TSprite['texture'] }>();
+
+/** Shows a picture on a box's own first sprite: `false` while it has none, or the picture has not come. */
+const showImage = (store: TRuntimeStore, box: TBox, value: unknown): boolean => {
+    const own = documentComponentIds(box, 'sprite');
+    const sprite = box.drawables.find((drawable): drawable is TSprite => drawable.type === 'sprite' && (own === null || own.has(drawable.id)));
+    if (sprite === undefined) return false;
+    const src = typeof value === 'string' ? value.trim() : value;
+    if (src === '' || (typeof src !== 'string' && typeof src !== 'number')) {
+        if (sprite.visible !== false) {
+            sprite.visible = false;
+            emptied.add(sprite);
+        }
+        return true;
+    }
+    if (typeof src === 'number') {
+        const sheet = sprite.atlas === undefined ? sheets.get(sprite) : undefined;
+        if (sheet !== undefined) {
+            sprite.atlas = sheet.atlas;
+            sprite.texture = sheet.texture;
+            sheets.delete(sprite);
+        }
+        if (sprite.atlas === undefined) return false;
+        sprite.frame = Math.max(0, Math.floor(src));
+    } else {
+        // One the game loaded, by its key; else a file or an address, loaded now. A plain word with
+        // no such key is one still to be loaded: looked for again.
+        const texture = store.get('assets').textures.get(src) ?? (/[./:]/.test(src) ? uiTextureFor(store, src) : undefined);
+        if (texture === undefined) return false;
+        if (sprite.atlas !== undefined) {
+            sheets.set(sprite, { atlas: sprite.atlas, texture: sprite.texture });
+            sprite.atlas = undefined;
+            sprite.frame = undefined;
+            sprite.uvOffset = undefined;
+            sprite.uvScale = undefined;
+        }
+        sprite.texture = texture;
+    }
+    if (emptied.delete(sprite)) sprite.visible = true;
+    return true;
+};
+
 /** `false` when its box has nothing yet to write it on. */
 const showOn = (bind: TBind, value: unknown): boolean => {
     const { box, options } = bind;
@@ -182,6 +237,7 @@ const showOn = (bind: TBind, value: unknown): boolean => {
             button.options.selected = bind.selected;
             return true;
         }
+        case 'image': return showImage(bind.game, box, value);
         case 'value':
         case 'max': {
             const number = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -196,9 +252,38 @@ const showOn = (bind: TBind, value: unknown): boolean => {
     return true;
 };
 
+const storeOf = (bind: TBind) => (bind.options.store === undefined ? null : getGameStore(bind.options.store));
+
+/** What the field it reads is now. */
+const valueNow = (bind: TBind): unknown =>
+    valueAt(bind.row !== null ? bind.row.item : storeOf(bind)?.get(), bind.options.field.split('.'));
+
+/** Starts showing a field of the row it is in, again whenever the list finds it changed. */
+const listenRow = (bind: TBind): boolean => {
+    const row = uiRowOf(bind.box);
+    if (row === null) {
+        console.warn(`[NacatamalOn] useUiBind: '${bind.box.name}' shows '${bind.options.field}' of its row, and it is in no row of a list: put it in what useUiList (a List) makes each row of.`);
+        return true;
+    }
+    bind.row = row;
+    const path = bind.options.field.split('.');
+    let last = valueAt(row.item, path);
+    const again = (): void => {
+        const value = valueAt(row.item, path);
+        if (Object.is(value, last)) return;
+        last = value;
+        show(bind, value);
+    };
+    row.shows.add(again);
+    bind.stop = () => { row.shows.delete(again); };
+    show(bind, last);
+    return true;
+};
+
 /** Starts listening to its store, when it is there: `false` when it is not yet. */
 const listen = (bind: TBind): boolean => {
-    const store = getGameStore(bind.options.store);
+    if (bind.options.from === 'row') return listenRow(bind);
+    const store = storeOf(bind);
     if (store === null) return false;
     const path = bind.options.field.split('.');
     show(bind, valueAt(store.get(), path));
@@ -213,7 +298,7 @@ const listen = (bind: TBind): boolean => {
  * @internal
  */
 export const attachUiBind = (store: TRuntimeStore, box: TBox, options: TUiBindOptions, id: string = nanoId()): () => void => {
-    const bind: TBind = { id, box, options, stop: null, game: store };
+    const bind: TBind = { id, box, options, stop: null, game: store, row: null };
     const list = bindsOfBox.get(box) ?? [];
     list.push(bind);
     bindsOfBox.set(box, list);
@@ -227,7 +312,8 @@ export const attachUiBind = (store: TRuntimeStore, box: TBox, options: TUiBindOp
         if (kept !== undefined) bindsOfBox.set(box, kept.filter((other) => other !== bind));
     };
     box.cleanups.push(stop);
-    if (store.get('world').buildScripts === 'attach') return stop;
+    // In a scene only shown, only in a row an editor shows it with, which is none of the scene's.
+    if (store.get('world').buildScripts === 'attach' && !(options.from === 'row' && uiRowOf(box) !== null)) return stop;
     if (options.to === 'selected' && options.when === undefined) {
         const set = toggles.get(store) ?? new Set();
         set.add(bind);
@@ -290,12 +376,11 @@ export const stepUiBinds = (store: TRuntimeStore): void => {
     const missed = unshown.get(store);
     if (missed !== undefined && missed.size > 0) {
         for (const bind of [...missed]) {
-            const from = bind.stop === null ? null : getGameStore(bind.options.store);
-            if (bind.box.destroyed || from === null) {
+            if (bind.box.destroyed || bind.stop === null || (bind.row === null && storeOf(bind) === null)) {
                 missed.delete(bind);
                 continue;
             }
-            show(bind, valueAt(from.get(), bind.options.field.split('.')));
+            show(bind, valueNow(bind));
         }
     }
 };
@@ -320,11 +405,9 @@ export const writeUiBound = (box: TBox, value: number): boolean => {
 
 /** Writes a value into the field a binding reads: `false` when its store is not there. */
 const writeField = (bind: TBind, value: unknown): boolean => {
-    const store = getGameStore(bind.options.store);
-    if (store === null) return false;
     const path = bind.options.field.split('.');
     const last = path.pop()!;
-    store.set((state: Record<string, unknown>) => {
+    const change = (state: unknown): void => {
         const holder = valueAt(state, path);
         // Into a list only at a place it has: a path never makes one longer.
         if (Array.isArray(holder)) {
@@ -333,7 +416,16 @@ const writeField = (bind: TBind, value: unknown): boolean => {
         } else if (isHolder(holder)) {
             holder[last] = value;
         }
-    });
+    };
+    if (bind.row !== null) {
+        if (!bind.row.write(change)) return false;
+        // Shown at once, as a store's own field is, and not when the list is next worked out.
+        for (const again of [...bind.row.shows]) again();
+        return true;
+    }
+    const store = storeOf(bind);
+    if (store === null) return false;
+    store.set(change);
     return true;
 };
 
@@ -343,7 +435,10 @@ const writeField = (bind: TBind, value: unknown): boolean => {
  * its button can be used (`'disabled'`, compared as `when` says), whether its toggle button is on
  * (`'selected'`), or a control's `value` or `max`. A slider's `value` and a toggle's `selected`
  * (without `when`) go both ways: what the player does is written into the field. The store is found
- * by its name, also once it is made later; the binding stops with the box.
+ * by its name, also once it is made later; the binding stops with the box. `to: 'image'` shows a
+ * picture on its first sprite.
+ *
+ * In a row of a list (`useUiList`), `from: 'row'` in place of the store reads a field of the row's item.
  *
  * What it writes is the game's: a scene only shown (an editor's) is left as it was written.
  *

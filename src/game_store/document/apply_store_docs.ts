@@ -11,7 +11,7 @@ import type { TStorePersist } from '../persistence';
 const stateFromDoc = (doc: TStoreDoc): Record<string, unknown> => {
     const state: Record<string, unknown> = {};
     for (const field of doc.fields) {
-        state[field.name] = typeof field.value === 'object' && field.value !== null ? { ...field.value } : field.value;
+        state[field.name] = structuredClone(field.value);
     }
     return state;
 };

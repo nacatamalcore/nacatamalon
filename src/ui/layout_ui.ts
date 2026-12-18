@@ -18,6 +18,8 @@ import { getActiveGame } from '../store/active_game';
 import { setTextWrap, styleOf, fontOf } from '../gameobjects/text/text_wrap';
 import { forgetUiLook, styleUiRoot, uiLaidStyleOf } from './theme/style_ui';
 import { dropUiBindsOf, stepUiBinds } from './bind/ui_bind';
+import { dropUiListOf, stepUiLists } from './list/ui_list';
+import { isUiListEmptyBox } from './list/ui_rows';
 import { dropUiControlOf, stepUiControls } from './controls/controls';
 import { createMask, markGivenMask } from '../mask/create_mask';
 import type { TMask } from '../mask/types/t_mask';
@@ -92,6 +94,7 @@ export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
         // and written.
         dropUiControlOf(store, box);
         dropUiBindsOf(box);
+        dropUiListOf(box);
         forgetUiLook(box);
         for (const child of box.children) walk(child);
     };
@@ -110,7 +113,7 @@ const writtenSize = new WeakMap<TNineSlice, { width: number; height: number; wro
 const STYLE_KEYS: ReadonlyArray<keyof TUiStyle> = [
     'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
     'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
-    'rowGap', 'columnGap', 'wrap', 'alignContent', 'position', 'top', 'right', 'bottom', 'left', 'aspectRatio',
+    'rowGap', 'columnGap', 'wrap', 'columns', 'alignContent', 'position', 'top', 'right', 'bottom', 'left', 'aspectRatio',
     // How its pictures take its room: written when it is laid out.
     'fit', 'fitScale', 'safeArea',
     // Where its bars take room: what it holds is laid out clear of them.
@@ -558,6 +561,7 @@ const nodeOf = (box: TBox, safe: TSafeInsets | null = null): TUiLayoutNode => {
     }
     node.barRoom = barRoomOf(node.style, barsShowing.get(box) ?? NO_BARS);
     node.measure = measureOf(box);
+    node.wholeLine = isUiListEmptyBox(box);
     node.children = [];
     for (const child of box.children) {
         if (child.ui !== null && child.visible) {
@@ -1765,6 +1769,8 @@ const layoutRoot = (root: TBox, screen: { width: number; height: number } | null
  * @internal
  */
 export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 0): void => {
+    // The rows of the lists whose store changed, made and taken out before anything is shown on them.
+    stepUiLists(store);
     // Bindings whose store was made since the last frame start showing it now: any box, UI or not.
     stepUiBinds(store);
     // And the numbers they brought a control (a bar's value), before it is drawn.

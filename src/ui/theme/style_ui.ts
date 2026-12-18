@@ -7,12 +7,9 @@ import { getColor } from '../../color';
 import type { TRuntimeStore } from '../../store';
 import type { TShapeRect, TShapes } from '../../gameobjects/shapes/types/t_shapes';
 import type { TNineSlice } from '../../gameobjects/nine_slice/types/t_nine_slice';
-import type { TTexture } from '../../loaders';
 import { createRecord } from '../../gameobjects/create_record';
 import { trackDrawableOwner } from '../../box/drawable_owner';
-import { loadTexture, newTexture, trackLoad } from '../../loaders';
-import { assetKey } from '../../loaders/asset_key';
-import { GAME, hold } from '../../loaders/asset_holds';
+import { uiTextureFor } from '../ui_texture';
 import { setTextThemeFont, setTextThemeSize } from '../../gameobjects/text/text_wrap';
 import { fontByKey } from '../../gameobjects/text/create_text';
 import type { TText } from '../../gameobjects/text/types/t_text';
@@ -509,20 +506,6 @@ export const uiStyleNamesOf = (box: TBox): string[] => {
     return styles === undefined ? [] : Object.keys(styles).filter((name) => !ROLE_STYLES.has(name));
 };
 
-/** A picture for a background, asked for once per game and file and kept for the game. */
-const textureFor = (store: TRuntimeStore, src: string): TTexture => {
-    const key = assetKey(src);
-    const { textures } = store.get('assets');
-    let texture = textures.get(key);
-    if (texture === undefined) {
-        texture = newTexture(src, key);
-        textures.set(key, texture);
-        trackLoad(texture, loadTexture(store, texture));
-    }
-    hold(texture, GAME);
-    return texture;
-};
-
 const WHITE: TColor = { r: 1, g: 1, b: 1, a: 1 };
 
 /**
@@ -544,7 +527,7 @@ const fitBackdrop = (store: TRuntimeStore | null, box: TBox, styled: TStyled): v
     const radius = Math.max(0, finalNumber(box, styled, 'radius') ?? 0);
     const borderColor = finalColor(box, styled, 'borderColor') ?? WHITE;
     if (image !== undefined && store !== null) {
-        const texture = textureFor(store, image);
+        const texture = uiTextureFor(store, image);
         let slice = styled.backdrop?.type === 'nine-slice' ? styled.backdrop : null;
         if (slice === null) {
             dropBackdrop(styled);

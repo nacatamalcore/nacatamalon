@@ -1,14 +1,15 @@
 /**
  * What a binding writes on its box: its first text's words (`'text'`), whether it is shown
  * (`'visible'`), whether its button can be used (`'disabled'`), or a control's `value` or `max` (a
- * progress bar, a slider).
+ * progress bar, a slider), or the picture its first sprite shows (`'image'`: a file, `'items/potion.png'`,
+ * or the key of a loaded one; a number is a frame of its sheet; nothing written hides it).
  *
  * @category UI
  * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export type TUiBindTarget = 'text' | 'visible' | 'disabled' | 'selected' | 'value' | 'max';
+export type TUiBindTarget = 'text' | 'visible' | 'disabled' | 'selected' | 'value' | 'max' | 'image';
 
 /**
  * How a number is written as words: with a fixed number of decimals, as many digits as said with
@@ -57,9 +58,7 @@ export type TUiBindWhen = { op: '==' | '!=' | '<' | '<=' | '>' | '>='; value: nu
  * @author Francisco Pereira Alvarado
  */
 export type TUiBindOptions = {
-    /** The store's name. */
-    store: string;
-    /** The field, by its path in the store's state. */
+    /** The field, by its path in the store's state, or in the item (`'name'`). */
     field: string;
     /** What it writes on the box. */
     to: TUiBindTarget;
@@ -70,4 +69,18 @@ export type TUiBindOptions = {
      * without one is both ways: a toggle the player presses writes whether it is on into the field.
      */
     when?: TUiBindWhen;
-};
+} & (
+    | {
+        /** The store's name. */
+        store: string;
+        from?: undefined;
+    }
+    | {
+        /**
+         * `'row'` to read a field of the item of the list this box is in a row of (`useUiList`),
+         * rather than of a store.
+         */
+        from: 'row';
+        store?: undefined;
+    }
+);

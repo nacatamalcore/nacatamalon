@@ -1,4 +1,5 @@
 import { createGameHandle } from './create_game_handle';
+import { previewListRows } from '../../scene/document/scene_from_doc';
 import { uiNoticesOf } from '../../ui/ui_notices';
 import { previewUiState, uiStyleNamesOf, uiStyleSourceOf } from '../../ui/theme/style_ui';
 import { replaceUiThemeDoc } from '../../ui/theme/ui_theme';
@@ -156,6 +157,7 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         },
         getSafeInsets: () => store.get('viewport').safeInsets,
         uiNotices: (box) => uiNoticesOf(box),
+        previewListRows: (box, template, after, items) => previewListRows(box, template, after, items),
         previewUiState: (box, state) => previewUiState(box, state),
         uiStyleSource: (box, key) => uiStyleSourceOf(box, key),
         uiStyleNames: (box) => uiStyleNamesOf(box),

@@ -425,3 +425,68 @@ describe('parseUiStyle', () => {
         expect(parseUiStyle({ width: '.5%', height: '1e1%', minWidth: '12abc%' })).toEqual({ width: '0.5%', height: '10%' });
     });
 });
+
+describe('solveUi, columns', () => {
+    const slot = (style = {}) => uiLayoutNode(style, [], box(10, 20));
+
+    it('shares its width in equal columns, filled left to right and on to the next row', () => {
+        const slots = [0, 1, 2, 3].map(() => slot());
+        const grid = uiLayoutNode({ columns: 3, width: 100, gap: 5 }, slots);
+        solveUi(grid, null, true);
+        expect(slots.map(rect)).toEqual([[0, 0, 30, 20], [35, 0, 30, 20], [70, 0, 30, 20], [0, 25, 30, 20]]);
+        expect(grid.height).toBe(45);
+    });
+
+    it('is as wide as its widest child in every column when it has no width, its last row short or not', () => {
+        const slots = [slot(), uiLayoutNode({}, [], box(24, 20))];
+        const grid = uiLayoutNode({ columns: 3, gap: 2 }, slots);
+        solveUi(uiLayoutNode({ alignItems: 'start' }, [grid]), null, true);
+        expect(grid.width).toBe(24 * 3 + 4);
+        expect(slots.map(rect)).toEqual([[0, 0, 24, 20], [26, 0, 24, 20]]);
+    });
+
+    it('makes each row as tall as its tallest, and a square child as tall as its column is wide', () => {
+        const slots = [slot(), uiLayoutNode({}, [], box(10, 50)), slot()];
+        solveUi(uiLayoutNode({ columns: 2, width: 100 }, slots), null, true);
+        expect(slots.map(rect)).toEqual([[0, 0, 50, 50], [50, 0, 50, 50], [0, 50, 50, 20]]);
+        const square = uiLayoutNode({ aspectRatio: 1 });
+        solveUi(uiLayoutNode({ columns: 4, width: 100 }, [square]), null, true);
+        expect(rect(square)).toEqual([0, 0, 25, 25]);
+    });
+
+    it('keeps a width of its own in its column, placed by justifyContent, with margins and shares', () => {
+        const own = [slot({ width: 20 }), slot({ width: '50%' }), slot({ margin: 5 })];
+        solveUi(uiLayoutNode({ columns: 3, width: 120, justifyContent: 'center' }, own), null, true);
+        expect(own.map(rect)).toEqual([[10, 0, 20, 30], [50, 0, 20, 30], [85, 5, 30, 20]]);
+    });
+
+    it('never shares by grow nor breaks on no child, and wraps words at the column', () => {
+        const grown = [slot({ grow: 3 }), slot()];
+        solveUi(uiLayoutNode({ columns: 2, width: 100 }, grown), null, true);
+        expect(grown.map((each) => each.width)).toEqual([50, 50]);
+        const empty = uiLayoutNode({ columns: 2, padding: 3 });
+        solveUi(uiLayoutNode({ alignItems: 'start' }, [empty]), null, true);
+        expect([empty.width, empty.height]).toEqual([6, 6]);
+        const label = uiLayoutNode({}, [], words(100));
+        solveUi(uiLayoutNode({ columns: 2, width: 100 }, [label]), null, true);
+        expect(rect(label)).toEqual([0, 0, 50, 20]);
+    });
+
+    it('is as wide as its children need whatever their basis, a share counting from no column made of them', () => {
+        const based = uiLayoutNode({ width: 20, height: 5, basis: 100 });
+        const byBasis = uiLayoutNode({ columns: 2 }, [based]);
+        solveUi(byBasis, null, true);
+        expect([byBasis.width, based.width]).toEqual([40, 20]);
+        const share = uiLayoutNode({ width: '50%' }, [uiLayoutNode({ width: 20, height: 5 })]);
+        const byShare = uiLayoutNode({ columns: 2 }, [share]);
+        solveUi(byShare, null, true);
+        expect([byShare.width, share.width]).toEqual([40, 20]);
+    });
+
+    it('reads columns whole, from one up', async () => {
+        const { parseUiStyle } = await import('../src/ui/parse_ui_style');
+        expect(parseUiStyle({ columns: '4' })).toEqual({ columns: 4 });
+        expect(parseUiStyle({ columns: 2.7 })).toEqual({ columns: 2 });
+        expect(parseUiStyle({ columns: 0 })).toEqual({});
+    });
+});

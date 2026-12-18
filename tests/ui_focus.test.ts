@@ -115,6 +115,22 @@ describe('ui focus', () => {
         expect(g.focused()).toBe('B');
     });
 
+    it('goes down a grid into a last row left half empty, not past it, and back up', () => {
+        const g = game((out) => {
+            useSpawn(Group, 'Grid')({ names: ['A', 'B', 'C', 'D', 'E'], out, style: { columns: 3, width: 150 } });
+            useSpawn(Group, 'Under')({ names: ['Close'], out, style: { width: 150, alignItems: 'end' } });
+        });
+        focusUi(g.out.C!.box);
+        g.frame();
+        g.tap('ArrowDown');
+        if (g.focused() === 'C') g.tap('ArrowDown');
+        expect(g.focused()).toBe('E');
+        g.tap('ArrowDown');
+        expect(g.focused()).toBe('Close');
+        g.tap('ArrowUp');
+        expect(g.focused()).toBe('C');
+    });
+
     it('draws the focus frame inside a button that clips what it holds', () => {
         const out: TButtons = {};
         const g = game(() => {

@@ -136,6 +136,64 @@ describe('a store as a file', () => {
         expect(String(said.mock.calls[0][0])).toContain('inventory');
     });
 
+    it('says what it leaves out: a name no object can hold a value by, in a field or a column', () => {
+        const said = silence();
+        const read = parseStoreDoc(JSON.parse(`{ "format": "${STORE_FORMAT}", "version": 2, "key": "bag", "fields": [
+            { "name": "__proto__", "type": "number", "value": 1 },
+            { "name": "items", "type": "list", "columns": [{ "name": "__proto__", "type": "string" }, { "name": "id", "type": "string" }], "value": [{ "__proto__": "x", "id": "potion" }] }
+        ] }`), 'stores/bag.store');
+        expect(read.fields).toEqual([{ name: 'items', type: 'list', columns: [{ name: 'id', type: 'string' }], value: [{ id: 'potion' }] }]);
+        expect(String(said.mock.calls[0]![0])).toContain('2 field(s) this version cannot read (__proto__, items.__proto__)');
+    });
+
+    it('reads a list as a table, each row with every column and nothing else', () => {
+        const read = parseStoreDoc({
+            format: STORE_FORMAT, version: 2, key: 'bag', fields: [{
+                name: 'items', type: 'list',
+                columns: [{ name: 'id', type: 'string' }, { name: 'amount', type: 'number' }, { name: 'id', type: 'number' }, { name: 'in', type: 'list' }, 4],
+                value: [{ id: 'potion', amount: 3, extra: 1 }, { id: 'sword' }, 'no'],
+            }, { name: 'empty', type: 'list' }],
+        }, 'bag.store');
+        expect(read.fields).toEqual([
+            {
+                name: 'items', type: 'list', columns: [{ name: 'id', type: 'string' }, { name: 'amount', type: 'number' }],
+                value: [{ id: 'potion', amount: 3 }, { id: 'sword', amount: 0 }],
+            },
+            { name: 'empty', type: 'list', columns: [], value: [] },
+        ]);
+        expect(defaultStoreFieldValue('list')).toEqual([]);
+    });
+
+    it('writes a list whose items are alike, and leaves out one whose are not', () => {
+        const said = silence();
+        const items = [{ id: 'a', at: { x: 1, y: 2 } }, { id: 'b', at: { x: 0, y: 0 } }];
+        const written = storeFieldsFromState({ items, none: [], mixed: [{ a: 1 }, { a: 'x' }], short: [{ a: 1 }, {}], deep: [{ a: [1] }] });
+        expect(written).toEqual([
+            { name: 'items', type: 'list', columns: [{ name: 'id', type: 'string' }, { name: 'at', type: 'vec2' }], value: items },
+            { name: 'none', type: 'list', columns: [], value: [] },
+        ]);
+        for (const name of ['mixed', 'short', 'deep']) expect(String(said.mock.calls[0][0])).toContain(name);
+    });
+
+    it('starts again from the file\'s list, whatever the game did to it', () => {
+        const bag = parseStoreDoc({
+            format: STORE_FORMAT, version: 2, key: 'bag',
+            fields: [{ name: 'items', type: 'list', columns: [{ name: 'id', type: 'string' }], value: [{ id: 'potion' }] }],
+        }, 'bag.store');
+        applyStoreDocs([bag]);
+        const store = getGameStore('bag')!;
+        for (let play = 0; play < 2; play++) {
+            store.set((s) => {
+                const items = s.items as Array<{ id: string }>;
+                items[0]!.id = 'changed';
+                items.push({ id: 'new' });
+            });
+            resetStores();
+            expect(store.state.items).toEqual([{ id: 'potion' }]);
+        }
+        expect(bag.fields[0]!.value).toEqual([{ id: 'potion' }]);
+    });
+
     it('reads the throttle in seconds, and a version 1 file in the milliseconds it said', () => {
         const persist = (version: number, throttle: number) =>
             parseStoreDoc({ format: STORE_FORMAT, version, key: 'k', fields: [], persist: { adapter: 'localStorage', throttle } }, 'k.store').persist;

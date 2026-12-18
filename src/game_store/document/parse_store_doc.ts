@@ -1,17 +1,17 @@
 import { asArray, asBoolean, asColor, asNumber, asOneOf, asRecord, asString } from '../../utils';
 import { STORE_FORMAT, STORE_VERSION } from './t_store_doc';
 import type { TColor } from '../../color';
-import type { TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue, TStorePersistDoc } from './t_store_doc';
+import type { TStoreCellValue, TStoreColumn, TStoreColumnType, TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue, TStorePersistDoc, TStoreRow } from './t_store_doc';
 
 const BLACK: TColor = { r: 0, g: 0, b: 0, a: 1 };
 
-const FIELD_TYPES = ['number', 'string', 'boolean', 'vec2', 'vec3', 'color'] as const;
+const COLUMN_TYPES: readonly TStoreColumnType[] = ['number', 'string', 'boolean', 'vec2', 'vec3', 'color'];
 
 /**
  * What a freshly added field of each type holds.
  *
  * A form has to put **something** in a row the moment it is added, and every one of these is the
- * quietest thing of its kind: zero, nothing written, off, the origin, black.
+ * quietest thing of its kind: zero, nothing written, off, the origin, black, a list with no rows.
  * @param type - The field's type.
  * @returns Its quietest value.
  *
@@ -19,8 +19,14 @@ const FIELD_TYPES = ['number', 'string', 'boolean', 'vec2', 'vec3', 'color'] as 
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const defaultStoreFieldValue = (type: TStoreFieldType): TStoreFieldValue => {
+export const defaultStoreFieldValue: {
+    (type: TStoreColumnType): TStoreCellValue;
+    (type: TStoreFieldType): TStoreFieldValue;
+} = (type: TStoreFieldType): never => defaultOf(type) as never;
+
+const defaultOf = (type: TStoreFieldType): TStoreFieldValue => {
     switch (type) {
+        case 'list': return [];
         case 'number': return 0;
         case 'string': return '';
         case 'boolean': return false;
@@ -37,7 +43,7 @@ export const defaultStoreFieldValue = (type: TStoreFieldType): TStoreFieldValue 
 /**
  * One value, read as the kind its row says it is rather than as whatever it looks like.
  */
-const parseValue = (type: TStoreFieldType, raw: unknown): TStoreFieldValue => {
+const parseCell = (type: TStoreColumnType, raw: unknown): TStoreCellValue => {
     const record = asRecord(raw);
     switch (type) {
         case 'number': return asNumber(raw, 0);
@@ -53,20 +59,60 @@ const parseValue = (type: TStoreFieldType, raw: unknown): TStoreFieldValue => {
     }
 };
 
-const parseField = (raw: unknown): TStoreField | null => {
+/** Whether a value can be held by this name: an object takes `__proto__` as what it is made from. */
+const canName = (name: string): boolean => name !== '' && name !== '__proto__';
+
+/**
+ * A list's columns: those with a name of their own and a type a cell can be, the first of two alike.
+ * The names of the others go in `dropped`.
+ */
+const parseColumns = (raw: unknown, dropped: string[]): TStoreColumn[] => {
+    const columns: TStoreColumn[] = [];
+    for (const each of asArray(raw)) {
+        const record = asRecord(each);
+        const name = asString(record?.name, '');
+        if (record === null || !canName(name) || columns.some((column) => column.name === name) || !COLUMN_TYPES.includes(record.type as TStoreColumnType)) {
+            dropped.push(name === '' ? '(no name)' : name);
+            continue;
+        }
+        columns.push({ name, type: record.type as TStoreColumnType });
+    }
+    return columns;
+};
+
+/** A list's rows, each with all of its columns and nothing else. */
+const parseRows = (columns: readonly TStoreColumn[], raw: unknown): TStoreRow[] => {
+    const rows: TStoreRow[] = [];
+    for (const each of asArray(raw)) {
+        const record = asRecord(each);
+        if (record === null) continue;
+        const row: TStoreRow = {};
+        for (const { name, type } of columns) row[name] = parseCell(type, record[name]);
+        rows.push(row);
+    }
+    return rows;
+};
+
+const parseField = (raw: unknown, dropped: string[]): TStoreField | null => {
     const record = asRecord(raw);
     const name = asString(record?.name, '');
-    if (record === null || name === '') {
+    if (record === null || !canName(name)) {
         return null;
     }
     // A row of a kind this version does not know is dropped rather than guessed at: a guess would
     // put a value of the wrong shape into the state, which is the one thing the types exist to
     // stop.
-    if (!FIELD_TYPES.includes(record.type as TStoreFieldType)) {
+    if (record.type === 'list') {
+        const lost: string[] = [];
+        const columns = parseColumns(record.columns, lost);
+        dropped.push(...lost.map((column) => `${name}.${column}`));
+        return { name, type: 'list', columns, value: parseRows(columns, record.value) };
+    }
+    if (!COLUMN_TYPES.includes(record.type as TStoreColumnType)) {
         return null;
     }
-    const type = record.type as TStoreFieldType;
-    return { name, type, value: parseValue(type, record.value) };
+    const type = record.type as TStoreColumnType;
+    return { name, type, value: parseCell(type, record.value) };
 };
 
 /**
@@ -115,7 +161,7 @@ export const parseStoreDoc = (raw: unknown, src: string): TStoreDoc => {
     const dropped: string[] = [];
     const seen = new Set<string>();
     for (const row of rows) {
-        const field = parseField(row);
+        const field = parseField(row, dropped);
         if (field === null) {
             dropped.push(typeof asRecord(row)?.name === 'string' ? String(asRecord(row)?.name) : '(no name)');
             continue;

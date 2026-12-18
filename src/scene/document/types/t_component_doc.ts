@@ -1,6 +1,7 @@
 import type { TUiStyle } from '../../../ui/types/t_ui';
 import type { TButtonOptions, TFocusScopeOptions } from '../../../ui/types/t_button';
 import type { TUiBindOptions } from '../../../ui/bind/types/t_ui_bind';
+import type { TUiListOptions } from '../../../ui/list/types/t_ui_list';
 import type { TProgressOptions, TSelectorOptions, TSliderOptions } from '../../../ui/controls/types/t_controls';
 import type { TLightingLook, TStepLook } from '../../../shader_composer/surface/types';
 import type { TRule } from '../../../rules/types/t_rule';
@@ -235,6 +236,7 @@ export type TComponentDoc =
     | TButtonComponent
     | TFocusScopeComponent
     | TUiBindComponent
+    | TUiListComponent
     | TProgressComponent
     | TSliderComponent
     | TSelectorComponent
@@ -1124,6 +1126,16 @@ export type TFocusScopeComponent = { type: 'focus-scope'; id: string } & TFocusS
  * @author Francisco Pereira Alvarado
  */
 export type TUiBindComponent = { type: 'bind'; id: string } & TUiBindOptions;
+
+/**
+ * Shows a list of a store on its box, a box per item (`useUiList`). Each is made of the box's first
+ * child, other than the one `empty` names: written once, and not there itself while the game runs.
+ *
+ * @category Scenes
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiListComponent = { type: 'list'; id: string } & TUiListOptions;
 
 /**
  * The box is a progress bar (`useProgress`). Its fields are its options, only those given.

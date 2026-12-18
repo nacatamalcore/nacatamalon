@@ -113,7 +113,8 @@ const applyAuthored = (store: TAnyStore): void => {
     // Shallow, and deliberately: it is the same merge `load()` does over a save file, so a field
     // the document does not mention keeps the value the code gave it and a store that **gains** a
     // field costs no migration at all.
-    Object.assign(store.state, values);
+    // A copy: a list changed in place by the game is never the list the file starts it with.
+    Object.assign(store.state, structuredClone(values));
     storeInternals.get(store)?.notify();
 };
 
@@ -188,7 +189,7 @@ export const isProvisionalStore = (key: string): boolean => provisional.has(key)
  * @internal
  */
 export const setStoreDefaults = (key: string, values: Record<string, unknown>): void => {
-    authored.set(key, { ...values });
+    authored.set(key, structuredClone(values));
     const store = stores.get(key);
     if (store !== undefined) {
         applyAuthored(store);

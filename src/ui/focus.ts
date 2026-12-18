@@ -1,4 +1,6 @@
 import { playUiSound } from './theme/ui_sounds';
+import { isUiListEmptyBox, uiRowOf } from './list/ui_rows';
+import { uiColumnsOf, uiGridLines } from './solve_ui';
 import { UI_DISABLED, UI_FOCUSED, UI_HOVER, UI_PRESSED, UI_SELECTED } from './ui_states';
 import { uiLookColor, uiLookNumber } from './theme/style_ui';
 import type { TBox } from '../box/types/t_box';
@@ -113,6 +115,8 @@ type TFocus = {
     /** The direction held, and how long until it moves the focus again. */
     repeat: { direction: TUiDirection | null; wait: number };
     made: number;
+    /** A box just made that takes the focus of one that went, once it is laid out (`handFocusOver`). */
+    heir: { boxes: readonly TBox[]; name: string | null; visible: boolean } | null;
 };
 
 const focusOf = new WeakMap<TRuntimeStore, TFocus>();
@@ -139,6 +143,7 @@ const managerOf = (store: TRuntimeStore): TFocus => {
             carry: 0,
             repeat: { direction: null, wait: 0 },
             made: 0,
+            heir: null,
         };
         focusOf.set(store, focus);
     }
@@ -259,6 +264,57 @@ const candidates = (store: TRuntimeStore, focus: TFocus, within: TBox | null, mo
     return out;
 };
 
+/** The button in `within` that stands for one called `name` in another like it (`null`: the box itself). */
+const buttonLike = (store: TRuntimeStore, focus: TFocus, within: TBox, name: string | null): TButton | null => {
+    const modal = topModal(store, focus);
+    const own = focus.buttons.get(within);
+    if (name === null && own !== undefined && canFocus(store, own, modal)) return own;
+    return (name === null ? null : buttonNamed(store, focus, name, modal, within)) ?? firstOf(store, candidates(store, focus, within, modal));
+};
+
+/**
+ * Passes the focus on from a button about to go, in `holder`, to the first of `heirs` (other boxes
+ * like it) with a button to take it: the same one of it (by its name), or its first. One not laid out
+ * yet takes it once it is. Shown or not as it was.
+ *
+ * @internal
+ */
+export const handFocusOver = (store: TRuntimeStore, from: TBox, holder: TBox, heirs: readonly TBox[]): void => {
+    const focus = focusOf.get(store);
+    if (focus === undefined || focus.focused?.box !== from) return;
+    const name = from === holder ? null : from.name;
+    const { visible } = focus;
+    focus.heir = { boxes: heirs, name, visible };
+    passOn(store, focus, from);
+};
+
+/** Whether a box shown, or the first of its UI in it when it has none of its own, is still to be laid out. */
+const awaitsLayout = (box: TBox): boolean =>
+    box.visible && (box.ui !== null ? !box.ui.laid : box.children.some(awaitsLayout));
+
+/**
+ * Gives the focus waiting for a box to the first that can take it: the hidden ones and those with no
+ * button for it are passed over, and one still to be laid out is waited for. `leaving` holds it still.
+ */
+const passOn = (store: TRuntimeStore, focus: TFocus, leaving: TBox | null = null): void => {
+    const { heir } = focus;
+    if (heir === null) return;
+    focus.heir = null;
+    // Taken by another meanwhile: that one keeps it.
+    if (focus.focused !== null && focus.focused.box !== leaving) return;
+    for (const [at, box] of heir.boxes.entries()) {
+        if (box.destroyed || !box.visible) continue;
+        if (awaitsLayout(box)) {
+            focus.heir = { ...heir, boxes: heir.boxes.slice(at) };
+            return;
+        }
+        const button = buttonLike(store, focus, box, heir.name);
+        if (button === null) continue;
+        setFocus(focus, button, heir.visible);
+        return;
+    }
+};
+
 /** The button the focus starts on: in the window on top, or the first group shown, or the first of all. */
 const defaultButton = (store: TRuntimeStore, focus: TFocus, modal: TBox | null): TButton | null => {
     const scopes = [...focus.scopes.values()].sort((a, b) => a.order - b.order);
@@ -350,6 +406,51 @@ const wrapped = (store: TRuntimeStore, from: TRect, direction: TUiDirection, but
     return best;
 };
 
+/**
+ * The button up or down a grid (a box with `columns`) from the one the focus is on: in the nearest row
+ * that way that has one, the closest to its column, so a last row left half empty is gone into rather
+ * than past. `null` when it is in no grid, or the grid has no more rows that way.
+ */
+const nextInGrid = (store: TRuntimeStore, from: TButton, rect: TRect, direction: TUiDirection, buttons: readonly TButton[]): TButton | null => {
+    if (direction !== 'up' && direction !== 'down') return null;
+    for (let item = from.box; item.parent !== null; item = item.parent) {
+        const grid = item.parent;
+        const columns = grid.ui === null || item.ui === null ? undefined : uiColumnsOf(grid.ui.style);
+        if (columns === undefined) continue;
+        // Another button of the same item that way first: two, one over the other, in a shop's card.
+        const within = nearest(store, rect, direction, buttons.filter((button) => uiWithin(button.box, item)), from);
+        if (within !== null) return within;
+        const items = grid.children.filter((child) => child.ui !== null && child.visible && child.ui.style.position !== 'absolute');
+        const at = items.indexOf(item);
+        if (at < 0) continue;
+        const step = direction === 'down' ? 1 : -1;
+        const middle = rect.x + rect.width / 2;
+        const lines = uiGridLines(items, columns, isUiListEmptyBox);
+        for (let line = lines.findIndex((each) => each.includes(at)) + step; line >= 0 && line < lines.length; line += step) {
+            const inLine = new Set(lines[line]!.map((i) => items[i]!));
+            let best: TButton | null = null;
+            let bestAcross = Infinity;
+            let bestAlong = Infinity;
+            for (const button of buttons) {
+                let held: TBox | null = button.box;
+                while (held !== null && held.parent !== grid) held = held.parent;
+                if (held === null || !inLine.has(held)) continue;
+                const to = uiScreenRect(store, button.box);
+                if (to === null) continue;
+                const across = Math.abs(to.x + to.width / 2 - middle);
+                const along = Math.abs(to.y - rect.y);
+                if (across < bestAcross - 0.5 || (across < bestAcross + 0.5 && along < bestAlong)) {
+                    best = button;
+                    bestAcross = across;
+                    bestAlong = along;
+                }
+            }
+            if (best !== null) return best;
+        }
+    }
+    return null;
+};
+
 /** Moves the focus from the button it is on, `direction`. */
 const move = (store: TRuntimeStore, focus: TFocus, direction: TUiDirection, modal: TBox | null): void => {
     const from = focus.focused;
@@ -367,7 +468,7 @@ const move = (store: TRuntimeStore, focus: TFocus, direction: TUiDirection, moda
     const scope = scopeOf(focus, from.box);
     const within = scope !== null && (modal === null || uiWithin(scope.box, modal)) ? scope.box : modal;
     const list = candidates(store, focus, within, modal);
-    const next = nearest(store, rect, direction, list, from) ?? (scope?.options.wrap === true ? wrapped(store, rect, direction, list, from) : null);
+    const next = nextInGrid(store, from, rect, direction, list) ?? nearest(store, rect, direction, list, from) ?? (scope?.options.wrap === true ? wrapped(store, rect, direction, list, from) : null);
     if (next !== null) setFocus(focus, next, true);
 };
 
@@ -471,9 +572,12 @@ const pressButton = (store: TRuntimeStore, button: TButton, by: TButtonPress['by
         button.options.selected = button.options.selected !== true;
     }
     const press: TButtonPress = { by, selected: button.options.selected === true };
+    const tellRow = uiRowOf(button.box)?.press(button.box);
     tell(button.press, press);
     report(button.box, 'press', press);
     if (button.options.toggle === true) report(button.box, 'toggle', { selected: press.selected });
+    // After its own: the list whose row it is in tells which one it was.
+    tellRow?.();
 };
 
 /** Whether another button is drawn over `button` where the pointer is, or something else that is not its own. */
@@ -788,6 +892,9 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
             setFocus(focus, first, focus.keys);
         }
     }
+
+    // The focus of a box that went, to the one made in its place: unless the player moved it since.
+    passOn(store, focus);
 
     // The focus where it can no longer be: taken away, quietly when shown nowhere. Under the window
     // on top now: a focus listener may have shown another and focused one of its buttons.

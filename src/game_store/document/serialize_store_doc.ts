@@ -1,6 +1,6 @@
 import { STORE_FORMAT, STORE_VERSION } from './t_store_doc';
 import type { TGameStore } from '../types/t_game_store';
-import type { TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue } from './t_store_doc';
+import type { TStoreCellValue, TStoreColumn, TStoreColumnType, TStoreDoc, TStoreField, TStoreRow } from './t_store_doc';
 
 /**
  * Whether every listed key is a finite number on this object, which is what the places are.
@@ -11,7 +11,7 @@ const numbersOn = (value: Record<string, unknown>, keys: string[]): boolean =>
 /**
  * The row type a live value would be written as, or `null` for one no row can hold.
  */
-const typeOf = (value: unknown): TStoreFieldType | null => {
+const typeOf = (value: unknown): TStoreColumnType | null => {
     if (typeof value === 'number' && Number.isFinite(value)) return 'number';
     if (typeof value === 'string') return 'string';
     if (typeof value === 'boolean') return 'boolean';
@@ -25,7 +25,7 @@ const typeOf = (value: unknown): TStoreFieldType | null => {
     return null;
 };
 
-const valueOf = (type: TStoreFieldType, value: unknown): TStoreFieldValue => {
+const valueOf = (type: TStoreColumnType, value: unknown): TStoreCellValue => {
     const record = value as Record<string, number>;
     switch (type) {
         case 'number': return value as number;
@@ -42,6 +42,31 @@ const valueOf = (type: TStoreFieldType, value: unknown): TStoreFieldValue => {
 };
 
 /**
+ * A list as a field would hold it: its columns, worked out from every row, and its rows; or `null`
+ * for one that is no table (words on their own, a row holding a list, a column of two kinds, or one
+ * some row does not have, which written down would come back with a value it never had).
+ */
+const listOf = (value: readonly unknown[]): { columns: TStoreColumn[]; value: TStoreRow[] } | null => {
+    const columns: TStoreColumn[] = [];
+    const rows: TStoreRow[] = [];
+    for (const [at, each] of value.entries()) {
+        if (typeof each !== 'object' || each === null || Array.isArray(each)) return null;
+        const cells = Object.entries(each);
+        if (at > 0 && cells.length !== columns.length) return null;
+        const row: TStoreRow = {};
+        for (const [name, cell] of cells) {
+            const type = typeOf(cell);
+            if (type === null) return null;
+            if (at === 0) columns.push({ name, type });
+            else if (columns.find((column) => column.name === name)?.type !== type) return null;
+            row[name] = valueOf(type, cell);
+        }
+        rows.push(row);
+    }
+    return { columns, value: rows };
+};
+
+/**
  * The rows that describe a state object, as a file would hold them.
  *
  * The types are worked out from the values, which is the only thing available: the state is plain
@@ -50,10 +75,12 @@ const valueOf = (type: TStoreFieldType, value: unknown): TStoreFieldValue => {
  * shapes this engine uses everywhere, and reading them as themselves is right far more often than
  * it is wrong.
  *
- * **What no row can hold is left out, and said out loud.** A list and a nested object are the two
- * that come up, and neither can be typed into a form, so a store with an inventory in it can be
- * written down only as far as the rest of it. That is a real limit of describing state as a table,
- * not an oversight: the answer for a list is code, which is the half of a store that is still code.
+ * A list whose items are all alike (`{ id, name, amount }`, with the same names and kinds of value)
+ * is a table, and is written as a `'list'` field; one with no items yet has no columns to tell.
+ *
+ * **What no row can hold is left out, and said out loud.** A nested object and a list that is no
+ * table (words on their own, items unlike each other, a list inside an item) are the ones that come
+ * up, and none can be typed into a form: the code that declares them keeps them.
  * @param state - A store's state.
  * @returns One row per field the rows can hold.
  *
@@ -65,6 +92,11 @@ export const storeFieldsFromState = (state: Record<string, unknown>): TStoreFiel
     const fields: TStoreField[] = [];
     const dropped: string[] = [];
     for (const [name, value] of Object.entries(state)) {
+        const list = Array.isArray(value) ? listOf(value) : null;
+        if (list !== null) {
+            fields.push({ name, type: 'list', ...list });
+            continue;
+        }
         const type = typeOf(value);
         if (type === null) {
             dropped.push(name);
@@ -73,7 +105,7 @@ export const storeFieldsFromState = (state: Record<string, unknown>): TStoreFiel
         fields.push({ name, type, value: valueOf(type, value) });
     }
     if (dropped.length > 0) {
-        console.warn(`[NacatamalOn] storeFieldsFromState: ${dropped.length} field(s) of a store cannot be written as rows (${dropped.join(', ')}), so they are left out. Lists and nested objects have no row type; the code that declares them keeps them.`);
+        console.warn(`[NacatamalOn] storeFieldsFromState: ${dropped.length} field(s) of a store cannot be written as rows (${dropped.join(', ')}), so they are left out. Nested objects and lists whose items are not all alike have no row type; the code that declares them keeps them.`);
     }
     return fields;
 };

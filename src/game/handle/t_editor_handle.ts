@@ -1,3 +1,4 @@
+import type { TBoxNode } from '../../scene/document/types/t_scene_doc';
 import type { TBox } from '../../box';
 import type { TSceneFn } from '../../scene/types/t_scene_fn';
 import type { TGameHandle } from './t_game_handle';
@@ -128,6 +129,12 @@ export type TEditorHandle = TGameHandle & {
      * sentence saying what happens and what would change it. None for a box with no `ui`.
      */
     uiNotices(box: TBox): string[];
+    /**
+     * Shows a list of the scene being edited with rows, as the game will: one per item, each made of
+     * `template` (what its rows are made of, as the document has it now), after `after` (that box in
+     * the scene). None of them is the document's. Called again, those before go; no items, that is all.
+     */
+    previewListRows(box: TBox, template: TBoxNode, after: TBox, items: readonly unknown[]): TBox[];
     /**
      * Shows a box with a UI as its theme draws it in a state (hovered, pressed, focused, disabled,
      * selected), whatever the pointer and the focus do; `null` shows it as they make it again. For

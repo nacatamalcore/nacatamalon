@@ -14,7 +14,7 @@
  *   style per kind of box and named ones, each with how it looks hovered, pressed, focused,
  *   disabled and selected, and the sounds of the UI. `useUiTheme()` gives one to the whole game.
  * - `useUiBind` shows a field of a store on a box, one way: its words, whether it is shown, a bar's
- *   value. `useProgress`, `useSlider` and `useSelector` are the controls of an options menu.
+ *   value. `useUiList` shows a list of one, a box per item. `useProgress`, `useSlider` and `useSelector` are the controls of an options menu.
  * - `offsetX`, `scale`, `rotation`, `opacity` and `tint` in a style draw a box moved, grown, turned
  *   or faded without laying anything out again: what states and animations move.
  *
@@ -36,6 +36,8 @@ export { useUiFocus } from './use_ui_focus';
 export { getSafeInsets } from './safe_area';
 export { createUiTheme, setUiThemeDoc, useUiTheme } from './theme/ui_theme';
 export { useUiBind } from './bind/ui_bind';
+export { useUiList } from './list/ui_list';
+export type { TUiListHandle, TUiListOptions, TUiListPress, TUiListRow } from './list/types/t_ui_list';
 export { useProgress, useSelector, useSlider } from './controls/controls';
 export { useTextReveal } from './reveal/use_text_reveal';
 export type { TTextRevealHandle, TTextRevealOptions } from './reveal/use_text_reveal';

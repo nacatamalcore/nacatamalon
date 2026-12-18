@@ -27,6 +27,9 @@ export const STORE_VERSION = 2;
  * would be the first place where somebody puts a `Map` into it and finds out three features later.
  * A typed row cannot express one.
  *
+ * `'list'` keeps to that: a table of rows, each holding the same typed columns (a bag of
+ * `{ id, name, amount }`), and no list inside another.
+ *
  * It says `'boolean'` where core's format says `'bool'`, because `TScriptField` in this engine
  * already says `'boolean'`: being consistent inside one engine is worth more than matching a
  * format that belongs to the other one, whose files are told apart by their own name anyway.
@@ -35,7 +38,16 @@ export const STORE_VERSION = 2;
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export type TStoreFieldType = 'number' | 'string' | 'boolean' | 'vec2' | 'vec3' | 'color';
+export type TStoreFieldType = TStoreColumnType | 'list';
+
+/**
+ * What a column of a `'list'` field can hold: everything a field can, but another list.
+ *
+ * @category Store
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStoreColumnType = 'number' | 'string' | 'boolean' | 'vec2' | 'vec3' | 'color';
 
 /**
  * The value a field holds, by its type.
@@ -44,13 +56,41 @@ export type TStoreFieldType = 'number' | 'string' | 'boolean' | 'vec2' | 'vec3' 
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export type TStoreFieldValue =
+export type TStoreFieldValue = TStoreCellValue | TStoreRow[];
+
+/**
+ * The value one cell of a `'list'` field's row holds, by its column's type: what a field that is no
+ * list holds.
+ *
+ * @category Store
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStoreCellValue =
     | number
     | string
     | boolean
     | { x: number; y: number }
     | { x: number; y: number; z: number }
     | TColor;
+
+/**
+ * One row of a `'list'` field: the value of each of its columns, by the column's name.
+ *
+ * @category Store
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStoreRow = Record<string, TStoreCellValue>;
+
+/**
+ * One column of a `'list'` field: its name in each row, and what it holds.
+ *
+ * @category Store
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TStoreColumn = { name: string; type: TStoreColumnType };
 
 /**
  * One authored entry of a store's starting state: the name it takes in the state, its type and its
@@ -68,6 +108,9 @@ export type TStoreFieldValue =
 export type TStoreField = {
     name: string;
     type: TStoreFieldType;
+    /** Of a `'list'`: what each of its rows holds, in the order a tool shows them. */
+    columns?: TStoreColumn[];
+    /** What it starts as. Of a `'list'`, its rows. */
     value: TStoreFieldValue;
 };
 

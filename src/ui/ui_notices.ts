@@ -1,5 +1,6 @@
 import type { TBox } from '../box/types/t_box';
 import { uiOwnBoundsOf } from './layout_ui';
+import { uiColumnsOf } from './solve_ui';
 
 const round = (n: number): number => Math.round(n * 100) / 100;
 
@@ -62,8 +63,11 @@ export const uiNoticesOf = (box: TBox): string[] => {
     if (absolute && root) {
         notices.push('Its position is absolute, which places it in its parent\'s UI, and its parent has none: it is placed as any other UI.');
     }
-    if (style.alignContent !== undefined && style.wrap !== true) {
+    if (style.alignContent !== undefined && style.wrap !== true && uiColumnsOf(style) === undefined) {
         notices.push('Its alignContent places the lines of a box that wraps, and it does not wrap: it does nothing here.');
+    }
+    if (uiColumnsOf(style) !== undefined && style.justifyContent?.startsWith('space-') === true) {
+        notices.push(`Its columns take all its width, so its justifyContent (${style.justifyContent}) has no room to share: it does nothing here.`);
     }
     if (style.aspectRatio !== undefined && typeof style.width === 'number' && typeof style.height === 'number') {
         notices.push('Both its width and its height are given, so its aspectRatio is not used.');

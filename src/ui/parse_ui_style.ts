@@ -123,6 +123,8 @@ export const parseUiStyle = (raw: Record<string, unknown>): TUiStyle => {
     const padding = paddingOf(raw.padding);
     if (padding !== undefined) style.padding = padding;
     if (typeof raw.wrap === 'boolean') style.wrap = raw.wrap;
+    const columns = numberOf(raw.columns);
+    if (columns !== undefined && columns >= 1) style.columns = Math.floor(columns);
     if (typeof raw.safeArea === 'boolean') style.safeArea = raw.safeArea;
     if (ALIGN_CONTENT.includes(raw.alignContent as TUiAlignContent)) style.alignContent = raw.alignContent as TUiAlignContent;
     const margin = marginOf(raw.margin);

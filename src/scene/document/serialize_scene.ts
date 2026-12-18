@@ -1,8 +1,10 @@
+import { gameOfBox } from '../../box/box_game';
 import { buttonOf, focusScopeOf, isUiControlButton } from '../../ui/focus';
 import { fontOf } from '../../gameobjects/text/text_wrap';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { parseUiBind, uiBindsOf } from '../../ui/bind/ui_bind';
+import { parseUiList, uiListOf } from '../../ui/list/ui_list';
 import { uiControlOf, uiSelectorIndex } from '../../ui/controls/controls';
 import type { TSelectorOptions } from '../../ui/controls/types/t_controls';
 import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
@@ -10,6 +12,7 @@ import { authoredNineSize, authoredRect, authoredSpriteSize, isUiClipMask } from
 import { dataOwnerOf, machineOfRecord } from '../../hooks/state/use_data';
 import { rulesOf } from '../../rules/use_rules';
 import { pluginEntriesOf } from '../../loaders/plugin/asset_types';
+import { assetEntriesIn } from './asset_entries';
 import { isExtraSurface } from './extra_surfaces';
 import { isLitAsPainted } from '../../materials/new_material';
 import type { TMachineFile } from '../../loaders/machine/types/t_machine_file';
@@ -63,9 +66,22 @@ import type { TViewFilterDoc } from './types/t_component_doc';
  */
 type TWriting = {
     /**
-     * By key, so two sprites sharing a sheet name it once.
+     * By type and key, so two sprites sharing a sheet name it once, and a picture and a sound that go
+     * by the same key are both named.
      */
     assets: Map<string, TAssetEntry>;
+};
+
+const noteAsset = (writing: TWriting, entry: TAssetEntry): void => {
+    writing.assets.set(`${entry.type === 'plugin' ? `plugin ${entry.kind}` : entry.type} ${entry.key}`, entry);
+};
+
+/** One nothing here was built from, kept as its document listed it: what was written already stays. */
+const keepAsset = (writing: TWriting, entry: TAssetEntry): void => {
+    for (const each of writing.assets.values()) {
+        if (each.key === entry.key && each.type === entry.type && !(each.type === 'plugin' && entry.type === 'plugin' && each.kind !== entry.kind)) return;
+    }
+    noteAsset(writing, entry);
 };
 
 const isDefaultColor = (color: TColor, r: number, g: number, b: number, a: number): boolean =>
@@ -149,7 +165,7 @@ const point = (value: { x: number; y: number } | undefined): { x: number; y: num
 const writeMaterial = (material: TMaterial, writing: TWriting): TMaterialDoc => {
     const file = material.effect;
     if (file !== null) {
-        writing.assets.set(file.key, { type: 'shader', key: file.key, src: file.src });
+        noteAsset(writing, { type: 'shader', key: file.key, src: file.src });
     }
     return {
         name: material.name,
@@ -175,7 +191,7 @@ const writeMaterial = (material: TMaterial, writing: TWriting): TMaterialDoc => 
  */
 const listTexture = (texture: TTexture, writing: TWriting): void => {
     if (!isMadeTexture(texture)) {
-        writing.assets.set(texture.key, { type: 'texture', key: texture.key, src: texture.src, ...(isMipmapped(texture) ? { mipmaps: true as const } : {}) });
+        noteAsset(writing, { type: 'texture', key: texture.key, src: texture.src, ...(isMipmapped(texture) ? { mipmaps: true as const } : {}) });
     }
 };
 
@@ -451,13 +467,13 @@ const writeSprite = (sprite: TSprite, writing: TWriting): TComponentDoc => {
     // other frame. A sheet made in code has no file to name, so it is written as its picture.
     const file = atlas !== undefined && 'type' in atlas && atlas.type === 'atlas' ? atlas as TLoadedAtlas : undefined;
     if (file !== undefined) {
-        writing.assets.set(file.key, { type: 'atlas', key: file.key, src: file.src });
+        noteAsset(writing, { type: 'atlas', key: file.key, src: file.src });
     } else {
         if (sprite.texture !== null) {
             listTexture(sprite.texture, writing);
         }
         if (atlas !== undefined) {
-            writing.assets.set(atlas.texture.key, { type: 'texture', key: atlas.texture.key, src: atlas.texture.src });
+            noteAsset(writing, { type: 'texture', key: atlas.texture.key, src: atlas.texture.src });
         }
     }
     const place = writeFlatPlace(sprite.transform);
@@ -503,7 +519,7 @@ const writeNineSlice = (panel: TNineSlice, writing: TWriting): TComponentDoc => 
     const atlas = panel.atlas;
     const file = atlas !== undefined && 'type' in atlas && atlas.type === 'atlas' ? atlas as TLoadedAtlas : undefined;
     if (file !== undefined) {
-        writing.assets.set(file.key, { type: 'atlas', key: file.key, src: file.src });
+        noteAsset(writing, { type: 'atlas', key: file.key, src: file.src });
     } else {
         listTexture(panel.texture, writing);
     }
@@ -562,9 +578,9 @@ const writeShapes = (shapes: TShapes): TComponentDoc => {
 /** A font listed among the scene's assets: not one of the engine's own, which every game has. */
 const noteFont = (font: TText['font'], writing: TWriting): void => {
     if (font.type === 'font') {
-        writing.assets.set(font.key, { type: 'font', key: font.key, src: font.src, ...(font.size !== DEFAULT_FONT_ATLAS_SIZE ? { size: font.size } : {}) });
+        noteAsset(writing, { type: 'font', key: font.key, src: font.src, ...(font.size !== DEFAULT_FONT_ATLAS_SIZE ? { size: font.size } : {}) });
     } else if (!isBuiltinFont(font.key)) {
-        writing.assets.set(font.key, { type: 'bitmap-font', key: font.key, json: font.src, atlas: font.texture.src });
+        noteAsset(writing, { type: 'bitmap-font', key: font.key, json: font.src, atlas: font.texture.src });
     }
 };
 
@@ -618,7 +634,7 @@ const writeMesh = (mesh: TMesh, writing: TWriting): TComponentDoc | null => {
         console.warn(`[NacatamalOn] serializeScene: the shape "${geometry.key}" was built from raw vertices, so it cannot be written down. The mesh using it is left out of the document.`);
         return null;
     }
-    writing.assets.set(geometry.key, { type: 'geometry', key: geometry.key, source: geometry.source });
+    noteAsset(writing, { type: 'geometry', key: geometry.key, source: geometry.source });
     const place = writeDeepPlace(mesh.transform);
     return {
         type: 'mesh',
@@ -655,7 +671,7 @@ const writeTilemap = (layers: TTilemapLayer[], writing: TWriting): TComponentDoc
         console.warn(`[NacatamalOn] serializeScene: the map with the layer "${first.name}" was made in code, so it cannot be written down. It is left out of the document.`);
         return null;
     }
-    writing.assets.set(map.src, { type: 'tilemap', key: map.src, src: map.src });
+    noteAsset(writing, { type: 'tilemap', key: map.src, src: map.src });
 
     const changed: TTilemapLayerOverride[] = [];
     for (const layer of layers) {
@@ -690,7 +706,7 @@ const writeParticles = (emitter: TParticles | TParticles3d, writing: TWriting): 
         console.warn(`[NacatamalOn] serializeScene: the emitter "${emitter.name}" follows an effect written in code, so it cannot be written down. It is left out of the document.`);
         return null;
     }
-    writing.assets.set(emitter.file.src, { type: 'particles', key: emitter.file.src, src: emitter.file.src });
+    noteAsset(writing, { type: 'particles', key: emitter.file.src, src: emitter.file.src });
     const fields = {
         name: emitter.name,
         effect: emitter.file.src,
@@ -724,7 +740,7 @@ const writeParticles = (emitter: TParticles | TParticles3d, writing: TWriting): 
 const writeSound = (sound: TSoundAttachment, writing: TWriting): TComponentDoc => {
     // What the scene measures in is not known here, so a distance nobody chose stays unwritten and
     // is worked out again wherever the scene is opened.
-    writing.assets.set(sound.clip.key, { type: 'audio', key: sound.clip.key, src: sound.clip.src });
+    noteAsset(writing, { type: 'audio', key: sound.clip.key, src: sound.clip.src });
     return {
         type: 'sound',
         id: sound.id,
@@ -755,7 +771,7 @@ const writeMusic = (music: TMusicAttachment, writing: TWriting): TComponentDoc =
     type: 'music',
     id: music.id,
     layers: music.layers.map((layer) => {
-        writing.assets.set(layer.clip.key, { type: 'audio', key: layer.clip.key, src: layer.clip.src });
+        noteAsset(writing, { type: 'audio', key: layer.clip.key, src: layer.clip.src });
         return { name: layer.name, audio: layer.clip.key, ...unless('volume', layer.volume, 1) };
     }),
     ...unless('volume', music.volume, 1),
@@ -778,7 +794,7 @@ const writeSong = (song: TSongAttachment, writing: TWriting): TComponentDoc | nu
     if (song.file.src === '') {
         return null;
     }
-    writing.assets.set(song.file.key, { type: 'song', key: song.file.key, src: song.file.src });
+    noteAsset(writing, { type: 'song', key: song.file.key, src: song.file.src });
     const voices = Object.fromEntries(Object.entries(song.voices).filter(([, volume]) => volume !== 1));
     return {
         type: 'song',
@@ -1021,7 +1037,7 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
     for (const motion of box.motions) {
         // Like a song, a motion written in code has no file to name, so it is not written down.
         if (motion.file.src === '') continue;
-        writing.assets.set(motion.file.key, { type: 'motion', key: motion.file.key, src: motion.file.src });
+        noteAsset(writing, { type: 'motion', key: motion.file.key, src: motion.file.src });
         components.push({
             type: 'motion',
             id: motion.id,
@@ -1076,6 +1092,22 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
     for (const bind of uiBindsOf(box)) {
         const options = parseUiBind(bind.options as unknown as Record<string, unknown>);
         if (options !== null) components.push({ type: 'bind', id: bind.id, ...options });
+    }
+
+    let template: TBoxNode | null = null;
+    // The list it shows: its rows are none of the document's, what each is made of is (`writeBox`).
+    const list = uiListOf(box);
+    if (list !== null) {
+        const options = parseUiList(list.options as unknown as Record<string, unknown>);
+        if (options !== null) {
+            components.push({ type: 'list', id: list.id, ...options });
+            template = list.template;
+            // No box here is made of it, so what it shows is listed from what its document listed.
+            const game = gameOfBox(box);
+            if (template !== null && game !== undefined) {
+                for (const entry of assetEntriesIn(game, template)) keepAsset(writing, entry);
+            }
+        }
     }
 
     // Before the behaviours too: one that reaches for this object's mask finds it there. What it
@@ -1154,7 +1186,11 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         transform: writeTransform(box.transform),
         components,
         // A box born after its scene was built is a bullet in flight, not part of the level.
-        children: box.children.filter((child) => !child.spawned).map((child) => writeBox(child, writing)),
+        children: [
+            // What the rows of its list are made of, first in it: while it runs, its rows stand in for it.
+            ...(template !== null ? [structuredClone(template)] : []),
+            ...box.children.filter((child) => !child.spawned).map((child) => writeBox(child, writing)),
+        ],
         // Written only when there is some, and in the order it was asked for, which is what reading
         // it back matches on.
         ...(box.data.length > 0 ? { data: box.data.map((record) => {
@@ -1232,19 +1268,19 @@ export const serializeScene = (root: TBox): TSceneDoc => {
     // What a plugin's kind of file the document listed: nothing in the scene names it yet, so it is
     // kept from the document it was built from.
     for (const entry of pluginEntriesOf(root)) {
-        if (!writing.assets.has(entry.key)) writing.assets.set(entry.key, entry);
+        keepAsset(writing, entry);
     }
     // The state machines its behaviours run from files: listed, so the scene (or its pack) loads them
     // with the rest. One made from a document in code has no file to name.
     for (const load of root.loads) {
         const file = load as Partial<TMachineFile>;
-        if (file.type === 'machine-file' && file.src !== undefined && file.src !== '' && file.key !== undefined && !writing.assets.has(file.key)) {
-            writing.assets.set(file.key, { type: 'machine', key: file.key, src: file.src });
+        if (file.type === 'machine-file' && file.src !== undefined && file.src !== '' && file.key !== undefined) {
+            keepAsset(writing, { type: 'machine', key: file.key, src: file.src });
         }
         // A font it loaded, used by a text or not yet (one its UI's theme names, still on its way):
         // listed, so the scene loads it again.
         const font = load as Partial<TText['font']>;
-        if ((font.type === 'font' || font.type === 'bitmap-font') && font.key !== undefined && !writing.assets.has(font.key)) {
+        if ((font.type === 'font' || font.type === 'bitmap-font') && font.key !== undefined) {
             noteFont(font as TText['font'], writing);
         }
     }

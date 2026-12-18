@@ -122,7 +122,15 @@ export type TUiStyle = {
      * of inventory slots that goes on underneath). `false` unless said: they stay in one line.
      */
     wrap?: boolean;
-    /** Where its lines go across its direction when it wraps, with the room left over. `'start'` unless said. */
+    /**
+     * A grid of this many columns, all as wide: its children go left to right, then on to the next
+     * row, each as wide as its column unless it says a `width` (a share, `'50%'`, is of its column; one
+     * narrower goes where `justifyContent` says: `'start'`, `'center'` or `'end'`). Each row is as tall
+     * as the tallest in it. `columnGap` and `rowGap` (or `gap`) keep them apart. Over `direction` and
+     * `wrap`; `grow` and `shrink` do nothing in it. A list of inventory slots, a page of levels.
+     */
+    columns?: number;
+    /** Where its lines go across its direction when it wraps (or has `columns`), with the room left over. `'start'` unless said. */
     alignContent?: TUiAlignContent;
     /** Room inside its edges, in game pixels. */
     padding?: TUiPadding;

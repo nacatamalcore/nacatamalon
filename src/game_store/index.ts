@@ -3,7 +3,7 @@ export { localStorageAdapter, indexedDbAdapter } from './persistence';
 export { getGameStore, listGameStores, clearGameStores, resetStores, isProvisionalStore } from './store_registry';
 export { storeOf } from './store_of';
 export { applyStoreDocs, parseStoreDoc, defaultStoreFieldValue, emptyStoreDoc, serializeStoreDoc, storeFieldsFromState, STORE_FORMAT, STORE_VERSION } from './document';
-export type { TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue, TStorePersistDoc } from './document';
+export type { TStoreCellValue, TStoreColumn, TStoreColumnType, TStoreDoc, TStoreField, TStoreFieldType, TStoreFieldValue, TStorePersistDoc, TStoreRow } from './document';
 
 export type {
     TGameStore,

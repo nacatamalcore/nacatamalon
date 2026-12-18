@@ -3,9 +3,13 @@ import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_butto
 import { attachUi } from '../../ui/layout_ui';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { attachUiBind, parseUiBind } from '../../ui/bind/ui_bind';
+import { attachUiList, parseUiList, previewUiList, syncUiList } from '../../ui/list/ui_list';
+import type { TUiListOptions } from '../../ui/list/types/t_ui_list';
+import { gameOfBox } from '../../box/box_game';
 import { attachProgress, attachSelector, attachSlider } from '../../ui/controls/controls';
 import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
 import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
+import { noteAssetEntries } from './asset_entries';
 import { builtFrom } from './built_from';
 import { useRules } from '../../rules';
 import { relinkIds } from './relink_ids';
@@ -96,6 +100,8 @@ import type { TScene } from '../types/t_scene';
  * @author Francisco Pereira Alvarado
  */
 export const loadAssets = (assets: readonly TAssetEntry[], src: string): void => {
+    const game = getActiveGame();
+    if (game !== null) noteAssetEntries(game, assets);
     for (const asset of assets) {
         switch (asset.type) {
             case 'texture': useLoadTexture({ src: asset.src, key: asset.key, mipmaps: asset.mipmaps === true }); break;
@@ -520,6 +526,9 @@ const buildModelMesh = (
  * document describes has been built, since the shape can come later in the file than what it masks.
  */
 const shapesToFind: Array<{ mask: TMask; id: string; box: TBox }> = [];
+
+/** How many documents are being built now, one inside another: their masks are found at their end. */
+let building = 0;
 
 const findById = (box: TBox, id: string): TBox | null => {
     if (box.id === id) {
@@ -1031,6 +1040,9 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             if (bind !== null) attachUiBind(getActiveGame()!, getActiveBox()!, bind, id);
             break;
         }
+        case 'list':
+            // With what its rows are made of, a child of its box: see `buildBox`.
+            break;
         case 'mask': {
             // Owned by the object it masks, so it goes when that object goes. Its shape is found once
             // the whole document is built.
@@ -1186,8 +1198,73 @@ const buildBox = (node: TBoxNode, store: TRuntimeStore, src: string): void => {
     } finally {
         keepUnclaimedData(box);
     }
+    const list = node.components.find((component) => component.type === 'list');
+    const options = list === undefined ? null : parseUiList(list as unknown as Record<string, unknown>);
+    const template = options === null ? undefined : listTemplateOf(node, options);
+    const runs = store.get('world').buildScripts !== 'attach';
     for (const child of node.children) {
+        // What a list's rows are made of is none of them: shown only where nothing runs.
+        if (child === template && runs) continue;
         spawnBox(store, box, child.name, () => buildBox(child, store, src), []);
+    }
+    if (options === null) return;
+    if (template === undefined) {
+        console.warn(`[NacatamalOn] scene '${src}': the list on '${node.name}' has no box in it to make its rows of, so it shows nothing. Put one in it.`);
+    }
+    attachUiList(store, box, options, template?.name ?? 'Row', () => {
+        if (template === undefined) return;
+        if (building === 0) {
+            buildCopy(template, {}, store, src);
+            return;
+        }
+        // With the document it is in: a mask of it may keep to a shape that comes later in it, so
+        // its masks are found with the document's.
+        const node = withNewIds(template);
+        makePictures(node, store);
+        buildBox(node, store, src);
+    }, list!.id, runs ? template ?? null : null);
+    syncUiList(box);
+};
+
+/** The box a list's rows are made of: the first in it, other than the one shown while it is empty. */
+const listTemplateOf = (node: TBoxNode, options: TUiListOptions): TBoxNode | undefined =>
+    node.children.find((child) => options.empty === undefined || child.name !== options.empty);
+
+/** Builds another of a node on the active box, with ids of its own, its pictures and masks its own too. */
+const buildCopy = (from: TBoxNode, place: { x?: number; y?: number; z?: number }, store: TRuntimeStore, src: string): void => {
+    const node = withNewIds(from);
+    placeNode(node, place);
+    makePictures(node, store);
+    const masks = shapesToFind.length;
+    try {
+        building++;
+        try {
+            buildBox(node, store, src);
+        } finally {
+            building--;
+        }
+        findShapes(masks);
+    } finally {
+        shapesToFind.length = Math.min(shapesToFind.length, masks);
+    }
+};
+
+/**
+ * Shows rows on the list of a scene only shown (an editor's), so a list is seen as the game shows it:
+ * one per item, made of `template` (its box's first child as it is now in the document), after it.
+ * They are none of the document's. Called again, those before go; with no items, that is all.
+ *
+ * @internal
+ */
+export const previewListRows = (box: TBox, template: TBoxNode, after: TBox, items: readonly unknown[]): TBox[] => {
+    const store = gameOfBox(box);
+    if (store === undefined) return [];
+    const was = store.get('world').buildScripts;
+    store.setState('world', { buildScripts: 'attach' });
+    try {
+        return previewUiList(store, box, after, items, () => buildCopy(template, {}, store, 'preview'));
+    } finally {
+        store.setState('world', { buildScripts: was });
     }
 };
 
@@ -1282,7 +1359,12 @@ export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFrom
         // Everything the scene needs fetched, before anything that will want it exists.
         loadAssets(doc.assets, src);
         makePictures(doc.root, store);
-        buildBox(doc.root, store, src);
+        building++;
+        try {
+            buildBox(doc.root, store, src);
+        } finally {
+            building--;
+        }
         findShapes(masks);
     } finally {
         // A build that threw leaves its masks unfound, not waiting for the next build to find them.
@@ -1368,7 +1450,12 @@ export const objectFromDoc = (doc: TSceneDoc, place: { x?: number; y?: number; z
     makePictures(node, store);
     const masks = shapesToFind.length;
     try {
-        buildBox(node, store, src);
+        building++;
+        try {
+            buildBox(node, store, src);
+        } finally {
+            building--;
+        }
         findShapes(masks);
     } finally {
         shapesToFind.length = Math.min(shapesToFind.length, masks);
@@ -1409,16 +1496,7 @@ export const copyObject = (object: TBox, place: { x?: number; y?: number; z?: nu
     if (store === null || getActiveBox() === null) {
         throw new Error('[NacatamalOn] copyObject: hand it to useSpawn, which builds the copy: useSpawn(copyObject)(object).');
     }
-    const node = withNewIds(from.node);
-    placeNode(node, place);
-    makePictures(node, store);
-    const masks = shapesToFind.length;
-    try {
-        buildBox(node, store, from.src);
-        findShapes(masks);
-    } finally {
-        shapesToFind.length = Math.min(shapesToFind.length, masks);
-    }
+    buildCopy(from.node, place, store, from.src);
 };
 
 export type { TBox };
