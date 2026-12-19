@@ -466,7 +466,9 @@ const DEFS: TNodeDef[] = [
         params: [],
         build: (i) => {
             const size = i.value.type === F32 ? 1 : Number(i.value.type[3]);
-            const out: Record<string, TComposerNode> = {};
+            // Without a prototype: kept apart from the objects that hold a place's `x` and `y` as
+            // numbers (see tests/xy_shape.test.ts).
+            const out = Object.create(null) as Record<string, TComposerNode>;
             for (const [index, name] of ['x', 'y', 'z', 'w'].entries()) {
                 if (index < size) {
                     out[name] = composerSwizzle(i.value, name);

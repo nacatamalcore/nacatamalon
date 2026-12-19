@@ -15,7 +15,13 @@ type TRect = { x: number; y: number; width: number; height: number };
 /** One scroll bar of a box: its track, the part that is dragged, and how far that part can go. */
 export type TBarGeometry = { track: TRect; thumb: TRect; travel: number };
 
-/** Where a box's scroll bars are, down its right edge (`y`) and across its bottom (`x`). */
+/** Which of a box's scroll bars are shown: the one across its bottom and the one down its right edge. */
+export type TBarsShowing = { across: boolean; down: boolean };
+
+/**
+ * Where a box's scroll bars are, down its right edge (`y`) and across its bottom (`x`). Always written
+ * `y` first: see tests/xy_shape.test.ts.
+ */
 export type TBarsGeometry = { x: TBarGeometry | null; y: TBarGeometry | null };
 
 const DEFAULT_SIZE = 2;
@@ -27,7 +33,7 @@ const DEFAULT_SIZE = 2;
  *
  * @internal
  */
-export const barRoomOf = (style: TUi['style'], showing: { x: boolean; y: boolean }): { right: number; bottom: number } => {
+export const barRoomOf = (style: TUi['style'], showing: TBarsShowing): { right: number; bottom: number } => {
     const space = style.scrollbarSpace ?? 'over';
     const mode = style.scrollbar ?? 'auto';
     if (style.overflow !== 'scroll' || mode === 'none' || space === 'over') return { right: 0, bottom: 0 };
@@ -35,8 +41,8 @@ export const barRoomOf = (style: TUi['style'], showing: { x: boolean; y: boolean
     const axis = style.scrollAxis ?? 'both';
     const keep = space === 'keep' || mode === 'always';
     return {
-        right: axis !== 'x' && (keep || showing.y) ? size : 0,
-        bottom: axis !== 'y' && (keep || showing.x) ? size : 0,
+        right: axis !== 'x' && (keep || showing.down) ? size : 0,
+        bottom: axis !== 'y' && (keep || showing.across) ? size : 0,
     };
 };
 
@@ -52,10 +58,10 @@ const DEFAULT_THUMB: TColorOption = { r: 1, g: 1, b: 1, a: 0.5 };
 export const barsOf = (ui: TUi): TBarsGeometry => {
     const style = ui.style;
     const mode = style.scrollbar ?? 'auto';
-    if (style.overflow !== 'scroll' || mode === 'none') return { x: null, y: null };
+    if (style.overflow !== 'scroll' || mode === 'none') return { y: null, x: null };
     const axis = style.scrollAxis ?? 'both';
     const size = Math.max(0, style.scrollbarSize ?? DEFAULT_SIZE);
-    if (size === 0) return { x: null, y: null };
+    if (size === 0) return { y: null, x: null };
     const maxX = Math.max(0, ui.contentWidth - ui.width);
     const maxY = Math.max(0, ui.contentHeight - ui.height);
     const showY = axis !== 'x' && (mode === 'always' || maxY > 0.5);
@@ -80,7 +86,7 @@ export const barsOf = (ui: TUi): TBarsGeometry => {
         const y0 = ui.height - size;
         x = { track: { x: 0, y: y0, width: lengthX, height: size }, thumb: { x: b.at, y: y0, width: b.long, height: size }, travel: b.travel };
     }
-    return { x, y };
+    return { y, x };
 };
 
 /** What draws a box's scroll bars: a box of its own inside it, kept last so it is drawn over what it holds. */

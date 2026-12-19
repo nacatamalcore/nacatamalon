@@ -112,4 +112,13 @@ describe('a uniform given as a point or a colour', () => {
         expect(parseSceneDoc(doc, '/scenes/level.scene')).toEqual(doc);
         expect(uniformNumbers({ x: 3, y: 4 })).toEqual([3, 4]);
     });
+
+    it('keeps its kinds apart from ordinary objects, whatever its names', () => {
+        const sig = deriveSignature({ x: 1, y: 2 });
+        expect(sig).toEqual({ x: 'f32', y: 'f32' });
+        expect(Object.getPrototypeOf(sig)).toBeNull();
+        const both = withFileKinds({ x: 'f32' }, { toString: 'f32' } as never);
+        expect(Object.getPrototypeOf(both)).toBeNull();
+        expect(Object.keys(both)).toEqual(['x', 'toString']);
+    });
 });

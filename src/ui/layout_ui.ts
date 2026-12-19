@@ -26,6 +26,7 @@ import type { TMask } from '../mask/types/t_mask';
 import type { TPointerInfo, TPointerSource, TPointerWheelInfo } from '../input/types/t_pointer';
 import { setUiOverscroll, setUiOwnArea, uiDrawableShift } from './ui_place';
 import { barRoomOf, barsOf, drawBars } from './ui_scrollbar';
+import type { TBarsShowing } from './ui_scrollbar';
 import { rootOf } from '../box/root_of';
 import { placementInside, worldPlacementOf } from '../box/world_placement_of';
 import { pivotPlace } from '../render/shared/pivot_place';
@@ -440,8 +441,8 @@ const contentSize = (box: TBox, maxWidth: number | undefined, drawn: boolean): {
 };
 
 /** Which bars each box that scrolls showed when last laid out, for those that take room only then. */
-const barsShowing = new WeakMap<TBox, { x: boolean; y: boolean }>();
-const NO_BARS = { x: false, y: false };
+const barsShowing = new WeakMap<TBox, TBarsShowing>();
+const NO_BARS: TBarsShowing = { across: false, down: false };
 
 /**
  * Whether a box laid out just now, or one under it, whose bars take room only while shown
@@ -453,9 +454,9 @@ const barsCameOrWent = (box: TBox): boolean => {
     const ui = box.ui;
     if (ui !== null && ui.style.overflow === 'scroll' && ui.style.scrollbarSpace === 'auto') {
         const bars = barsOf(ui);
-        const now = { x: bars.x !== null, y: bars.y !== null };
+        const now: TBarsShowing = { across: bars.x !== null, down: bars.y !== null };
         const was = barsShowing.get(box) ?? NO_BARS;
-        if (now.x !== was.x || now.y !== was.y) {
+        if (now.across !== was.across || now.down !== was.down) {
             barsShowing.set(box, now);
             changed = true;
         }

@@ -1,3 +1,4 @@
+import { newSignature } from '../../materials/derive_signature';
 import { findFunctions } from './find_functions';
 import { splitSections } from './split_sections';
 import type { TParsedShader } from './types/t_parsed_shader';
@@ -75,7 +76,7 @@ const splitStages = (source: string, src: string, half: string): TStages => {
 const readHeader = (source: string, src: string): { shader: TMaterialShader; uniforms: TUniformValues; uniformSig: TUniformSignature } => {
     let shader: TMaterialShader = 'sprite2d';
     const uniforms: TUniformValues = {};
-    const uniformSig: TUniformSignature = {};
+    const uniformSig: TUniformSignature = newSignature();
 
     for (const raw of source.split('\n')) {
         const line = raw.trim();

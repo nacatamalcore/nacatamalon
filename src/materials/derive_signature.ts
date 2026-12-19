@@ -55,6 +55,15 @@ const VECTOR: Record<number, TUniformType> = {
 };
 
 /**
+ * An empty signature. Without a prototype, which keeps it apart from every ordinary object: its names
+ * are the game's own, and one with an `x` and a `y` would otherwise have the browser store those of
+ * every placement as objects rather than numbers (see tests/xy_shape.test.ts).
+ *
+ * @internal
+ */
+export const newSignature = (): TUniformSignature => Object.create(null) as TUniformSignature;
+
+/**
  * Works out what kind each of a material's uniforms is by looking at what it was first set to.
  *
  * Asking for the kinds separately would be saying the same thing twice, and two statements of one
@@ -67,7 +76,7 @@ const VECTOR: Record<number, TUniformType> = {
  * @author Francisco Pereira Alvarado
  */
 export const deriveSignature = (values: TUniformValues, rules: TSignatureRules = MATERIAL_RULES): TUniformSignature => {
-    const sig: TUniformSignature = {};
+    const sig = newSignature();
 
     for (const [name, value] of Object.entries(values)) {
         if (rules.reserved.has(name)) {
@@ -107,7 +116,7 @@ export const deriveSignature = (values: TUniformValues, rules: TSignatureRules =
  * @author Francisco Pereira Alvarado
  */
 export const withFileKinds = (file: TUniformSignature, asked: TUniformSignature): TUniformSignature => {
-    const sig: TUniformSignature = { ...file };
+    const sig = Object.assign(newSignature(), file);
     for (const [name, type] of Object.entries(asked)) {
         if (!(name in sig)) sig[name] = type;
     }

@@ -164,7 +164,9 @@ export const createResolver = (doc: TShaderGraphDoc, src: string): TResolver => 
         visiting.add(id);
 
         try {
-            const inputs: Record<string, TComposerNode> = {};
+            // Without a prototype, as a split's outputs: kept apart from the objects that hold a place's
+            // `x` and `y` as numbers (see tests/xy_shape.test.ts).
+            const inputs = Object.create(null) as Record<string, TComposerNode>;
             for (const port of def.inputs) {
                 const value = readPort(docNode, def, port);
                 if (value !== null) {

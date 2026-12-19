@@ -1,7 +1,7 @@
 import { getColor } from '../color';
 import { createRecord } from '../gameobjects/create_record';
 import { applyShader, rememberOverrides } from './apply_shader';
-import { deriveSignature, MATERIAL_RULES } from './derive_signature';
+import { newSignature, deriveSignature, MATERIAL_RULES } from './derive_signature';
 import { checkParameterRoom } from './check_parameter_room';
 import { compileShader } from '../shader_composer/compile_shader';
 import { composeSurface, REFLECTION_MAP } from '../shader_composer/surface/compose_surface';
@@ -395,7 +395,7 @@ const withUvTransform = (options: TMeshMaterialOptions, effect: TShader | null):
  * A material's signature with the two numbers its moved picture is drawn with, when it moves it.
  */
 const withUvSignature = (sig: TUniformSignature, moved: boolean): TUniformSignature =>
-    moved ? { ...sig, ...UV_SIGNATURE } : sig;
+    moved ? Object.assign(newSignature(), sig, UV_SIGNATURE) : sig;
 
 /**
  * The shader a material's looks make, or `null` when it has none. Refuses what contradicts them: a

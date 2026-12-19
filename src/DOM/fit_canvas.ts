@@ -49,9 +49,9 @@ const fromAlign = (value: string): TPlace =>
 const flip = (place: TPlace): TPlace => (place === 'start' ? 'end' : place === 'end' ? 'start' : place);
 
 /** Where an `align` puts it: a side is that edge and the middle of the other, a corner both edges. */
-const fromCanvasAlign = (align: TCanvasAlign): { x: TPlace; y: TPlace } => ({
-    x: align.endsWith('left') ? 'start' : align.endsWith('right') ? 'end' : 'center',
-    y: align.startsWith('top') ? 'start' : align.startsWith('bottom') ? 'end' : 'center',
+const fromCanvasAlign = (align: TCanvasAlign): { across: TPlace; down: TPlace } => ({
+    across: align.endsWith('left') ? 'start' : align.endsWith('right') ? 'end' : 'center',
+    down: align.startsWith('top') ? 'start' : align.startsWith('bottom') ? 'end' : 'center',
 });
 
 /**
@@ -60,19 +60,19 @@ const fromCanvasAlign = (align: TCanvasAlign): { x: TPlace; y: TPlace } => ({
  * `justify-items`), so a page that wants the game in a corner has it there. Any other container has
  * said nothing, and the game is centred: what a game wants, and what full screen does.
  */
-const placeAsked = (container: HTMLElement | null, view: Window): { x: TPlace; y: TPlace; laysOut: boolean } => {
+const placeAsked = (container: HTMLElement | null, view: Window): { across: TPlace; down: TPlace; laysOut: boolean } => {
     const style = container !== null && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(container) : null;
     const display = style?.display ?? '';
     if (style === null || (!display.endsWith('flex') && !display.endsWith('grid'))) {
-        return { x: 'center', y: 'center', laysOut: false };
+        return { across: 'center', down: 'center', laysOut: false };
     }
     if (display.endsWith('grid')) {
-        return { x: fromAlign(style.justifyItems), y: fromAlign(style.alignItems), laysOut: true };
+        return { across: fromAlign(style.justifyItems), down: fromAlign(style.alignItems), laysOut: true };
     }
     const direction = style.flexDirection;
     const main = direction.endsWith('reverse') ? flip(fromJustify(style.justifyContent)) : fromJustify(style.justifyContent);
     const cross = fromAlign(style.alignItems);
-    return direction.startsWith('column') ? { x: cross, y: main, laysOut: true } : { x: main, y: cross, laysOut: true };
+    return direction.startsWith('column') ? { across: cross, down: main, laysOut: true } : { across: main, down: cross, laysOut: true };
 };
 
 /**
@@ -153,8 +153,8 @@ export const fitCanvas = (canvas: HTMLCanvasElement, options: TCanvasOptions): v
     const place = options.align === undefined ? asked : { ...fromCanvasAlign(options.align), laysOut: asked.laysOut };
     const near = (leftover: number, at: TPlace): number =>
         leftover <= 0 || at === 'start' ? 0 : Math.floor((at === 'center' ? leftover / 2 : leftover) / step) * step;
-    const left = near(width - layout.cssWidth, place.x);
-    const top = near(height - layout.cssHeight, place.y);
+    const left = near(width - layout.cssWidth, place.across);
+    const top = near(height - layout.cssHeight, place.down);
     if (place.laysOut) {
         canvas.style.margin = `${top}px auto auto ${left}px`;
         canvas.style.position = '';

@@ -201,7 +201,7 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
     // How many of its letters are shown: the rest are laid out and never drawn. Counted by the
     // characters of its words, so a space takes its turn in a font that draws nothing for it too.
     const upTo = revealEndOf(text, layout);
-    let shown = 0;
+    let shown = upTo === Infinity ? layout.placements.length : 0;
     while (shown < layout.placements.length && layout.placements[shown].index < upTo) shown++;
     for (let i = 0; i < shown; i++) {
         const placement = layout.placements[i];
@@ -267,11 +267,13 @@ const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
 /**
  * Where in a text's words its reveal ends, as the index its placements count in: past the first
- * characters it shows, each emoji one character.
+ * characters it shows, each emoji one character. `Infinity` for a text that shows all of itself, which
+ * is almost every text of every frame: its letters are not counted to find that out.
  *
  * @internal
  */
 export const revealEndOf = (text: TText, layout: { placements: ReadonlyArray<{ index: number }> }): number => {
+    if (!isNumber(text.revealLetters) && !(isNumber(text.reveal) && text.reveal < 1)) return Infinity;
     const letters = revealedOf(text, revealSpanOf(text, layout));
     const words = text.text;
     let at = 0;
@@ -281,6 +283,8 @@ export const revealEndOf = (text: TText, layout: { placements: ReadonlyArray<{ i
     }
     return at;
 };
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** The letters of each text shown while it is revealed, a list kept per text. */
 const shownParts = new WeakMap<TText, TGlyphSprite[]>();
@@ -293,8 +297,8 @@ const shownParts = new WeakMap<TText, TGlyphSprite[]>();
  */
 export const revealedOf = (text: TText, letters: number): number => {
     const count = text.revealLetters;
-    if (typeof count === 'number' && Number.isFinite(count)) return Math.max(0, Math.min(letters, Math.floor(count)));
+    if (isNumber(count)) return Math.max(0, Math.min(letters, Math.floor(count)));
     const ratio = text.reveal;
-    if (typeof ratio === 'number' && Number.isFinite(ratio)) return Math.max(0, Math.min(letters, Math.floor(ratio * letters + 1e-9)));
+    if (isNumber(ratio)) return Math.max(0, Math.min(letters, Math.floor(ratio * letters + 1e-9)));
     return letters;
 };

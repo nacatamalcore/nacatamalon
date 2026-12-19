@@ -24,7 +24,7 @@ const writeCell = (
     cell: number,
     frame: TAtlasFrame,
     inset: { u: number; v: number },
-    flip: { x: boolean; y: boolean },
+    flip: { across: boolean; down: boolean },
 ): number => {
     const x0 = column * cell;
     const y0 = row * cell;
@@ -50,10 +50,10 @@ const writeCell = (
     const wb = Math.max(wt, bottom - inset.v);
     // A flipped tile reads its piece of the sheet from the other side: the same corners, the
     // picture the other way round. The window stays as it is: it is a place, not a direction.
-    const u0 = flip.x ? right : left;
-    const u1 = flip.x ? left : right;
-    const v0 = flip.y ? bottom : top;
-    const v1 = flip.y ? top : bottom;
+    const u0 = flip.across ? right : left;
+    const u1 = flip.across ? left : right;
+    const v0 = flip.down ? bottom : top;
+    const v1 = flip.down ? top : bottom;
 
     // A list of triangles and not a strip: a strip cannot start a new cell without wasted corners,
     // and at a few thousand cells two more each are cheaper than the bookkeeping. Which way round
@@ -164,7 +164,7 @@ export const buildLayerMesh = (map: TTilemap, layer: TTilemapLayer): { still: Fl
         const column = i % map.width;
         const row = Math.floor(i / map.width);
         const frame = atlasFrame(atlas, index);
-        const flip = { x: tile.flipX === true, y: tile.flipY === true };
+        const flip = { across: tile.flipX === true, down: tile.flipY === true };
         if (tile.anim !== undefined) {
             movingAt = writeCell(moving, movingAt, column, row, map.cell, frame, inset, flip);
         } else {
