@@ -148,14 +148,12 @@ export const stepUiMoves = (store: TRuntimeStore, delta: number): void => {
 };
 
 /**
- * How far from where its layout put it a box is drawn on its way there: `0` for one that is there.
+ * How far from where its layout put it a box is drawn on its way there (`0` once there), or
+ * `undefined` for one that never moved.
  *
  * @internal
  */
-export const uiMoveOffsetX = (box: TBox): number => flips.get(box)?.offX ?? 0;
-
-/** @internal */
-export const uiMoveOffsetY = (box: TBox): number => flips.get(box)?.offY ?? 0;
+export const uiMoveOf = (box: TBox): { readonly offX: number; readonly offY: number } | undefined => flips.get(box);
 
 /**
  * How many boxes of a game are on their way. For tests.

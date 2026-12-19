@@ -27,8 +27,10 @@ export type TStrokeLook = {
 /**
  * How far past its corner a sharp corner's point may reach, in widths of its side: past it, the
  * corner is cut flat. Four is a corner of about 29 degrees.
+ *
+ * @internal
  */
-const MITER_LIMIT = 4;
+export const MITER_LIMIT = 4;
 
 /**
  * Whether two points are the same as far as a line through them can tell: equal, or apart by less

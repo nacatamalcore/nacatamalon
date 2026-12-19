@@ -16,7 +16,7 @@ import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
 import type { TShapeRect } from '../gameobjects/shapes/types/t_shapes';
 import { getActiveGame } from '../store/active_game';
 import { setTextWrap, styleOf, fontOf } from '../gameobjects/text/text_wrap';
-import { forgetUiLook, styleUiRoot, uiLaidStyleOf } from './theme/style_ui';
+import { forgetUiLook, styleUiRoot, uiLaidStyleOf, uiStyleStampOf } from './theme/style_ui';
 import { dropUiBindsOf, stepUiBinds } from './bind/ui_bind';
 import { dropUiListOf, stepUiLists } from './list/ui_list';
 import { isUiListEmptyBox } from './list/ui_rows';
@@ -109,16 +109,6 @@ const nodes = new WeakMap<TBox, TUiLayoutNode>();
 const writtenRect = new WeakMap<TShapeRect, { x: number; y: number; width: number; height: number; wrote: { x: number; y: number; width: number; height: number } }>();
 /** A nine-slice's size as its author gave it, and the one the layout last stretched it to. */
 const writtenSize = new WeakMap<TNineSlice, { width: number; height: number; wroteWidth: number; wroteHeight: number }>();
-
-const STYLE_KEYS: ReadonlyArray<keyof TUiStyle> = [
-    'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
-    'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
-    'rowGap', 'columnGap', 'wrap', 'columns', 'alignContent', 'position', 'top', 'right', 'bottom', 'left', 'aspectRatio',
-    // How its pictures take its room: written when it is laid out.
-    'fit', 'fitScale', 'safeArea',
-    // Where its bars take room: what it holds is laid out clear of them.
-    'scrollbar', 'scrollbarSize', 'scrollbarSpace', 'scrollAxis',
-];
 
 /**
  * Back from a width on the screen to one in a text's own space, the same way where it is measured and
@@ -279,9 +269,8 @@ const themedSize = (text: TText): number | undefined => text.style.fontSize ?? s
 const feedBox = (box: TBox, into: Inputs): void => {
     into.feed(box);
     const style = uiLaidStyleOf(box);
-    for (const key of STYLE_KEYS) {
-        into.feed(style[key]);
-    }
+    // Its sizes, its direction, its gaps...: one number for all of them.
+    into.feed(uiStyleStampOf(box));
     // Whether it goes to a new place over time: one that starts to is laid out, so where it is now is
     // kept to go from.
     into.feed((style.layoutTransition ?? 0) > 0);
@@ -352,9 +341,10 @@ const feedBox = (box: TBox, into: Inputs): void => {
             into.feed(drawable.transform.rotation);
         }
         if (drawable.type === 'text') {
+            const shown = fontOf(drawable);
             into.feed(drawable.text);
             into.feed(drawable.font);
-            into.feed(fontOf(drawable));
+            into.feed(shown);
             into.feed(themedSize(drawable));
             into.feed(drawable.style.letterSpacing);
             into.feed(drawable.style.lineSpacing);
@@ -362,7 +352,6 @@ const feedBox = (box: TBox, into: Inputs): void => {
             into.feed(drawable.style.align);
             // A font that arrives measures for the first time: its `meta` is replaced when it loads,
             // and a font file is ready only once its status says so.
-            const shown = fontOf(drawable);
             into.feed(shown.meta);
             if (shown.type === 'font') {
                 into.feed(shown.status);

@@ -70,6 +70,13 @@ releases are in [changelog/](./changelog/), one file each.
   documents write it as a `list` component, whose first box is what every row is made of.
 - **Lists in a `.store` file**: a field of type `list`, with typed `columns` and the rows it starts with.
 
+### Changed
+
+- **What a mask's rectangle hides is not drawn at all**: a drawing wholly outside it is left out like
+  one off the screen, so a long list costs little more than the rows it shows, and a UI where nothing
+  changed is looked over faster. A still list of 500 rows went from 4 ms to 2.8 ms of a frame in the
+  browser, and from 80 ms to 39 ms as a native game. Sets of shapes off the screen are left out too.
+
 ## 0.8.9 — 2026-12-11
 
 ### Added

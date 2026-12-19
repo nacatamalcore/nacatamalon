@@ -9,6 +9,15 @@ import { useCubeGeometry } from '../src/hooks/geometry/use_cube_geometry';
 import { useCamera2d } from '../src/hooks/camera/use_camera_2d';
 import { useScreenSpace } from '../src/hooks/camera/use_screen_space';
 import { useSpawn } from '../src/hooks/spawn/use_spawn';
+import { useTransform } from '../src/hooks/transform/use_transform';
+import { useMask } from '../src/hooks/mask/use_mask';
+import { useFilter } from '../src/hooks/filter/use_filter';
+import { crt, outline } from '../src/post';
+import { useUi } from '../src/ui';
+import { createShapes } from '../src/gameobjects/shapes';
+import { shapesReach } from '../src/gameobjects/shapes/shapes_reach';
+import { traceShapes } from '../src/gameobjects/shapes/shapes_state';
+import type { TShape, TShapes } from '../src/gameobjects/shapes/types/t_shapes';
 import { fillFrameContext } from '../src/game/loop/fill_frame_context';
 import { inSight } from '../src/game/loop/helper/collect_drawables';
 import { textBlockSize } from '../src/gameobjects/text/expand_text';
@@ -193,5 +202,124 @@ describe('a flat drawable outside what its camera shows', () => {
         expect(inSight(sprite, sight)).toBe(false);
         (sprite as { transform: { x: number } }).transform.x = 0;
         expect(inSight(sprite, sight)).toBe(true);
+    });
+});
+
+describe('a flat drawable outside a mask\'s rectangle', () => {
+    /** Sprites 1, 2, 3 wide in a box, at 10, 40 and 100 down, and what `mask` does to the box. */
+    const masked = (mask: (box: ReturnType<ReturnType<typeof useSpawn>>) => void, rotation = 0): TRuntimeStore => scene(() => {
+        mask(useSpawn(() => {
+            useTransform(at(50, 0, rotation));
+            [10, 40, 100].forEach((y, i) => createSprite({ width: i + 1, height: 10, transform: at(0, y) }));
+        })());
+    });
+    const rect = { x: -20, y: 0, width: 40, height: 50 };
+
+    it('is left out as one off the screen is, and kept when an edge is in', () => {
+        expect(drawnWidths(masked((box) => useMask({ rect }).add(box)))).toEqual([1, 2]);
+        // The second reaches from 35: one pixel in.
+        expect(drawnWidths(masked((box) => useMask({ rect: { ...rect, height: 36 } }).add(box)))).toEqual([1, 2]);
+    });
+
+    it('is drawn while the mask is off, inverted, or a number in it is none', () => {
+        expect(drawnWidths(masked((box) => useMask({ rect, enabled: false }).add(box)))).toEqual([1, 2, 3]);
+        // The stencil's own writes are drawn too, 65536 wide and as big as the rectangle.
+        expect(drawnWidths(masked((box) => useMask({ rect, invert: true }).add(box)))).toEqual(expect.arrayContaining([1, 2, 3]));
+        expect(drawnWidths(masked((box) => useMask({ rect: { ...rect, height: NaN } }).add(box)))).toEqual(expect.arrayContaining([1, 2, 3]));
+    });
+
+    it('is judged by the rectangle as it is turned', () => {
+        // An eighth of a turn: the rectangle round it reaches a little farther, never less.
+        const widths = drawnWidths(masked((box) => useMask({ rect: { ...rect, x: -20, width: 400 } }).add(box), -Math.PI / 8));
+        expect(widths).toEqual(expect.arrayContaining([1, 2]));
+    });
+
+    it('is kept under a filter, which paints its region whatever is seen in it', () => {
+        const passes = (body: () => void): number => {
+            const store = scene(() => {
+                const box = useSpawn(body)();
+                useFilter({ effects: [crt({ bezel: '#f00' })], rect: { x: 0, y: 0, width: 100, height: 100 } }).add(box);
+            });
+            return frame(store).passes.length;
+        };
+        const some = passes(() => { createSprite({ width: 4, height: 4, transform: at(50, 50) }); });
+        expect(some).toBeGreaterThan(1);
+        // A set of shapes off the screen, a UI's background off it, and a sprite its own mask hides.
+        expect(passes(() => { createShapes({ shapes: [{ type: 'rect', x: 0, y: 0, width: 10, height: 10, fill: '#f00' }], transform: at(500, 10) }); })).toBe(some);
+        expect(passes(() => { useSpawn(() => { useTransform(at(500, 10)); useUi({ width: 10, height: 10, background: '#ff0000' }); })(); })).toBe(some);
+        expect(passes(() => {
+            const box = useSpawn(() => createSprite({ width: 4, height: 4, transform: at(50, 90) }))();
+            useMask({ rect: { x: 0, y: 0, width: 100, height: 20 } }).add(box);
+        })).toBe(some);
+        // And under a mask above the filter: an outline reaches past its edge.
+        const store = scene(() => {
+            const outer = useSpawn(() => {
+                const glowing = useSpawn(() => createSprite({ width: 7, height: 10, transform: at(50, 60) }))();
+                useFilter({ effects: [outline()] }).add(glowing);
+            })();
+            useMask({ rect: { x: 0, y: 0, width: 100, height: 50 } }).add(outer);
+        });
+        expect(frame(store).passes.flatMap((pass) => (pass.drawables ?? []).map((d) => (d.type === 'sprite' ? d.width : -1)))).toContain(7);
+    });
+
+    it('is kept from far away while the edge, rounded to a pixel, may show it', () => {
+        const store = scene(() => {
+            useCamera2d().zoom = 0.05;
+            const box = useSpawn(() => {
+                createSprite({ width: 4, height: 100, transform: at(16.4, 100) });
+                createSprite({ width: 5, height: 100, transform: at(80, 100) });
+            })();
+            useMask({ rect: { x: 0, y: 0, width: 12, height: 200 } }).add(box);
+        });
+        expect(drawnWidths(store)).toEqual([4]);
+    });
+
+    it('is still the shape of a mask, off the screen or not', () => {
+        const store = scene(() => {
+            const holder = useSpawn(() => createSprite({ width: 9, height: 9, transform: at(50, 200) }))();
+            useMask({ rect }).add(holder);
+            const seen = useSpawn(() => createSprite({ width: 5, height: 5, transform: at(50, 20) }))();
+            useMask({ by: holder }).add(seen);
+        });
+        expect(drawnWidths(store)).toEqual(expect.arrayContaining([9, 5]));
+    });
+});
+
+describe('a set of shapes outside what its camera shows', () => {
+    it('is left out, unless how far it reaches is not known', () => {
+        const store = scene(() => {
+            createShapes({ shapes: [{ type: 'rect', x: 0, y: 0, width: 10, height: 10, fill: '#fff' }], transform: at(10, 10) });
+            createShapes({ shapes: [{ type: 'rect', x: 0, y: 0, width: 10, height: 10, fill: '#fff' }], transform: at(-40, 10) });
+            createShapes({ shapes: [{ type: 'polygon', points: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }], fill: '#fff' }], transform: at(-40, 10) });
+        });
+        expect(screenOf(frame(store)).drawables).toHaveLength(2);
+    });
+
+    it('reaches at least as far as its triangles', () => {
+        const stroke = { width: 6, color: '#fff' } as const;
+        const sets: TShape[][] = [
+            [{ type: 'rect', x: 5, y: 5, width: 20, height: 10, fill: '#fff', radius: 4 }],
+            [{ type: 'rect', x: 5, y: 5, width: -20, height: 10, stroke: { ...stroke, align: 'outside' } }],
+            [{ type: 'circle', x: 5, y: 5, radius: 8, stroke: { ...stroke, align: 'outside' }, segments: 3 }],
+            [{ type: 'circle', x: 5, y: 5, radius: 8, stroke, segments: 4 }, { type: 'rect', x: 40, y: 0, width: 4, height: 4, fill: '#fff' }],
+            [{ type: 'ellipse', x: 5, y: 5, radiusX: 20, radiusY: 4, rotation: 0.7, fill: '#fff', stroke: { ...stroke, align: 'outside' }, segments: 3 }],
+            [{ type: 'ellipse', x: 0, y: 0, radiusX: 30, radiusY: 10, stroke: { ...stroke, align: 'outside' }, segments: 4 }],
+            [{ type: 'ellipse', x: 0, y: 0, radiusX: 4, radiusY: 400, rotation: 1.2, stroke: { ...stroke, width: 20, align: 'outside' }, segments: 4 }],
+            [{ type: 'rect', x: 0, y: 0, width: 10, height: 10, radius: 5, stroke: { ...stroke, align: 'outside' } }],
+            [{ type: 'rect', x: 0, y: 0, width: 100, height: 100, fill: '#fff', stroke: { ...stroke, width: -40 } }],
+            [{ type: 'ellipse', x: 5, y: 5, radiusX: 60, radiusY: 2, stroke: { ...stroke, align: 'outside' }, segments: 4 }],
+        ];
+        for (const shapes of sets) {
+            const set = { type: 'shapes', shapes, transform: at(0, 0), tint: { r: 1, g: 1, b: 1, a: 1 } } as unknown as TShapes;
+            const reach = { ...shapesReach(set)! };
+            traceShapes(set, () => {}, (...corners) => {
+                for (let i = 0; i < 6; i += 2) {
+                    expect(corners[i]).toBeGreaterThanOrEqual(reach.x - 1e-6);
+                    expect(corners[i]).toBeLessThanOrEqual(reach.x + reach.width + 1e-6);
+                    expect(corners[i + 1]).toBeGreaterThanOrEqual(reach.y - 1e-6);
+                    expect(corners[i + 1]).toBeLessThanOrEqual(reach.y + reach.height + 1e-6);
+                }
+            });
+        }
     });
 });

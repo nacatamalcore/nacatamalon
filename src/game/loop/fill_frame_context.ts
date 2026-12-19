@@ -826,6 +826,9 @@ const gatherTree = (
                 ? sightOf(cameraAsDrawn(culling, snapping), screenNow?.width ?? size.width, screenNow?.height ?? size.height)
                 : sightOf(drawnBy(sceneCamera), size.width, size.height),
             pinned: sightOf(drawnBy(screenCamera), size.width, size.height),
+            // Through the camera that draws, whichever one skips.
+            sceneStep: 1 / (drawnBy(sceneCamera)?.zoom ?? 1),
+            pinnedStep: 1 / (drawnBy(screenCamera)?.zoom ?? 1),
         }
         : null;
     // Parallax is measured against the scene's own camera, where the game has it, even when a tool

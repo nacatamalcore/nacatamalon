@@ -261,6 +261,17 @@ type TStyled = {
     backdrop: TShapes | TNineSlice | null;
     /** Its style with what its theme gives its room under it, for the layout. */
     laid: TUiStyle | null;
+    /** What its theme gave its room when `laid` was made. */
+    laidFrom: TFlat['layout'] | null;
+    /** What its own style said when last looked at, key by key: what tells that nothing changed. */
+    saidBy: TUiStyle | null;
+    saidKeys: string[];
+    saidValues: unknown[];
+    /** Whether going through its keys shows all it has: not one with a key that is not listed. */
+    saidAll: boolean;
+    /** What the layout read of its style then, as `LAYOUT_KEYS`, and the number it was given. */
+    laidValues: unknown[];
+    stamp: number;
 };
 
 const styledBoxes = new WeakMap<TBox, TStyled>();
@@ -444,14 +455,34 @@ export const uiInkOf = (box: TBox): TColor | null => styledBoxes.get(box)?.ink ?
 export const uiLaidStyleOf = (box: TBox): TUiStyle => styledBoxes.get(box)?.laid ?? box.ui!.style;
 
 /**
- * The background a box's look draws behind what it holds, kept off its drawables: never written down
- * with its scene, never picked.
+ * A number that changes when something the layout reads of a box's style does (`LAYOUT_KEYS`), so it
+ * compares one value and not each of them. `undefined` for a box not styled yet. As of this frame's
+ * `styleUiRoot`, which goes before the layout.
  *
  * @internal
  */
-export const uiBackdropOf = (box: TBox): TShapes | TNineSlice | null => {
+export const uiStyleStampOf = (box: TBox): number | undefined => styledBoxes.get(box)?.stamp;
+
+/**
+ * What a box is drawn as by its theme this frame, under what its own style says.
+ *
+ * @internal
+ */
+export const uiShownLookOf = (box: TBox): Readonly<TLookValues> | undefined => styledBoxes.get(box)?.shown;
+
+/**
+ * The background a box's look draws behind what it holds, kept off its drawables: never written down
+ * with its scene, never picked.
+ *
+ * @param seen Whether the box's rectangle is in sight. Out of it there is none to draw; a picture is
+ * asked for all the same, so it is there when it is scrolled to.
+ *
+ * @internal
+ */
+export const uiBackdropOf = (box: TBox, seen = true): TShapes | TNineSlice | null => {
     const styled = styledBoxes.get(box);
     if (styled === undefined || box.ui === null || !box.ui.laid) return null;
+    if (!seen && (box.ui.style.backgroundImage ?? styled.shown.backgroundImage) === undefined) return null;
     // Fitted as it is drawn, after the layout: at the size it was just laid out to.
     fitBackdrop(styled.store, box, styled);
     const backdrop = styled.backdrop;
@@ -632,6 +663,7 @@ const styleBox = (
             styled = {
                 store, theme: null, version: -1, role: '', name: undefined, flat: null, states: 0,
                 target: NO_LOOK, from: NO_LOOK, elapsed: 0, settled: true, shown: NO_LOOK, ink: null, fontSize: undefined, backdrop: null, laid: null,
+                laidFrom: null, saidBy: null, saidKeys: [], saidValues: [], saidAll: false, laidValues: [], stamp: 0,
             };
             styledBoxes.set(box, styled);
             const kept = styled;
@@ -673,19 +705,7 @@ const styleBox = (
         const typeface = localFont(box.ui.style.font, here) ?? flat?.font;
         if (typeface !== undefined) ownFont = typeface;
         // What its theme gives its room, under what its own style says.
-        const layout = flat?.layout;
-        if (layout !== undefined && (layout.padding !== undefined || layout.gap !== undefined || layout.minWidth !== undefined || layout.minHeight !== undefined
-            || layout.layoutTransition !== undefined || layout.layoutEasing !== undefined)) {
-            const laid = styled.laid ?? {};
-            for (const key in laid) delete (laid as Record<string, unknown>)[key];
-            Object.assign(laid, layout, box.ui.style);
-            for (const key of ['padding', 'gap', 'minWidth', 'minHeight', 'layoutTransition', 'layoutEasing'] as const) {
-                if (box.ui.style[key] === undefined && layout[key] !== undefined) (laid as Record<string, unknown>)[key] = layout[key];
-            }
-            styled.laid = laid;
-        } else {
-            styled.laid = null;
-        }
+        noteStyle(box.ui.style, flat?.layout ?? null, styled);
     }
     const typeface = ownFont === undefined ? undefined : themeFont(store, box, ownFont);
     for (const drawable of box.drawables) {
@@ -696,6 +716,76 @@ const styleBox = (
     for (const child of box.children) {
         styleBox(store, child, here, ownInk, ownSize, ownFont, delta);
     }
+};
+
+/** What the layout reads of a style, but its `padding` and `margin`, which can be lists. */
+const LAYOUT_KEYS: ReadonlyArray<keyof TUiStyle> = [
+    'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'direction', 'justifyContent',
+    'alignItems', 'alignSelf', 'gap', 'grow', 'shrink', 'basis', 'overflow',
+    'rowGap', 'columnGap', 'wrap', 'columns', 'alignContent', 'position', 'top', 'right', 'bottom', 'left', 'aspectRatio',
+    // How its pictures take its room: written when it is laid out.
+    'fit', 'fitScale', 'safeArea',
+    // Where its bars take room: what it holds is laid out clear of them.
+    'scrollbar', 'scrollbarSize', 'scrollbarSpace', 'scrollAxis',
+];
+
+/** The last number given to a style for the layout: never the same one twice, whatever box it is of. */
+let stamps = 0;
+
+/**
+ * Whether a style says what it said when last looked at: the keys it has, in order, and their values.
+ * What it has is gone through and not every key there is, which is most of what a still UI costs.
+ */
+const saysTheSame = (style: TUiStyle, styled: TStyled): boolean => {
+    const proto: unknown = Object.getPrototypeOf(style);
+    // One made by a class can answer with what a walk of its keys does not show.
+    if (styled.saidBy !== style || !styled.saidAll || (proto !== Object.prototype && proto !== null)) return false;
+    const keys = styled.saidKeys;
+    const values = styled.saidValues;
+    let at = 0;
+    for (const key in style) {
+        if (keys[at] !== key || values[at] !== (style as Record<string, unknown>)[key]) return false;
+        at += 1;
+    }
+    return at === keys.length;
+};
+
+/**
+ * Keeps a box's style as the layout reads it, its own over what its theme gives its room (`layout`),
+ * and gives it a new number when something the layout reads changed.
+ */
+const noteStyle = (style: TUiStyle, layout: TFlat['layout'] | null, styled: TStyled): void => {
+    if (styled.stamp !== 0 && styled.laidFrom === layout && saysTheSame(style, styled)) return;
+    styled.laidFrom = layout;
+    styled.saidBy = style;
+    styled.saidKeys.length = 0;
+    styled.saidValues.length = 0;
+    for (const key in style) {
+        styled.saidKeys.push(key);
+        styled.saidValues.push((style as Record<string, unknown>)[key]);
+    }
+    styled.saidAll = Object.getOwnPropertyNames(style).length === styled.saidKeys.length;
+    if (layout !== null && (layout.padding !== undefined || layout.gap !== undefined || layout.minWidth !== undefined || layout.minHeight !== undefined
+        || layout.layoutTransition !== undefined || layout.layoutEasing !== undefined)) {
+        const laid = { ...layout, ...style };
+        for (const key of ['padding', 'gap', 'minWidth', 'minHeight', 'layoutTransition', 'layoutEasing'] as const) {
+            if (style[key] === undefined && layout[key] !== undefined) (laid as Record<string, unknown>)[key] = layout[key];
+        }
+        styled.laid = laid;
+    } else {
+        styled.laid = null;
+    }
+    const read = styled.laid ?? style;
+    let same = styled.stamp !== 0;
+    for (let at = 0; at < LAYOUT_KEYS.length; at += 1) {
+        const value = read[LAYOUT_KEYS[at]!];
+        if (styled.laidValues[at] !== value) {
+            styled.laidValues[at] = value;
+            same = false;
+        }
+    }
+    // A colour or an offset being moved is none of the layout's: the same number.
+    if (!same) styled.stamp = ++stamps;
 };
 
 /** Whether the root being styled is in a scene shown and not played (an editor's): looks snap there. */

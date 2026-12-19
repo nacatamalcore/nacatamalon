@@ -23,6 +23,7 @@ import { pivotPlace } from '../../../render/shared/pivot_place';
 import { layoutOfText } from '../../../layout/measure_text';
 import { spriteHeight, spriteWidth } from '../../../render/shared/sprite_size';
 import { keepTextLayout, noteTextBlock } from '../../../gameobjects/text/expand_text';
+import { shapesReach } from '../../../gameobjects/shapes/shapes_reach';
 import { drawableKindOf } from '../../../gameobjects/custom/drawable_kinds';
 import type { TSprite } from '../../../gameobjects/sprite/types/t_sprite';
 import type { TText } from '../../../gameobjects/text/types/t_text';
@@ -349,12 +350,92 @@ const customInSight = (drawable: Extract<TDrawable, { type: 'custom' }>, sight: 
 };
 
 /**
+ * Whether a rectangle in the space of `place` reaches into `sight`, or within `margin` of it: for one
+ * not yet put on pixels, which moves it a little. One with a number that is none is said to: what
+ * cannot be judged is kept.
+ */
+const rectInSight = (place: TTransform2d, x: number, y: number, width: number, height: number, sight: TSight, margin = 0): boolean => {
+    const c = place.rotation === 0 ? 1 : Math.cos(place.rotation);
+    const s = place.rotation === 0 ? 0 : Math.sin(place.rotation);
+    const mx = (x + width / 2) * place.scaleX;
+    const my = (y + height / 2) * place.scaleY;
+    const ex = (width / 2) * place.scaleX;
+    const ey = (height / 2) * place.scaleY;
+    const cx = place.x + mx * c - my * s;
+    const cy = place.y + mx * s + my * c;
+    const hx = Math.abs(ex * c) + Math.abs(ey * s) + margin;
+    const hy = Math.abs(ex * s) + Math.abs(ey * c) + margin;
+    return !(cx + hx < sight.minX || cx - hx > sight.maxX || cy + hy < sight.minY || cy - hy > sight.maxY);
+};
+
+/** Whether a set of shapes reaches into `sight`, as far as its rectangle tells. */
+const shapesInSight = (drawable: Extract<TDrawable, { type: 'shapes' }>, sight: TSight, at?: TTransform2d): boolean => {
+    const reach = shapesReach(drawable);
+    return reach === null || rectInSight(at ?? drawable.worldTransform ?? drawable.transform, reach.x, reach.y, reach.width, reach.height, sight);
+};
+
+/**
+ * What the walk judges drawables by: what the scene's camera shows and what the screen does. Under a
+ * mask, only the part of it the mask lets through, with `whole` what it was before any mask.
+ *
+ * Under a filter (`filtered`) no mask cuts it and no set of shapes is left out: a filter paints its own
+ * region whatever is in it, as long as there is something, and can bring in what is past an edge.
+ */
+type TSights = {
+    readonly scene: TSight;
+    readonly pinned: TSight;
+    /** How much of the world a pixel of the picture is, through the camera each is drawn by. */
+    readonly sceneStep: number;
+    readonly pinnedStep: number;
+    readonly whole?: TSights;
+    readonly filtered?: boolean;
+};
+
+/**
+ * `sights` with the one of `pinned` or the scene kept to a mask's rectangle, placed as the box is: what
+ * a list clips is left out like what is off the screen. Two pixels wider, the game's and the picture's,
+ * so what is put on pixels afterwards is never left out by a hair, nor what the mask lets through once
+ * its own edges are rounded to the picture's pixels, which from far away are many of the world's. The same `sights` for a mask that is not a
+ * plain rectangle (a shape, an inverted one).
+ */
+const sightsThrough = (sights: TSights, mask: TMask, place: TTransform2d, pinned: boolean, perUnit: number): TSights => {
+    const rect = mask.rect;
+    if (sights.filtered === true || mask.by !== null || mask.invert || rect === null) {
+        return sights;
+    }
+    const c = Math.cos(place.rotation);
+    const s = Math.sin(place.rotation);
+    const mx = (rect.x + rect.width / 2) * place.scaleX;
+    const my = (rect.y + rect.height / 2) * place.scaleY;
+    const ex = (rect.width / 2) * place.scaleX;
+    const ey = (rect.height / 2) * place.scaleY;
+    const cx = place.x + mx * c - my * s;
+    const cy = place.y + mx * s + my * c;
+    const margin = Math.max(2, 2 * Math.abs(pinned ? sights.pinnedStep : sights.sceneStep), perUnit > 0 ? 2 / perUnit : 0);
+    const hx = Math.abs(ex * c) + Math.abs(ey * s) + margin;
+    const hy = Math.abs(ex * s) + Math.abs(ey * c) + margin;
+    if (!Number.isFinite(cx + cy + hx + hy)) {
+        return sights;
+    }
+    const from = pinned ? sights.pinned : sights.scene;
+    const kept: TSight = {
+        minX: Math.max(from.minX, cx - hx),
+        minY: Math.max(from.minY, cy - hy),
+        maxX: Math.min(from.maxX, cx + hx),
+        maxY: Math.min(from.maxY, cy + hy),
+    };
+    const whole = sights.whole ?? sights;
+    const { sceneStep, pinnedStep } = sights;
+    return pinned ? { scene: sights.scene, pinned: kept, sceneStep, pinnedStep, whole } : { scene: kept, pinned: sights.pinned, sceneStep, pinnedStep, whole };
+};
+
+/**
  * Whether a flat drawable puts anything inside what a camera shows (`sightOf`): its picture where it
  * is drawn, held by its anchor, turned about its pivot and grown, as the renderer and the pointer
  * place it. A flat drawing of a plugin's kind is judged by the box its kind gives (`bounds`), placed
- * as it is drawn; one whose kind gives none is kept. What is not a sprite, a text, a panel or one of
- * those is always kept: a map, a shape, particles and everything in depth are judged elsewhere, or
- * not at all.
+ * as it is drawn; one whose kind gives none is kept. A set of shapes is judged by the rectangle round
+ * them (`shapesReach`), and kept when that is not known at a glance. What is none of those is always
+ * kept: a map, a polygon, particles and everything in depth are judged elsewhere, or not at all.
  *
  * A text is measured as it is laid out this frame, the layout its drawing takes, and kept within its
  * own height of the camera: a letter can reach a little past the block it is laid out in, the soft
@@ -369,7 +450,7 @@ export const inSight = (drawable: TDrawable, sight: TSight, at?: TTransform2d): 
         return drawable.space !== '2d' || customInSight(drawable, sight);
     }
     if (drawable.type !== 'sprite' && drawable.type !== 'text' && drawable.type !== 'nine-slice') {
-        return true;
+        return drawable.type !== 'shapes' || shapesInSight(drawable, sight, at);
     }
     let width: number;
     let height: number;
@@ -547,6 +628,16 @@ const tonedCopy = (drawable: TDrawable, tone: TColor): TDrawable => {
     return kept.copy;
 };
 
+/** `drawable` as it is drawn under a tone: a copy, or itself when its kind has no tint. */
+const tonedIn = (drawable: TDrawable, tone: TColor): TDrawable => (TONED.has(drawable.type) ? tonedCopy(drawable, tone) : drawable);
+
+/**
+ * What the engine draws behind what a box with a UI holds. Its background fills its rectangle and no
+ * more: out of `sight` it is not made ready. `null` is a box judged by nothing.
+ */
+const underlaysInSight = (box: TBox, world: TWorld, sight: TSight | null, perUnit: number): readonly TDrawable[] =>
+    uiUnderlaysOf(box, sight === null || rectInSight(world?.flat ?? NOWHERE_FLAT, 0, 0, box.ui!.width, box.ui!.height, sight, perUnit > 0 ? 2 / perUnit : 0));
+
 const placedFlat = new WeakMap<object, TPlacedCollider2d>();
 const placedDeep = new WeakMap<object, TPlacedCollider3d>();
 
@@ -656,7 +747,7 @@ export const collectDrawables = (
     masks: TMaskWalk | null = null,
     level: TMaskLevel | null = null,
     shapeOf: readonly TMask[] | null = null,
-    sights: { readonly scene: TSight; readonly pinned: TSight } | null = null,
+    sights: TSights | null = null,
     unlitCamera: number | null = null,
     // The size the pass draws into, for a camera's `spare`: the game's screen when left out, none
     // (`null`) in a view's own walk.
@@ -708,32 +799,45 @@ export const collectDrawables = (
     // what its rectangle is measured from.
     let here = level;
     let shapes = shapeOf;
+    // What is pinned to the screen is drawn at zoom 1, where a pixel of the screen is one of the game.
+    const perUnit = pixelsPerUnit(snap, pinned ? null : camera);
+    // What this box and those under it are judged by, and whether a filter is above: only a game with
+    // masks or filters has either changed, and only it looks.
+    let judged = sights;
+    let filteredBox = false;
     if (masks !== null) {
         if (masksNow(box.mask)) {
             here = maskLevelFor(masks, box, box.mask, level, view, world?.flat ?? NOWHERE_FLAT);
+            if (judged !== null) {
+                judged = sightsThrough(judged, box.mask, world?.flat ?? NOWHERE_FLAT, pinned, perUnit);
+            }
         }
         // A filter runs inside its own box's mask, so what it draws around the box is kept to it.
         if (filtersNow(box.filter)) {
             here = filterLevelFor(masks, box, box.filter, here, view, world?.flat ?? NOWHERE_FLAT);
+            if (judged !== null && judged.filtered !== true) {
+                const whole = judged.whole ?? judged;
+                judged = { ...whole, filtered: true };
+            }
         }
+        filteredBox = judged !== null && judged.filtered === true;
         const roles = shapeRolesOf(box);
         if (roles !== undefined) {
             shapes = shapes === null ? roles : [...shapes, ...roles];
         }
     }
     const shown = shapes === null || shapes.some((mask) => mask.showShape);
-    const sight = sights === null ? null : pinned ? sights.pinned : sights.scene;
+    const sight = judged === null ? null : pinned ? judged.pinned : judged.scene;
     // What is pinned to the screen does not see the camera, so it has no parallax either.
     const parallax = pinned ? null : box.parallax ?? inherited;
-    // What is pinned to the screen is drawn at zoom 1, where a pixel of the screen is one of the game.
-    const perUnit = pixelsPerUnit(snap, pinned ? null : camera);
     const into = pictureBeingDrawn();
     const tone = toneOf(shade, box, depth);
     const boxInk = box.ui === null ? ink : uiInkOf(box);
     const textTone = boxInk === null ? tone : inkedTone(tone, boxInk, depth);
     // What the engine draws behind what it holds (its look's background, a control's fill): kept off
     // its drawables.
-    const extras = box.ui === null ? NO_EXTRAS : uiUnderlaysOf(box);
+    const extras = box.ui === null ? NO_EXTRAS
+        : underlaysInSight(box, world, filteredBox || shapes !== null || parallax !== null ? null : sight, perUnit);
     const count = box.drawables.length;
     for (let at = -extras.length; at < count; at += 1) {
         const record = at < 0 ? extras[extras.length + at]! : box.drawables[at];
@@ -777,9 +881,8 @@ export const collectDrawables = (
         }
         // A UI's opacity and tint, on a copy: what is drawn and what a mask's shape lets through alike.
         const by = drawable.type === 'text' ? textTone : tone;
-        const toned = by !== null && TONED.has(drawable.type) ? tonedCopy(drawable, by) : drawable;
         if (shapes !== null) {
-            noteShape(masks!, shapes, toned, view);
+            noteShape(masks!, shapes, by === null ? drawable : tonedIn(drawable, by), view);
             if (!shown || filtered) {
                 continue;
             }
@@ -787,20 +890,22 @@ export const collectDrawables = (
         // Wholly outside what its camera shows: nothing after this sorts it, lays it out, counts it or
         // writes it for the card. After the shape is noted, since a mask's shape off the screen still
         // cuts what is on it.
-        if (sight !== null && !inSight(drawable, sight)) {
+        if (sight !== null && !(filteredBox && drawable.type === 'shapes') && !inSight(drawable, sight)) {
             continue;
         }
         // Under an opacity of none, there is nothing to draw.
         if (by !== null && by.a <= 0) {
             continue;
         }
-        out.push(toned);
+        // Copied once it is known to be seen: a long list's rows out of sight make none. The same copy
+        // the shape was noted with, when it is one too.
+        out.push(by === null ? drawable : tonedIn(drawable, by));
         cameraIndex.push(view);
         masks?.levels.push(here);
         pinnedOut?.push(pinned);
         boxesOut?.push(box);
     }
     for (const child of box.children) {
-        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, sights, unlitCamera, screen, tone, boxInk);
+        collectDrawables(child, out, cameraIndex, sceneCamera, pinned, world, depth + 1, colliders, pictures, screenCamera, camera, parallax, snap, masks, here, shapes, judged, unlitCamera, screen, tone, boxInk);
     }
 };

@@ -1,7 +1,7 @@
-import { uiMoveOffsetX, uiMoveOffsetY } from './ui_flip';
+import { uiMoveOf } from './ui_flip';
 import type { TBox } from '../box/types/t_box';
 import type { TColor } from '../color';
-import { uiLookColor, uiLookNumber } from './theme/style_ui';
+import { uiLookColor, uiShownLookOf } from './theme/style_ui';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 
 /**
@@ -29,6 +29,10 @@ const presents = new WeakMap<TBox, TUiPresent>();
 const finite = (value: number | undefined, fallback: number): number =>
     typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
+/** A number of its own style, over the one its theme draws it as, over `fallback`. */
+const said = (own: number | undefined, shown: number | undefined, fallback: number): number =>
+    own === undefined && shown === undefined ? fallback : finite(own, finite(shown, fallback));
+
 /**
  * How a box in a UI is drawn on top of where the layout put it, or `null` when it is drawn as it is
  * laid out, which is most boxes. Its own style's values first, then what its theme draws it as (its
@@ -45,12 +49,16 @@ export const uiPresentOf = (box: TBox): TUiPresent | null => {
         return null;
     }
     // What it is drawn moved by, and how far it still is from where a new layout put it.
-    const offsetX = finite(uiLookNumber(box, 'offsetX'), 0) + uiMoveOffsetX(box);
-    const offsetY = finite(uiLookNumber(box, 'offsetY'), 0) + uiMoveOffsetY(box);
-    const scale = finite(uiLookNumber(box, 'scale'), 1);
-    const rotation = finite(uiLookNumber(box, 'rotation'), 0);
-    const opacity = Math.min(1, Math.max(0, finite(uiLookNumber(box, 'opacity'), 1)));
-    const tint = uiLookColor(box, 'tint');
+    // Looked up once: this is asked of every box of a UI, more than once a frame.
+    const { style } = ui;
+    const look = uiShownLookOf(box);
+    const move = uiMoveOf(box);
+    const offsetX = said(style.offsetX, look?.offsetX, 0) + (move?.offX ?? 0);
+    const offsetY = said(style.offsetY, look?.offsetY, 0) + (move?.offY ?? 0);
+    const scale = said(style.scale, look?.scale, 1);
+    const rotation = said(style.rotation, look?.rotation, 0);
+    const opacity = Math.min(1, Math.max(0, said(style.opacity, look?.opacity, 1)));
+    const tint = style.tint === undefined ? look?.tint : uiLookColor(box, 'tint');
     const tinted = tint !== undefined && (tint.r !== 1 || tint.g !== 1 || tint.b !== 1 || tint.a !== 1);
     if (offsetX === 0 && offsetY === 0 && scale === 1 && rotation === 0 && opacity === 1 && !tinted) {
         return null;

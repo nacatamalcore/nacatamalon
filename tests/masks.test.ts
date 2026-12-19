@@ -208,7 +208,10 @@ describe('a rectangle', () => {
             let inner!: TGameObject;
             const outer = useSpawn(() => {
                 useTransform(block(0, 0));
-                inner = square(0, 0);
+                // Tall enough to reach into both: one wholly outside a mask is not drawn at all.
+                inner = useSpawn(() => {
+                    createSprite({ width: 10, height: 60 });
+                })();
             })();
             useMask({ rect: { x: 0, y: 0, width: 100, height: 100 } }).add(outer);
             useMask({ rect: { x: -50, y: 20, width: 100, height: 50 } }).add(inner);

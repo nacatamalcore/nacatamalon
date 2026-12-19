@@ -36,6 +36,8 @@ import { spriteUvWindow } from '../src/render/shared/sprite_uv';
 import { getSafeInsets } from '../src/ui';
 import { forgetSafeInsets, measureSafeInsets } from '../src/DOM/safe_insets';
 import { uiNoticesOf } from '../src/ui/ui_notices';
+import { uiStyleStampOf } from '../src/ui/theme/style_ui';
+import { createUiTheme } from '../src/ui';
 
 const panelTexture = (): TTexture => ({
     type: 'texture', key: 'panel', src: '/panel.png', width: 24, height: 24, status: 'ready', gpu: { resourceType: 'texture' },
@@ -2567,5 +2569,131 @@ describe('ui layout in a game', () => {
             // Moved off it by its own offset: drawn past its edge.
             expect(uiNoticesOf(moved).some((line) => line.startsWith('What is in it reaches past its edges'))).toBe(true);
         });
+    });
+});
+
+describe('what a still UI looks over each frame', () => {
+    const one = (style: TUiStyle, theme = false) => {
+        const { store } = createTestGame({}, createFakeCanvas(320, 180));
+        let box!: TBox;
+        startTestScene(store, 'Level', () => {
+            useSpawn(() => {
+                useScreenSpace();
+                box = getActiveBox()!;
+                useUi(theme ? { ...style, theme: createUiTheme({ styles: { image: { padding: 3, gap: 2 } } }) } : style);
+                createSprite({ width: 10, height: 10 });
+            })();
+            return createScene();
+        });
+        frame(store);
+        return { store, box, rect: () => { frame(store); return getUiRect(box)!; } };
+    };
+
+    it('is laid out again for a key written, added, taken away or put back, and not for how it looks', () => {
+        const { box, rect } = one({ width: 50 });
+        const style = box.ui!.style as Record<string, unknown>;
+        const stamp = uiStyleStampOf(box);
+        style.opacity = 0.5;
+        style.offsetX = 4;
+        expect(rect().width).toBe(50);
+        expect(uiStyleStampOf(box)).toBe(stamp!);
+        style.width = 60;
+        expect(rect().width).toBe(60);
+        delete style.width;
+        expect(rect().width).toBe(10);
+        // The last of its keys: the ones before it are as they were.
+        style.width = 70;
+        expect(rect().width).toBe(70);
+        delete style.width;
+        expect(rect().width).toBe(10);
+        style.minWidth = 30;
+        expect(rect().width).toBe(30);
+        style.minWidth = undefined;
+        expect(rect().width).toBe(10);
+        style.padding = [1, 2, 3, 4];
+        expect(rect().width).toBe(16);
+        // Changed in place: the same list, with another number in it.
+        (style.padding as number[])[1] = 10;
+        expect(rect().width).toBe(24);
+    });
+
+    it('follows its own style over its theme\'s, and back to it', () => {
+        const { box, rect } = one({}, true);
+        const style = box.ui!.style as Record<string, unknown>;
+        expect(rect().width).toBe(16);
+        style.padding = 1;
+        expect(rect().width).toBe(12);
+        style.padding = undefined;
+        expect(rect().width).toBe(16);
+        delete style.padding;
+        expect(rect().width).toBe(16);
+    });
+
+    it('follows a style made by a class, whose keys are not its own', () => {
+        class Wide { #wide = 40; get width(): number { return this.#wide; } widen(to: number): void { this.#wide = to; } }
+        const style = new Wide();
+        const { rect } = one(style as unknown as TUiStyle);
+        expect(rect().width).toBe(40);
+        style.widen(70);
+        expect(rect().width).toBe(70);
+    });
+
+    it('follows a key its style does not list', () => {
+        const style = Object.defineProperty({}, 'width', { value: 40, writable: true }) as TUiStyle;
+        const { rect } = one(style);
+        expect(rect().width).toBe(40);
+        style.width = 70;
+        expect(rect().width).toBe(70);
+    });
+
+    it('follows a whole style put in place of the one it had', () => {
+        const { box, rect } = one({});
+        expect(rect().width).toBe(10);
+        const ui = box.ui as { style: TUiStyle };
+        ui.style = Object.defineProperty({}, 'width', { value: 70, writable: true }) as TUiStyle;
+        expect(rect().width).toBe(70);
+        ui.style.width = 80;
+        expect(rect().width).toBe(80);
+    });
+
+    it('draws a background that putting it on pixels brings in', () => {
+        const { store } = createTestGame({ pixelSnap: 'game' }, createFakeCanvas(320, 180));
+        startTestScene(store, 'Level', () => {
+            useCamera2d().zoom = 10;
+            useSpawn(() => {
+                useTransform({ x: -10.4, y: 2, rotation: 0, scaleX: 1.02, scaleY: 1 });
+                useUi({ width: 10, height: 10, background: '#ff0000' });
+            })();
+            return createScene();
+        });
+        const ctx: TFrameContext = { passes: [{}], time: 0, progress: 0, phase: 0 };
+        fillFrameContext(store, ctx, 0);
+        fillFrameContext(store, ctx, 0);
+        expect(ctx.passes[0].drawables).toHaveLength(1);
+    });
+
+    it('draws the background of a row when it is scrolled to, and not before', () => {
+        const { store } = createTestGame({}, createFakeCanvas(320, 180));
+        let list!: TBox;
+        startTestScene(store, 'Level', () => {
+            useSpawn(() => {
+                useScreenSpace();
+                list = getActiveBox()!;
+                useUi({ width: 100, height: 40, overflow: 'scroll', scrollAxis: 'y', scrollbar: 'none' });
+                for (let i = 0; i < 8; i++) useSpawn(() => { useUi({ height: 20, shrink: 0, background: '#ff0000' }); })();
+            })();
+            return createScene();
+        });
+        const drawn = (): number => {
+            const ctx: TFrameContext = { passes: [{}], time: 0, progress: 0, phase: 0 };
+            fillFrameContext(store, ctx, 0);
+            return (ctx.passes[0].drawables ?? []).length;
+        };
+        drawn();
+        // Two whole ones, and the one that touches the edge within the margin.
+        expect(drawn()).toBe(3);
+        (list.ui as { scrollY: number }).scrollY = 50;
+        expect(drawn()).toBe(3);
+        expect(list.children.map((row) => row.ui!.y)).toEqual([-50, -30, -10, 10, 30, 50, 70, 90]);
     });
 });
