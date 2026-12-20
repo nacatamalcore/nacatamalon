@@ -167,7 +167,20 @@ export type TActionSource = {
      * it. Gives back what stops it. See `useTouchAction`.
      */
     touchAction(box: TBox, action: TActionName): () => void;
+    /**
+     * What the player used last: a key or the mouse, or a pad's button or stick. The keyboard until a
+     * pad is used. Nothing is watched until this is first asked.
+     */
+    deviceInUse(): 'keyboard' | 'gamepad';
+    /**
+     * A number that changes when what shows a control has to look again: another map, another binding,
+     * another device in use.
+     */
+    controlsRevision(): number;
 };
+
+/** How far a stick or a trigger goes before it says the player is on the pad: past any drift at rest. */
+const PAD_IN_USE = 0.5;
 
 export const createActions = (options: TActionSourceOptions): TActionSource => {
     const { keyboard, gamepad } = options;
@@ -549,6 +562,39 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
         };
     };
 
+    let controls = 0;
+    let inUse: 'keyboard' | 'gamepad' = 'keyboard';
+    /** The pads watched for what the player uses, or `null` while nobody asks. */
+    let watched: readonly TGamepad[] | null = null;
+    const use = (device: typeof inUse): void => {
+        if (inUse === device) return;
+        inUse = device;
+        controls++;
+    };
+    const watchDevice = (): void => {
+        if (watched !== null) return;
+        watched = rowFor('any').pads;
+        // As it arrives, so a key tapped between two frames counts.
+        keyboard.onKey(() => use('keyboard'));
+    };
+    /** Notes the mouse or a pad taken up this frame. */
+    const lookAtDevice = (): void => {
+        if (watched === null) return;
+        for (const button of POINTER_BUTTONS) {
+            if (options.mouse?.mouseJustPressed(button) === true) {
+                use('keyboard');
+                return;
+            }
+        }
+        if (inUse === 'gamepad') return;
+        for (const pad of watched) {
+            if (GAMEPAD_BUTTONS.some((button) => pad.justPressed(button)) || GAMEPAD_AXES.some((_axis, at) => Math.abs(pad.rawAxis(at)) > PAD_IN_USE)) {
+                use('gamepad');
+                return;
+            }
+        }
+    };
+
     const captures = new Set<TCapture>();
 
     /**
@@ -627,6 +673,7 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
                 sampleRow(row);
                 timeHeld(row, dt);
             }
+            lookAtDevice();
             for (const capture of [...captures]) {
                 pollCapture(capture);
             }
@@ -667,6 +714,7 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
         setMap: (actions) => {
             defs = [...actions];
             dirty = true;
+            controls++;
         },
         bindingsOf: (action) => overrideMap.get(action) ?? defs.find((def) => def.name === action)?.bindings ?? [],
         defaultsOf: (action) => defs.find((def) => def.name === action)?.bindings ?? [],
@@ -678,6 +726,7 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
                 }
             }
             dirty = true;
+            controls++;
         },
         setOverride: (action, bindings) => {
             if (bindings === null) {
@@ -698,6 +747,7 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
                 overrideMap.set(action, unique);
             }
             dirty = true;
+            controls++;
         },
         touchAction: (box, action) => {
             const button = { box, action };
@@ -708,6 +758,14 @@ export const createActions = (options: TActionSourceOptions): TActionSource => {
                     touchButtons.splice(at, 1);
                 }
             };
+        },
+        deviceInUse: () => {
+            watchDevice();
+            return inUse;
+        },
+        controlsRevision: () => {
+            watchDevice();
+            return controls;
         },
         overrides: () => {
             const out: TActionOverrides = {};

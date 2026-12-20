@@ -8,15 +8,24 @@ import type { TText } from './types/t_text';
 import { worldOf } from '../../render/shared/world_of';
 import { pivotPlace } from '../../render/shared/pivot_place';
 import { ownerOfDrawable } from '../../box/drawable_owner';
+import { rootOf } from '../../box/root_of';
 import { firstTimeIn } from '../../utils/first_time_in';
+import { richContentOf, warnRichProblems } from './rich/rich_content';
+import { layoutRichBitmapOf, layoutRichFont } from './rich/layout_rich_text';
+import { dressRichGlyph } from './rich/dress_rich_glyph';
+import type { TRichLayout, TRichPlacement } from './rich/layout_rich_text';
+import type { TBitmapFont, TFont } from '../../loaders';
+import type { TTextStyle } from './types/t_text_style';
 
 /** Where a text with a pivot is laid out from, written over text by text. */
 const pivoted = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
 
 /**
  * A character of a text, shaped like a sprite so the renderer draws it like one. Never a record.
+ *
+ * @internal
  */
-type TGlyphSprite = {
+export type TGlyphSprite = {
     type: 'sprite';
     transform: { x: number; y: number; rotation: number; scaleX: number; scaleY: number };
     width: number;
@@ -156,7 +165,9 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
     // Where the block ends up, so a text inside a box that moved takes its characters with it.
     const transform = worldOf(text);
     const vector = font.type === 'font';
+    const rich = text.rich === true;
     const layout = laidOutIn.get(text) === frame ? laidOut.get(text)!
+        : rich ? layoutRichOf(text, style, font)
         : vector ? layoutFontText(text.text, style, font) : layoutTextOf(text, text.text, style, font.meta, bitmapFontGlyphs(font));
 
     if (vector) {
@@ -202,7 +213,14 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
     // characters of its words, so a space takes its turn in a font that draws nothing for it too.
     const upTo = revealEndOf(text, layout);
     let shown = upTo === Infinity ? layout.placements.length : 0;
-    while (shown < layout.placements.length && layout.placements[shown].index < upTo) shown++;
+    while (shown < layout.placements.length && turnOf(layout.placements[shown], rich) < upTo) shown++;
+    const richLayout = rich ? layout as TRichLayout : null;
+    let time = 0;
+    if (richLayout !== null) {
+        warnRichProblems(text, richLayout.content);
+        const owner = ownerOfDrawable(text);
+        if (owner !== undefined) time = rootOf(owner.box).time;
+    }
     for (let i = 0; i < shown; i++) {
         const placement = layout.placements[i];
         const sprite = pool[i];
@@ -232,6 +250,7 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
         sprite.uvOffset.y = placement.source.y / atlasHeight;
         sprite.uvScale.x = placement.source.width / atlasWidth;
         sprite.uvScale.y = placement.source.height / atlasHeight;
+        if (richLayout !== null) dressRichGlyph(sprite, richLayout.placements[i], text, richLayout, cos, sin, vector, time);
     }
 
     if (shown === pool.length) return pool;
@@ -246,6 +265,21 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
 };
 
 /**
+ * A formatted text laid out as it is drawn: what its marks say, in the font and style given. `owner` is
+ * the text itself when `text` is a copy of it made to be measured.
+ *
+ * @internal
+ */
+export const layoutRichOf = (text: TText, style: TTextStyle, font: TBitmapFont | TFont, owner: TText = text): TRichLayout => {
+    const content = richContentOf(owner);
+    return font.type === 'font' ? layoutRichFont(content, style, font) : layoutRichBitmapOf(text, content, style, font.meta, bitmapFontGlyphs(font));
+};
+
+/** When a letter's turn to be revealed comes: by its place in the words, or its order among marks. */
+const turnOf = (placement: { index: number }, rich: boolean): number =>
+    rich ? (placement as TRichPlacement).letter.order : placement.index;
+
+/**
  * How many characters a text's reveal goes through: up to its last one drawn, the spaces among them
  * counted whether its font draws them or not.
  *
@@ -254,6 +288,8 @@ export const expandText = (text: TText): readonly TDrawSprite[] => {
 export const revealSpanOf = (text: TText, layout: { placements: ReadonlyArray<{ index: number }> }): number => {
     const last = layout.placements[layout.placements.length - 1];
     if (last === undefined) return 0;
+    // Its marks are not letters, and a drawing is one.
+    if (text.rich === true) return turnOf(last, true) + 1;
     // By characters, not by the code units an index counts: one emoji is one letter to go through.
     let letters = 1;
     for (let at = 0; at < last.index; at++) {
@@ -267,7 +303,7 @@ const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
 /**
  * Where in a text's words its reveal ends, as the index its placements count in: past the first
- * characters it shows, each emoji one character. `Infinity` for a text that shows all of itself, which
+ * characters it shows, each emoji one character; for a formatted text, how many letters. `Infinity` for a text that shows all of itself, which
  * is almost every text of every frame: its letters are not counted to find that out.
  *
  * @internal
@@ -275,6 +311,7 @@ const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 export const revealEndOf = (text: TText, layout: { placements: ReadonlyArray<{ index: number }> }): number => {
     if (!isNumber(text.revealLetters) && !(isNumber(text.reveal) && text.reveal < 1)) return Infinity;
     const letters = revealedOf(text, revealSpanOf(text, layout));
+    if (text.rich === true) return letters;
     const words = text.text;
     let at = 0;
     for (let counted = 0; counted < letters && at < words.length; counted++) {

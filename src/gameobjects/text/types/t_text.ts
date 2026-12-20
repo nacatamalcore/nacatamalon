@@ -1,5 +1,5 @@
 import type { TColor } from '../../../color';
-import type { TBitmapFont, TFont } from '../../../loaders';
+import type { TBitmapFont, TFont, TLoadedAtlas } from '../../../loaders';
 import type { TTextStyle } from './t_text_style';
 
 /**
@@ -87,9 +87,18 @@ export type TText = {
     reveal?: number;
     /**
      * How many of its characters are shown, the first ones, over `reveal`: spaces count as the
-     * letters do. Omitted is all of them. Experimental.
+     * letters do, and a drawing as one. Omitted is all of them. Experimental.
      */
     revealLetters?: number;
+    /**
+     * Whether the marks in what it says are read (`[color=gold]`, `[icon=coin]`…). See
+     * `TTextOptions.rich`. Experimental.
+     */
+    rich?: boolean;
+    /**
+     * The sheet the drawings among its words come from. See `TTextOptions.icons`. Experimental.
+     */
+    icons?: TLoadedAtlas;
     /**
      * An effect of its own, from `createMaterial`. Omitted is the built-in shader.
      *

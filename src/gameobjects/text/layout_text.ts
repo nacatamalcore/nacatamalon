@@ -98,8 +98,10 @@ export const alignLines = (lines: readonly TTextLine[], style: TTextStyle, lineH
 /**
  * The glyph to draw for a character: its own, or its capital when the font has only capitals (most
  * arcade fonts do). `undefined` when the font has neither.
+ *
+ * @internal
  */
-const glyphFor = (char: string, glyphs: ReadonlyMap<string, TBitmapFontGlyph>): TBitmapFontGlyph | undefined => {
+export const glyphFor = (char: string, glyphs: ReadonlyMap<string, TBitmapFontGlyph>): TBitmapFontGlyph | undefined => {
     const own = glyphs.get(char);
     if (own !== undefined) {
         return own;

@@ -61,6 +61,13 @@ releases are in [changelog/](./changelog/), one file each.
   `selector` components. A progress bar fills round too (`direction: 'clockwise'` or
   `'counterclockwise'`, `startAngle`, `sweep`, `thickness`): a cooldown ring or a half gauge. And
   `layoutTransition` makes a box slide to where a new layout puts it, without laying it out again.
+- **Marks in a text** (`rich: true` in `createText`, experimental): `[color=gold]` for a word of
+  another colour (a UI theme's by name too), `[size=2]` for a bigger one, with its line as tall as it
+  needs, `[shake]` and `[wave]` for letters that move, `[icon=coin]` for a drawing among the words, from
+  the text's `icons` or its UI theme's, and `[action=jump]` for the control that action is on, for the
+  keyboard or the pad, whichever the player used last: its drawing, or its name. A mark that is not
+  right is shown as it is written and the console says why; `[[` writes a bracket. Reveals, `letterAt`,
+  `measureText` and a UI's layout all take them in. Scene documents write `rich` and `icons`.
 - **Lists and grids in a UI** (`nacatamalon/ui`, experimental): `columns` lays children out in a grid
   of equal columns, and the focus finds its way into a last line that is not full. `useUiList` shows a
   list of a store, a box per item made by a component: the game changes the store and the boxes

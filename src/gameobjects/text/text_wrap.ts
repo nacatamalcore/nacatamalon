@@ -2,13 +2,28 @@ import type { TText } from './types/t_text';
 import type { TTextStyle } from './types/t_text_style';
 import { standingInFor } from '../../box/drawable_owner';
 import { ARCADE_FONT } from './fonts/arcade_font';
+import type { TColorOption } from '../../color';
+import type { TLoadedAtlas } from '../../loaders';
+
+/**
+ * What a UI's theme gives the marks of its formatted texts: its colours by name and its sheet of
+ * icons. The same object while the theme says the same.
+ *
+ * @internal
+ */
+export type TRichTheme = {
+    colors: Readonly<Record<string, TColorOption>>;
+    icons: TLoadedAtlas | undefined;
+    /** The theme is still on its way: a name it may have is not wrong yet. */
+    pending: boolean;
+};
 
 /**
  * The width a text wraps at when something other than its author decides it (a UI's layout), and the
  * size its UI's theme gives it when its style says none, kept apart from its style: the style stays
  * its author's, shared as they shared it, saved as they wrote it, frozen if they froze it.
  */
-type TWrap = { width: number | undefined; size: number | undefined; font: TText['font'] | undefined; style: TTextStyle };
+type TWrap = { width: number | undefined; size: number | undefined; font: TText['font'] | undefined; rich: TRichTheme | undefined; style: TTextStyle };
 
 const wraps = new WeakMap<TText, TWrap>();
 /** How many texts have one: none in a game with no UI, which then never looks. */
@@ -43,18 +58,34 @@ export const setTextThemeFont = (text: TText, font: TText['font'] | undefined): 
     keep(text, 'font', font);
 };
 
-const keep = <K extends 'width' | 'size' | 'font'>(text: TText, key: K, value: TWrap[K]): void => {
+/**
+ * Gives a formatted text what its UI's theme has for its marks, or takes it away (`undefined`).
+ *
+ * @internal
+ */
+export const setTextRichTheme = (text: TText, theme: TRichTheme | undefined): void => {
+    keep(text, 'rich', theme);
+};
+
+/**
+ * What a formatted text's UI theme has for its marks, or `undefined` outside a UI with one.
+ *
+ * @internal
+ */
+export const richThemeOf = (text: TText): TRichTheme | undefined => (count === 0 ? undefined : wraps.get(text)?.rich);
+
+const keep = <K extends 'width' | 'size' | 'font' | 'rich'>(text: TText, key: K, value: TWrap[K]): void => {
     const kept = wraps.get(text);
     if (kept === undefined) {
         if (value === undefined) return;
-        const made: TWrap = { width: undefined, size: undefined, font: undefined, style: { fontSize: undefined, align: undefined, maxWidth: undefined, letterSpacing: undefined, lineSpacing: undefined } };
+        const made: TWrap = { width: undefined, size: undefined, font: undefined, rich: undefined, style: { fontSize: undefined, align: undefined, maxWidth: undefined, letterSpacing: undefined, lineSpacing: undefined } };
         made[key] = value;
         wraps.set(text, made);
         count += 1;
         return;
     }
     kept[key] = value;
-    if (kept.width === undefined && kept.size === undefined && kept.font === undefined) {
+    if (kept.width === undefined && kept.size === undefined && kept.font === undefined && kept.rich === undefined) {
         wraps.delete(text);
         count -= 1;
     }

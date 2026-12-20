@@ -9,8 +9,9 @@ import type { TShapeRect, TShapes } from '../../gameobjects/shapes/types/t_shape
 import type { TNineSlice } from '../../gameobjects/nine_slice/types/t_nine_slice';
 import { createRecord } from '../../gameobjects/create_record';
 import { trackDrawableOwner } from '../../box/drawable_owner';
-import { uiTextureFor } from '../ui_texture';
-import { setTextThemeFont, setTextThemeSize } from '../../gameobjects/text/text_wrap';
+import { uiAtlasFor, uiTextureFor } from '../ui_texture';
+import { setTextRichTheme, setTextThemeFont, setTextThemeSize } from '../../gameobjects/text/text_wrap';
+import type { TRichTheme } from '../../gameobjects/text/text_wrap';
 import { fontByKey } from '../../gameobjects/text/create_text';
 import type { TText } from '../../gameobjects/text/types/t_text';
 import { buttonOf, isFocusScope, previewUiRing, uiStatesOf } from '../focus';
@@ -635,6 +636,30 @@ const themeNamed = (store: TRuntimeStore | null, box: TBox): TUiTheme | undefine
     return store === null ? undefined : uiThemeFrom(store, named);
 };
 
+/** What each theme gives the marks of the formatted texts under it, in each game, and for which version of it. */
+const richThemes = new WeakMap<TRuntimeStore, WeakMap<TUiTheme, { version: number; status: TUiTheme['status']; rich: TRichTheme }>>();
+
+const richThemeFor = (store: TRuntimeStore, theme: TUiTheme): TRichTheme => {
+    let themes = richThemes.get(store);
+    if (themes === undefined) {
+        themes = new WeakMap();
+        richThemes.set(store, themes);
+    }
+    const version = uiThemeVersion(theme);
+    const kept = themes.get(theme);
+    const { colors, icons } = theme.doc;
+    // Its sheet is the one the game has under that name now: loaded again by an editor, it is another.
+    if (kept !== undefined && kept.version === version && kept.status === theme.status
+        && (kept.rich.icons === undefined || store.get('assets').atlases.get(kept.rich.icons.key) === kept.rich.icons)) return kept.rich;
+    const rich: TRichTheme = {
+        colors: colors ?? {},
+        icons: icons === undefined ? undefined : uiAtlasFor(store, icons),
+        pending: theme.status === 'loading',
+    };
+    themes.set(theme, { version, status: theme.status, rich });
+    return rich;
+};
+
 /**
  * Works out how a box with a UI looks this frame, and the boxes under it: its theme's styles, its
  * states and its own style, moved towards over its `transition`. Run before each layout.
@@ -712,6 +737,7 @@ const styleBox = (
         if (drawable.type !== 'text') continue;
         setTextThemeSize(drawable, ownSize);
         setTextThemeFont(drawable, typeface);
+        if (drawable.rich === true) setTextRichTheme(drawable, here === null || store === null ? undefined : richThemeFor(store, here));
     }
     for (const child of box.children) {
         styleBox(store, child, here, ownInk, ownSize, ownFont, delta);

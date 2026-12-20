@@ -3,6 +3,7 @@ import { textPointAt } from '../input/pick_targets';
 import { layoutOfText } from './measure_text';
 import type { TText } from '../gameobjects/text/types/t_text';
 import { revealEndOf } from '../gameobjects/text/expand_text';
+import type { TRichLayout } from '../gameobjects/text/rich/layout_rich_text';
 
 /**
  * A letter of a text, as `letterAt` finds it under a point.
@@ -14,11 +15,12 @@ import { revealEndOf } from '../gameobjects/text/expand_text';
 export type TTextLetter = {
     /**
      * Where it is in the text: `text.text[index]` is the letter, the first half of it for a
-     * character that takes two (an emoji).
+     * character that takes two (an emoji). In a text with marks (`rich`), its place among them all the
+     * same; a drawing's, or a control's name's, is where its mark starts.
      */
     index: number;
     /**
-     * The letter itself, whole.
+     * The letter itself, whole. For a drawing or a control's name, its mark: `'[icon=coin]'`.
      */
     char: string;
     /**
@@ -68,6 +70,9 @@ export const letterAt = (text: TText, at: { screenX: number; screenY: number }):
     }
 
     const layout = layoutOfText(text);
+    if (text.rich === true) {
+        return richLetterAt(text, layout as TRichLayout, point);
+    }
     const row = layout.lineHeight + layout.lineSpacing;
     const line = row > 0 ? Math.floor(point.y / row) : 0;
     // Below the last line, or in the spacing between two.
@@ -84,6 +89,22 @@ export const letterAt = (text: TText, at: { screenX: number; screenY: number }):
             // A font may draw a space as a blank letter of its own: it is still not one.
             return /\s/.test(char) ? null : { index: placement.index, char, line };
         }
+    }
+    return null;
+};
+
+/**
+ * The same for a text with marks, whose lines are each as tall as their tallest letter: a letter is
+ * touched along the whole height of its line, whatever its own size.
+ */
+const richLetterAt = (text: TText, layout: TRichLayout, point: { x: number; y: number }): TTextLetter | null => {
+    // The last one that has the point: the edge two lines share is the top of the one below.
+    let line = layout.tops.length - 1;
+    while (line >= 0 && (point.y < layout.tops[line]! || point.y > layout.tops[line]! + layout.heights[line]!)) line--;
+    const upTo = revealEndOf(text, layout);
+    for (const { letter, cellX, cellWidth, line: on } of layout.placements) {
+        if (on !== line || letter.order >= upTo || point.x < cellX || point.x >= cellX + cellWidth) continue;
+        return letter.icon === null && /\s/.test(letter.char) ? null : { index: letter.index, char: letter.source, line };
     }
     return null;
 };

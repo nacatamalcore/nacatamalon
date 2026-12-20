@@ -12,6 +12,7 @@ import { uiUnderlaysOf } from '../../../ui/ui_underlays';
 const NO_EXTRAS: readonly TDrawable[] = [];
 import type { TColor } from '../../../color';
 import { noteStandIn } from '../../../box/drawable_owner';
+import { noteRichShade } from '../../../gameobjects/text/rich/dress_rich_glyph';
 import type { TPlacedCollider2d, TPlacedCollider3d, TSceneColliders } from '../../../gameobjects/particles/collide';
 import type { TDrawable } from '../../../gameobjects/types';
 import type { TTransform2d } from '../../../gameobjects/types/t_transform_2d';
@@ -899,7 +900,14 @@ export const collectDrawables = (
         }
         // Copied once it is known to be seen: a long list's rows out of sight make none. The same copy
         // the shape was noted with, when it is one too.
-        out.push(by === null ? drawable : tonedIn(drawable, by));
+        if (by === null) {
+            out.push(drawable);
+        } else {
+            const drawn = tonedIn(drawable, by);
+            // The words its marks colour take its box's shade and not the colour its UI gives its texts.
+            if ((drawable as { rich?: boolean }).rich === true) noteRichShade(drawn, tone);
+            out.push(drawn);
+        }
         cameraIndex.push(view);
         masks?.levels.push(here);
         pinnedOut?.push(pinned);

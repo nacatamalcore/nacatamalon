@@ -457,6 +457,10 @@ export type TTextComponent = {
     reveal?: number;
     /** How many of its characters are shown (see `TText.revealLetters`). Absent, all of them. */
     revealLetters?: number;
+    /** Whether the marks in what it says are read (see `TTextOptions.rich`). Absent, they are not. */
+    rich?: boolean;
+    /** The sheet its drawings come from, by asset key (see `TTextOptions.icons`). */
+    icons?: string;
     material?: TMaterialDoc;
     uniforms?: TUniformNumbers;
 };

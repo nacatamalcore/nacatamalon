@@ -1,6 +1,9 @@
 import { bitmapFontGlyphs } from '../loaders/bitmap_font/bitmap_font_glyphs';
 import { parsedFontOf } from '../loaders/font/font_glyphs';
 import { layoutText, layoutTextOf } from '../gameobjects/text/layout_text';
+import { layoutRichBitmap } from '../gameobjects/text/rich/layout_rich_text';
+import { richContentOf } from '../gameobjects/text/rich/rich_content';
+import { layoutRichOf } from '../gameobjects/text/expand_text';
 import { fontOf, styleOf } from '../gameobjects/text/text_wrap';
 import { layoutFontText } from '../gameobjects/text/layout_font_text';
 import { layoutOutlineText } from '../gameobjects/text/layout_outline_text';
@@ -62,19 +65,21 @@ const builtinGlyphs = new Map<string, Map<string, TBitmapFontGlyph>>();
 /**
  * A text on screen laid out with its own font and style, exactly as it is laid out to be drawn, so it
  * is right on the frame it is made. A font the engine carries is laid out before it has loaded: its
- * letters are worked out, not read from the file.
+ * letters are worked out, not read from the file. For a copy of a text, `owner` is the text itself, whose
+ * UI theme and game say what its marks mean.
  *
  * @internal
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const layoutOfText = (text: TText): TTextLayout => {
+export const layoutOfText = (text: TText, owner: TText = text): TTextLayout => {
     // Its own, or its UI theme's in place of the engine's default.
     const font = fontOf(text);
     // With the width a UI wraps it at, when it is in one.
     const style = styleOf(text);
+    const rich = text.rich === true;
     if (font.type === 'font') {
-        return layoutFontText(text.text, style, font);
+        return rich ? layoutRichOf(text, style, font, owner) : layoutFontText(text.text, style, font);
     }
     if (font.meta === null && isBuiltinFont(font.key)) {
         const meta = builtinFontMeta(font.key);
@@ -83,7 +88,10 @@ export const layoutOfText = (text: TText): TTextLayout => {
             glyphs = new Map(meta.chars.map((glyph) => [glyph.char, glyph]));
             builtinGlyphs.set(font.key, glyphs);
         }
-        return layoutTextOf(text, text.text, style, meta, glyphs);
+        return rich ? layoutRichBitmap(richContentOf(owner), style, meta, glyphs) : layoutTextOf(text, text.text, style, meta, glyphs);
+    }
+    if (rich) {
+        return layoutRichOf(text, style, font, owner);
     }
     return layoutTextOf(text, text.text, style, font.meta, bitmapFontGlyphs(font));
 };

@@ -144,6 +144,7 @@ export const parseUiThemeDoc = (raw: unknown): TUiThemeDoc => {
         }
         doc.fonts = fonts;
     }
+    if (typeof raw.icons === 'string' && raw.icons.trim() !== '') doc.icons = raw.icons.trim();
     if (isObject(raw.styles)) {
         const styles: Record<string, TUiThemeStyle> = {};
         for (const [name, value] of Object.entries(raw.styles)) {

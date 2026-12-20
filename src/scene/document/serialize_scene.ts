@@ -591,6 +591,7 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
     // The one a UI gives it is listed too: it names it by key, and a game built from the scene needs it.
     noteFont(text.font, writing);
     noteFont(fontOf(text), writing);
+    if (text.icons !== undefined) noteAsset(writing, { type: 'atlas', key: text.icons.key, src: text.icons.src });
     const place = writeFlatPlace(text.transform);
     return {
         type: 'text',
@@ -609,6 +610,8 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
         ...unless('zIndex', text.zIndex, undefined),
         ...(typeof text.reveal === 'number' && Number.isFinite(text.reveal) ? { reveal: text.reveal } : {}),
         ...(typeof text.revealLetters === 'number' && Number.isFinite(text.revealLetters) ? { revealLetters: text.revealLetters } : {}),
+        ...(text.rich === true ? { rich: true } : {}),
+        ...(text.icons !== undefined ? { icons: text.icons.key } : {}),
         ...(text.material !== undefined ? { material: writeMaterial(text.material as TSpriteMaterial, writing) } : {}),
         ...(text.uniforms !== undefined ? { uniforms: uniformsAsNumbers(text.uniforms, text.material?.uniformSig ?? null) } : {}),
     };

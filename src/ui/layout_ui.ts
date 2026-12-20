@@ -16,6 +16,8 @@ import type { TNineSlice } from '../gameobjects/nine_slice/types/t_nine_slice';
 import type { TShapeRect } from '../gameobjects/shapes/types/t_shapes';
 import { getActiveGame } from '../store/active_game';
 import { setTextWrap, styleOf, fontOf } from '../gameobjects/text/text_wrap';
+import { richContentOf } from '../gameobjects/text/rich/rich_content';
+import type { TTextLayout } from '../gameobjects/text/layout_text';
 import { forgetUiLook, styleUiRoot, uiLaidStyleOf, uiStyleStampOf } from './theme/style_ui';
 import { dropUiBindsOf, stepUiBinds } from './bind/ui_bind';
 import { dropUiListOf, stepUiLists } from './list/ui_list';
@@ -351,6 +353,8 @@ const feedBox = (box: TBox, into: Inputs): void => {
             into.feed(drawable.style.lineSpacing);
             into.feed(drawable.style.maxWidth);
             into.feed(drawable.style.align);
+            // What its marks say: icons that arrive, another control in use, another theme.
+            into.feed(drawable.rich === true ? richContentOf(drawable) : undefined);
             // A font that arrives measures for the first time: its `meta` is replaced when it loads,
             // and a font file is ready only once its status says so.
             into.feed(shown.meta);
@@ -392,6 +396,13 @@ const feedBox = (box: TBox, into: Inputs): void => {
     into.feed(null);
 };
 
+/**
+ * A text laid out at most `max` wide, whatever width it wraps at now: on a copy, with what its marks
+ * say read from the text itself.
+ */
+const laidWithin = (text: TText, max: number | undefined): TTextLayout =>
+    layoutOfText({ ...text, font: fontOf(text), style: { ...text.style, fontSize: themedSize(text), maxWidth: max } }, text);
+
 /** What a box's own text and pictures need, given at most a width. */
 const measureOf = (box: TBox): TUiLayoutNode['measure'] => {
     let any = false;
@@ -423,9 +434,9 @@ const contentSize = (box: TBox, maxWidth: number | undefined, drawn: boolean): {
                 const room = maxWidth === undefined || sx === 0 ? undefined : textRoom(maxWidth, sx);
                 const max = wrapWidthOf(drawable, room);
                 // As wide as its words when they fit: a limit is where they wrap, not how wide they are.
-                let laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: undefined } });
+                let laid = laidWithin(drawable, undefined);
                 if (max !== undefined && laid.width > max) {
-                    laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: max } });
+                    laid = laidWithin(drawable, max);
                 }
                 w = laid.width * sx;
                 h = laid.height * sy;
@@ -718,7 +729,7 @@ const drawnBoundsOf = (
         if (drawable.type === 'text') {
             const ax = Math.abs(sx);
             const max = wrapWidthOf(drawable, ax === 0 ? undefined : textRoom(innerWidth, ax));
-            const laid = layoutOfText({ ...drawable, font: fontOf(drawable), style: { ...drawable.style, fontSize: themedSize(drawable), maxWidth: max } });
+            const laid = laidWithin(drawable, max);
             w = laid.width;
             h = laid.height;
         } else {

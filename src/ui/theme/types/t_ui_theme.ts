@@ -169,6 +169,11 @@ export type TUiThemeDoc = {
     sizes?: Record<string, number>;
     /** Fonts by name, each a font's key (`'nacatamalon:square'`), used in its styles as `'$name'`. */
     fonts?: Record<string, string>;
+    /**
+     * The path of the `.atlas` its formatted texts (`rich`) take their drawings from: `[icon=coin]` by
+     * the name of its frame, and the control of `[action=jump]` by `key-space`, `pad-a`, `mouse-left`.
+     */
+    icons?: string;
     /** Its styles, by name. */
     styles?: Record<string, TUiThemeStyle>;
     /** The sounds of every UI that uses it. */

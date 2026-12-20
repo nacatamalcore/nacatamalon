@@ -1,4 +1,4 @@
-import { DEFAULT_FONT_ATLAS_SIZE, isMadeTexture, isMipmapped } from '../../loaders';
+import { DEFAULT_FONT_ATLAS_SIZE, isMipmapped } from '../../loaders';
 import type { TRuntimeStore } from '../../store';
 import type { TAssetEntry } from './types/t_asset_entry';
 import type { TBoxNode } from './types/t_scene_doc';
@@ -67,6 +67,7 @@ const TYPE_OF = new Map<string, readonly TAssetEntry['type'][]>([
     ['texture', ['texture']],
     ['emissiveTexture', ['texture']],
     ['atlas', ['atlas']],
+    ['icons', ['atlas']],
     ['font', ['font', 'bitmap-font']],
     ['audio', ['audio']],
     ['song', ['song']],

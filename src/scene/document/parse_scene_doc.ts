@@ -857,6 +857,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...optionalNumber(raw, 'zIndex'),
                 ...optionalNumber(raw, 'reveal'),
                 ...optionalNumber(raw, 'revealLetters'),
+                ...(raw.rich === true ? { rich: true } : {}),
+                ...(typeof raw.icons === 'string' && raw.icons !== '' ? { icons: raw.icons } : {}),
                 ...(material !== undefined ? { material } : {}),
                 ...(uniforms !== undefined ? { uniforms } : {}),
             };

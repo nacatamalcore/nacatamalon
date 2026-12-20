@@ -677,6 +677,9 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             label.id = component.id;
             if (component.reveal !== undefined) label.reveal = component.reveal;
             if (component.revealLetters !== undefined) label.revealLetters = component.revealLetters;
+            if (component.rich === true) label.rich = true;
+            const icons = component.icons === undefined ? undefined : found(assets.atlases, component.icons, 'text', src);
+            if (icons !== undefined) label.icons = icons;
             break;
         }
         case 'mesh': {

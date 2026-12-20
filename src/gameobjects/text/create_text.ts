@@ -4,7 +4,7 @@ import { getActiveBox, getActiveGame } from '../../store';
 import { createRecord } from '../create_record';
 import { listen } from '../../events/listen';
 import { builtinFontOf, isBuiltinFont } from './default_font';
-import type { TBitmapFont, TFont } from '../../loaders';
+import type { TBitmapFont, TFont, TLoadedAtlas } from '../../loaders';
 import type { TBox } from '../../box';
 import type { TRuntimeStore } from '../../store';
 import type { TText } from './types/t_text';
@@ -36,6 +36,20 @@ export const fontByKey = (store: TRuntimeStore, box: TBox, key: string): TBitmap
 };
 
 /**
+ * Finds a sheet of icons by the key it was loaded under. One that is not there throws, as a font does.
+ */
+const iconsByKey = (store: TRuntimeStore, key: string): TLoadedAtlas => {
+    const found = findAsset(store.get('assets').atlases, key);
+    if (found === undefined) {
+        throw new Error(
+            `[NacatamalOn] createText: no icons loaded under key '${key}'. ` +
+            `Did you forget useLoadAtlas({ src, key: '${key}' }) in an earlier scene?`,
+        );
+    }
+    return found;
+};
+
+/**
  * Writes something on screen with a bitmap font: a score, a title, a menu, "PRESS START".
  *
  * You get the text back and change it by changing its fields: `score.text = 'SCORE ' + points`
@@ -57,6 +71,8 @@ export const fontByKey = (store: TRuntimeStore, box: TBox, key: string): TBitmap
  *   centres a title on `x`.
  * - A lowercase letter the font does not have is drawn as its capital, since most arcade fonts only
  *   have capitals.
+ * - `rich: true` reads marks in what it says, for a word of another colour, letters that shake or a
+ *   drawing among the words: see `TTextOptions.rich`. Experimental.
  *
  * It moves with the camera and obeys `zIndex` and `useScreenSpace` like a sprite, and takes the same
  * pointer events (`onClick`, `onPointerOver`...), which fire anywhere inside the block.
@@ -96,7 +112,7 @@ export const createText = (options: TTextOptions): TText => {
         throw outsideSceneBody('createText');
     }
 
-    const text = createRecord('text', {
+    const text: TText = createRecord('text', {
         text: options.text,
         // Given none, the engine's own, so a text shows without a font to load first.
         font: options.font === undefined
@@ -117,6 +133,9 @@ export const createText = (options: TTextOptions): TText => {
         ...(options.blend !== undefined ? { blend: options.blend } : {}),
         destroyed: false,
     });
+    // Only on a text that has them: every other keeps the shape it always had.
+    if (options.rich === true) text.rich = true;
+    if (options.icons !== undefined) text.icons = typeof options.icons === 'string' ? iconsByKey(store, options.icons) : options.icons;
     if (options.tags !== undefined && options.tags.length > 0) Object.assign(text, { tags: [...options.tags] });
 
     box.drawables.push(text);
