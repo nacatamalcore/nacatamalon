@@ -62,4 +62,5 @@ export const gameOptionsFromProject = (settings: TProjectSettings): TGameOptions
         : { adapter: settings.actionsPersist === 'localStorage' ? localStorageAdapter() : indexedDbAdapter('nacatamalon') },
     post: settings.post,
     ...(settings.uiTheme !== undefined ? { uiTheme: settings.uiTheme } : {}),
+    ...(settings.languages !== undefined ? { languages: settings.languages } : {}),
 });

@@ -26,6 +26,8 @@ export type {
 export { parseSongDoc } from '../audio/synth';
 export { parseMotionDoc } from '../motion';
 export { parseMachineDoc } from '../machine';
+export { parseLanguageDoc } from '../language/parse_language';
+export type { TLanguageDoc, TLanguageFont, TLanguageForms } from '../language/types/t_language';
 export { parseUiThemeDoc } from '../ui/theme/parse_ui_theme';
 export type { TUiThemeDoc, TUiThemeStyle, TUiLook, TUiSound, TUiSounds, TUiToken } from '../ui/theme/types/t_ui_theme';
 export type {

@@ -2,6 +2,7 @@ import { createGameHandle } from './create_game_handle';
 import { previewListRows } from '../../scene/document/scene_from_doc';
 import { uiNoticesOf } from '../../ui/ui_notices';
 import { previewUiState, uiStyleNamesOf, uiStyleSourceOf } from '../../ui/theme/style_ui';
+import { currentLanguage, languagesOf, previewLanguage, replaceLanguageDoc, replaceLanguages, textOfKey } from '../../language/language_state';
 import { replaceUiThemeDoc } from '../../ui/theme/ui_theme';
 import { getAudioManager, startSoundLog } from '../../audio';
 import { loadHostScene } from '../../scene/load_host_scene';
@@ -162,6 +163,11 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         uiStyleSource: (box, key) => uiStyleSourceOf(box, key),
         uiStyleNames: (box) => uiStyleNamesOf(box),
         updateUiTheme: (src, doc) => replaceUiThemeDoc(store, src, doc),
+        updateLanguage: (src, doc) => replaceLanguageDoc(store, src, doc),
+        setLanguages: (options) => replaceLanguages(store, options),
+        previewLanguage: (code, longer = false) => previewLanguage(store, code, longer),
+        getLanguages: () => ({ current: currentLanguage(store), all: languagesOf(store) }),
+        textOfKey: (key, values) => textOfKey(store, key, values, false),
         setViewportLayers: (layers) => store.setState('viewport', { layers }),
         getViewportLayers: () => store.get('viewport').layers,
         capture: (options) => captureScreen(store, options),

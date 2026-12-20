@@ -461,6 +461,10 @@ export type TTextComponent = {
     rich?: boolean;
     /** The sheet its drawings come from, by asset key (see `TTextOptions.icons`). */
     icons?: string;
+    /** What it says, by its key in the `.lang` files (see `TTextOptions.textKey`); `text` is its sample. */
+    textKey?: string;
+    /** What fills the gaps of what its key says (see `TTextOptions.textValues`). */
+    textValues?: Record<string, string | number>;
     material?: TMaterialDoc;
     uniforms?: TUniformNumbers;
 };

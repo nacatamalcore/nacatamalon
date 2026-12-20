@@ -1,3 +1,4 @@
+import { cleanLanguageOptions } from '../language/language_state';
 import { cleanLayerNames } from '../physics/layer_names';
 import { normalizeActionMap } from '../input';
 import { normalizePostChain } from '../post/post_chain';
@@ -41,6 +42,12 @@ const pixelSnapOf = (value: unknown): TPixelSnap | undefined => {
         return 'off';
     }
     return value === 'screen' || value === 'game' || value === 'off' ? value : undefined;
+};
+
+/** The languages a file names, when it names any. */
+const languagesOf = (raw: unknown): Pick<TProjectSettings, 'languages'> => {
+    const languages = cleanLanguageOptions(raw);
+    return languages === null ? {} : { languages };
 };
 
 /**
@@ -128,5 +135,6 @@ export const parseProject = (value: unknown): TProjectSettings => {
         actionsPersist: asOneOf(raw.actionsPersist, ['none', 'localStorage', 'indexedDb'] as const, DEFAULT_PROJECT_SETTINGS.actionsPersist),
         post: normalizePostChain(raw.post),
         ...(typeof raw.uiTheme === 'string' && raw.uiTheme.trim() !== '' ? { uiTheme: raw.uiTheme.trim() } : {}),
+        ...languagesOf(raw.languages),
     };
 };

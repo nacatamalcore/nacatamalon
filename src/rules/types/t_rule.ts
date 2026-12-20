@@ -72,7 +72,8 @@ export type TRuleCondition =
  * - `say`: what the texts a box is laid out with say, given anew (not those a behaviour made on it,
  *   a waving title's letters). `{key}` in it is what came with the report the rule heard
  *   (`"{by} HITS IT OUT!"`; `{value}` when it came with one value), so the words can follow what
- *   happened. `color` (`'#f8d830'`) tints the one in front, the last: a shadow comes before it.
+ *   happened. `textKey` says what that key of the game's `.lang` files says instead, its gaps filled
+ *   with the same, in whatever language the game is in. `color` (`'#f8d830'`) tints the one in front, the last: a shadow comes before it.
  * - `sound`: a sound the box carries (a `sound`, `music` or `song` component) played, by its name
  *   (its file's or the component's id, as `soundOf` finds it), or the first it carries when empty;
  *   by its name, one of the boxes inside it too (a box of sounds, one a box, named by its sound or by
@@ -92,7 +93,7 @@ export type TRuleStep =
     | { do: 'destroy'; box: TRuleBox }
     | { do: 'show'; box: TRuleBox }
     | { do: 'hide'; box: TRuleBox }
-    | { do: 'say'; box: TRuleBox; text: string; color?: string }
+    | { do: 'say'; box: TRuleBox; text: string; textKey?: string; color?: string }
     | { do: 'sound'; box: TRuleBox; sound: string }
     | { do: 'store'; store: string; field: string; add?: number; set?: string | number | boolean }
     | { do: 'report'; report: string }

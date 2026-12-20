@@ -136,6 +136,7 @@ describe('the tools door', () => {
             // A sheet editor's: saving an atlas, starting one for an image, and drawing its cut over
             // the image. A game only reads one.
             'serializeAtlasDoc', 'emptyAtlasDoc', 'atlasDocFrames',
+            'serializeLanguageDoc', 'languageForms', 'languageTextGaps',
             // The same for maps and palettes, and a model's tree of pieces for bringing it in.
             'serializeTilemapDoc', 'serializeUiThemeDoc', 'emptyTilemapDoc', 'serializePaletteDoc', 'emptyPaletteDoc', 'readGltfNodes',
             // Where a store came from: an editor labels it, a game never asks.

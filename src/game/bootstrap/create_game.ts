@@ -2,6 +2,7 @@ import { createCanvas } from "../../DOM/create_canvas";
 import { storesRead } from '../../game_store/store_loads';
 import { STORES_READ_LIMIT } from '../../DEFAULTS';
 import { startGameSystems, stopGameSystems } from '../../game_systems/game_systems';
+import { startLanguages } from "../../language/language_state";
 import { teardownBox } from "../../box";
 import { createRenderer } from "../../render";
 import { installPostChain, normalizePostChain } from "../../post";
@@ -55,6 +56,19 @@ const logBanner = (backend: TRendererBackend): void => {
         'color:#888; font-size:12px;',
         `color:${backend === 'WEBGPU' ? '#8ee6a0' : '#e8a03c'}; font-size:12px; font-weight:bold;`,
     );
+};
+
+/** What the player's system speaks, the most liked first. */
+const systemLanguages = (): readonly string[] => {
+    const { languages, language } = globalThis.navigator ?? {};
+    return languages !== undefined && languages.length > 0 ? languages : typeof language === 'string' ? [language] : [];
+};
+
+/** Waits for something to settle, and no longer than `limit` milliseconds. */
+const withinTime = async (wait: Promise<void>, limit: number): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([wait, new Promise<void>((resolve) => { timer = setTimeout(resolve, limit); })]);
+    clearTimeout(timer);
 };
 
 /**
@@ -227,6 +241,9 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
             // The UIs' theme, asked for now so it has come by the time the first UI is laid out.
             const uiTheme = (cleanedOptions as TGameConfig).uiTheme;
             if (uiTheme !== undefined) giveUiTheme(runtime, uiTheme);
+            // The words of the language it opens in, asked for now and waited for before the first scene.
+            const languages = (cleanedOptions as TGameConfig).languages;
+            const words = languages === undefined ? null : startLanguages(runtime, languages, systemLanguages());
 
             // The object's keys are the names. The same door any later registration goes through.
             for (const [name, scene] of Object.entries(scenes)) {
@@ -318,7 +335,11 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
             if (reading !== null) {
                 await reading;
             }
-            // Destroyed while the splash or the stores were arriving: `destroy` has already taken down what there
+            // And its words, so the first scene says them from its first frame. Not for longer than that.
+            if (words !== null) {
+                await withinTime(words, STORES_READ_LIMIT);
+            }
+            // Destroyed while the splash, the words or the stores were arriving: `destroy` has already taken down what there
             // was, so nothing starts now in a game nobody will take down again, its systems least
             // of all, whose cleanups would never run.
             if (destroyRequested) {

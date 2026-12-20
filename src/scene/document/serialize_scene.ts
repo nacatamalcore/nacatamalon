@@ -1,6 +1,7 @@
 import { gameOfBox } from '../../box/box_game';
 import { buttonOf, focusScopeOf, isUiControlButton } from '../../ui/focus';
-import { fontOf } from '../../gameobjects/text/text_wrap';
+import { gameFontOf } from '../../gameobjects/text/text_wrap';
+import { authoredWords } from '../../language/keyed_texts';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
 import { parseUiBind, uiBindsOf } from '../../ui/bind/ui_bind';
@@ -590,14 +591,14 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
     // The engine's own fonts are not files: every game has them, so the scene names one and lists nothing.
     // The one a UI gives it is listed too: it names it by key, and a game built from the scene needs it.
     noteFont(text.font, writing);
-    noteFont(fontOf(text), writing);
+    noteFont(gameFontOf(text), writing);
     if (text.icons !== undefined) noteAsset(writing, { type: 'atlas', key: text.icons.key, src: text.icons.src });
     const place = writeFlatPlace(text.transform);
     return {
         type: 'text',
         id: text.id,
         ...(place !== undefined ? { transform: place } : {}),
-        text: text.text,
+        text: authoredWords(text),
         font: text.font.key,
         style: { ...text.style },
         tint: { ...text.tint },
@@ -612,6 +613,8 @@ const writeText = (text: TText, writing: TWriting): TComponentDoc => {
         ...(typeof text.revealLetters === 'number' && Number.isFinite(text.revealLetters) ? { revealLetters: text.revealLetters } : {}),
         ...(text.rich === true ? { rich: true } : {}),
         ...(text.icons !== undefined ? { icons: text.icons.key } : {}),
+        ...(text.textKey !== undefined && text.textKey !== '' ? { textKey: text.textKey } : {}),
+        ...(text.textKey !== undefined && text.textValues !== undefined && Object.keys(text.textValues).length > 0 ? { textValues: { ...text.textValues } } : {}),
         ...(text.material !== undefined ? { material: writeMaterial(text.material as TSpriteMaterial, writing) } : {}),
         ...(text.uniforms !== undefined ? { uniforms: uniformsAsNumbers(text.uniforms, text.material?.uniformSig ?? null) } : {}),
     };

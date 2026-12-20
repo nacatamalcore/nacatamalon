@@ -1,3 +1,4 @@
+import { cleanLanguageOptions } from '../../language/language_state';
 import { getColor } from '../../color';
 import { cleanLayerNames } from '../../physics/layer_names';
 import { DEFAULT_GAME_OPTIONS, MAX_STEP_RATE, MIN_STEP_RATE } from "../../DEFAULTS";
@@ -101,6 +102,8 @@ export const cleanGameOptions = (game_options: TGameOptions ) => {
         throw new Error(`[NacatamalOn] createGame: step must be 'display' or a number of steps a second from ${MIN_STEP_RATE} to ${MAX_STEP_RATE} (60, or 50 for PAL), got ${String(step)}.`);
     }
 
+    const languages = cleanLanguageOptions(game_options.languages);
+
     return {
         width,
         height,
@@ -127,6 +130,7 @@ export const cleanGameOptions = (game_options: TGameOptions ) => {
         debug,
         post,
         ...(typeof game_options.uiTheme === 'string' && game_options.uiTheme !== '' ? { uiTheme: game_options.uiTheme } : {}),
+        ...(languages !== null ? { languages } : {}),
         style,
         banner,
         splash,

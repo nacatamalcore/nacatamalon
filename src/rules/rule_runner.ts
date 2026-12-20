@@ -1,5 +1,7 @@
+import { giveKey } from '../language/keyed_texts';
+import type { TLanguageValues } from '../language/types/t_language';
 import type { TRuntimeStore } from '../store';
-import { ownTexts } from '../box/set_text';
+import { ownTexts, setText } from '../box/set_text';
 import { getColor } from '../color/get_color';
 import { playAttachment, soundOf } from '../audio/attachment_players';
 import { useTimer } from '../hooks/timer/use_timer';
@@ -85,6 +87,17 @@ const fillIn = (words: string, payload: unknown): string =>
         if (value === undefined || value === null) return whole;
         return typeof value === 'object' ? JSON.stringify(value) : String(value);
     });
+
+/** What came with a report, as what fills the gaps of a text with a key. */
+const valuesOf = (payload: unknown): TLanguageValues => {
+    const values: TLanguageValues = {};
+    const brought = typeof payload === 'object' && payload !== null ? Object.entries(payload) : [['value', payload]] as Array<[string, unknown]>;
+    for (const [name, value] of brought) {
+        if (typeof value === 'number' || typeof value === 'string') values[name] = value;
+        else if (typeof value === 'boolean') values[name] = String(value);
+    }
+    return values;
+};
 
 /**
  * Compares as a person reads it: numbers as numbers, and anything else as text for `==` and `!=`.
@@ -198,7 +211,12 @@ export const useRuleRunner = (self: TBox, _game: TRuntimeStore): TRuleRunner => 
                     return why;
                 }
                 const words = fillIn(todo.text, payload);
-                for (const label of texts) label.text = words;
+                if (todo.textKey !== undefined && todo.textKey !== '') {
+                    const values = valuesOf(payload);
+                    for (const label of texts) giveKey(label, todo.textKey, values, words);
+                } else {
+                    setText(box, words);
+                }
                 // The one in front: a shadow comes before it.
                 if (todo.color !== undefined) texts[texts.length - 1]!.tint = getColor(todo.color);
                 return null;

@@ -18,7 +18,7 @@ import type { TCanvasLimits } from '../../DOM/types/t_canvas_limits';
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export type TGameConfig = Required<Omit<TGameOptions, 'seed' | 'actionsPersist' | 'post' | 'uiTheme' | 'style' | 'background' | 'align' | 'smoothScaling' | keyof TCanvasLimits>> & Pick<TGameOptions, 'seed' | 'actionsPersist' | 'post' | 'uiTheme' | 'style' | 'align' | keyof TCanvasLimits> & {
+export type TGameConfig = Required<Omit<TGameOptions, 'seed' | 'actionsPersist' | 'post' | 'uiTheme' | 'languages' | 'style' | 'background' | 'align' | 'smoothScaling' | keyof TCanvasLimits>> & Pick<TGameOptions, 'seed' | 'actionsPersist' | 'post' | 'uiTheme' | 'languages' | 'style' | 'align' | keyof TCanvasLimits> & {
     /** Read as a colour once, whatever form it was given in. */
     background: TColor;
     /**

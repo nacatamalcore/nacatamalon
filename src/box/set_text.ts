@@ -1,3 +1,4 @@
+import { dropKey } from '../language/keyed_texts';
 import { documentComponentIds } from '../scene/document/built_from';
 import type { TBox } from './types/t_box';
 import type { TText } from '../gameobjects/text/types/t_text';
@@ -53,6 +54,10 @@ export const setText = (box: TBox, text: string): boolean => {
         }
         return false;
     }
-    for (const label of texts) label.text = text;
+    for (const label of texts) {
+        label.text = text;
+        // Words of its own from now on, whatever the language, also when they are the same ones.
+        dropKey(label);
+    }
     return true;
 };

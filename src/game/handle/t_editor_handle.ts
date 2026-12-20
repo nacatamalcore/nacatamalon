@@ -16,6 +16,7 @@ import type { TSoundLog } from '../../audio/sound_log';
 import type { TMotionDoc } from '../../motion/types/t_motion_doc';
 import type { TMachineDoc } from '../../machine/types/t_machine_doc';
 import type { TMotionPreview } from '../../motion/preview_motion';
+import type { TLanguageDoc, TLanguageOptions, TLanguageValues } from '../../language/types/t_language';
 import type { TUiThemeDoc } from '../../ui/theme/types/t_ui_theme';
 
 /**
@@ -159,6 +160,27 @@ export type TEditorHandle = TGameHandle & {
      * when the game has not loaded it.
      */
     updateUiTheme(src: string, doc: TUiThemeDoc): number;
+    /**
+     * Puts a `.lang` file's new document into the game as it runs: its texts say it on the next
+     * frame. Whether the game has that file.
+     */
+    updateLanguage(src: string, doc: TLanguageDoc): boolean;
+    /**
+     * Gives the game other languages as it runs (one added, another main one; `null` for none). Those
+     * that stay keep their words, and the game the one it is in when it is still there. Settles once
+     * what it needs has come.
+     */
+    setLanguages(options: TLanguageOptions | null): Promise<void>;
+    /**
+     * Shows the game in a language (`null` for its main one) without keeping it as the player's
+     * choice; with `longer`, its texts are made some four tenths longer, to see whether they fit.
+     * Whether it did, once its words and font have come.
+     */
+    previewLanguage(code: string | null, longer?: boolean): Promise<boolean>;
+    /** The languages of the game and the one it is in: an empty list in one with none. */
+    getLanguages(): { current: string; all: Array<{ code: string; name: string }> };
+    /** What a key says now with its gaps filled, or `undefined` when no language has it. */
+    textOfKey(key: string, values?: TLanguageValues): string | undefined;
     /**
      * Shows only these kinds of drawing on the screen, or all of them again with `null`. Nothing
      * leaves the scene: a hidden kind is simply not drawn, and comes back as it was. Like the

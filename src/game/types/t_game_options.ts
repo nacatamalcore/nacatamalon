@@ -4,6 +4,7 @@ import type { TCanvasScaling } from '../../DOM/types/t_canvas_scaling';
 import type { TCanvasKeep } from '../../DOM/types/t_canvas_keep';
 import type { TColorOption } from "../../color";
 import type { TRendererType } from '../../render';
+import type { TLanguageOptions } from '../../language/types/t_language';
 import type { TActionMap, TActionPersist } from '../../input';
 import type { TCanvasAlign } from '../../DOM/types/t_canvas_align';
 import type { TCanvasLimits } from '../../DOM/types/t_canvas_limits';
@@ -361,6 +362,12 @@ export type TGameOptions = {
      * own. Experimental, as `nacatamalon/ui` is.
      */
     uiTheme?: string;
+    /**
+     * The languages of the game, a `.lang` file each: `{ files: ['languages/en.lang',
+     * 'languages/es.lang'], main: 'en' }`. The first scene waits for the one it opens in. See
+     * `nacatamalon/language`. Experimental.
+     */
+    languages?: TLanguageOptions;
     /**
      * The style every scene is drawn in unless it asks for its own (`useRenderStyle`): how the models'
      * materials are drawn when they do not say, and the effects the game is seen through, after the

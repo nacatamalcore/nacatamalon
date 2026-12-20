@@ -54,5 +54,13 @@ export type TTextOptions = T2dOptions & {
      * Those not in it are looked for in its UI theme's. Only for a text with `rich` (experimental).
      */
     icons?: TLoadedAtlas | string;
+    /**
+     * What it says, by its key in the game's `.lang` files (`createGame({ languages })`), changing with
+     * the language: `textKey: 'menu.play'`. `text` is then what shows while no language has it.
+     * Experimental.
+     */
+    textKey?: string;
+    /** What fills the gaps of what its `textKey` says: `{ name: 'ANA', n: 3 }`. Experimental. */
+    textValues?: Record<string, string | number>;
 };
 

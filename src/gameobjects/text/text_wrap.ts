@@ -1,6 +1,7 @@
 import type { TText } from './types/t_text';
 import type { TTextStyle } from './types/t_text_style';
 import { standingInFor } from '../../box/drawable_owner';
+import { languageFontOf } from '../../language/language_fonts';
 import { ARCADE_FONT } from './fonts/arcade_font';
 import type { TColorOption } from '../../color';
 import type { TLoadedAtlas } from '../../loaders';
@@ -119,11 +120,18 @@ export const styleOf = (text: TText): TTextStyle => {
 
 /**
  * The font a text is drawn and measured in: its own, or its UI theme's when its own is the engine's
- * default font.
+ * default font; and in place of either, the one the language the game is in has for it.
  *
  * @internal
  */
-export const fontOf = (text: TText): TText['font'] => {
+export const fontOf = (text: TText): TText['font'] => languageFontOf(text, gameFontOf(text));
+
+/**
+ * The font a text is in whatever the language: its own, or its UI theme's.
+ *
+ * @internal
+ */
+export const gameFontOf = (text: TText): TText['font'] => {
     if (count === 0 || text.font.key !== ARCADE_FONT.key) return text.font;
     const themed = (wraps.get(text) ?? wraps.get(standingInFor(text) as TText))?.font;
     return themed ?? text.font;

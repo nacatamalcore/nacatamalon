@@ -32,6 +32,7 @@ const DOORS = {
     'nacatamalon/speech': 'speech/index.ts',
     'nacatamalon/net': 'net/index.ts',
     'nacatamalon/ui': 'ui/index.ts',
+    'nacatamalon/language': 'language/index.ts',
 };
 
 const OPTIONS: ts.CompilerOptions = {

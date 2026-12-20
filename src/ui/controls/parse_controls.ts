@@ -56,6 +56,10 @@ export const parseSelectorOptions = (raw: Record<string, unknown>): TSelectorOpt
         ? raw.choices.split(',').map((choice) => choice.trim()).filter((choice) => choice !== '')
         : Array.isArray(raw.choices) ? raw.choices.filter((choice): choice is string => typeof choice === 'string') : [];
     const options: TSelectorOptions = { choices };
+    // In the order of the choices: an empty one is a choice with no key.
+    const keys = typeof raw.choiceKeys === 'string' ? raw.choiceKeys.split(',').map((key) => key.trim())
+        : Array.isArray(raw.choiceKeys) ? raw.choiceKeys.map((key) => (typeof key === 'string' ? key.trim() : '')) : [];
+    if (keys.some((key) => key !== '')) options.choiceKeys = keys;
     const index = numberOf(raw.index);
     // Signed, as code gives it: -1 is the last, wrapped or held by the control as its `wrap` says.
     if (index !== undefined) options.index = Math.round(index);

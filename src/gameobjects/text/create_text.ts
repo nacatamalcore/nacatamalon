@@ -10,6 +10,7 @@ import type { TRuntimeStore } from '../../store';
 import type { TText } from './types/t_text';
 import type { TTextOptions } from './types/t_text_options';
 import { findAsset } from '../../loaders/asset_key';
+import { followKey } from '../../language/keyed_texts';
 import { outsideSceneBody } from '../../utils/outside_scene_body';
 
 /**
@@ -73,6 +74,8 @@ const iconsByKey = (store: TRuntimeStore, key: string): TLoadedAtlas => {
  *   have capitals.
  * - `rich: true` reads marks in what it says, for a word of another colour, letters that shake or a
  *   drawing among the words: see `TTextOptions.rich`. Experimental.
+ * - `textKey: 'menu.play'` says what that key says in the language the game is in: see
+ *   `nacatamalon/language`. Experimental.
  *
  * It moves with the camera and obeys `zIndex` and `useScreenSpace` like a sprite, and takes the same
  * pointer events (`onClick`, `onPointerOver`...), which fire anywhere inside the block.
@@ -143,6 +146,12 @@ export const createText = (options: TTextOptions): TText => {
 
     // Its events stay out of the record, as a sprite's do.
     listen(text, options);
+
+    if (options.textKey !== undefined && options.textKey !== '') {
+        text.textKey = options.textKey;
+        if (options.textValues !== undefined) text.textValues = options.textValues;
+        followKey(store, text);
+    }
 
     return text;
 };

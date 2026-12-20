@@ -1,3 +1,4 @@
+import { dropKeyedTextsOf, stepKeyedTexts } from '../language/keyed_texts';
 import { noteUiMoves, stepUiMoves } from './ui_flip';
 import type { TBox } from '../box/types/t_box';
 import type { TRuntimeStore } from '../store';
@@ -98,6 +99,7 @@ export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
         dropUiControlOf(store, box);
         dropUiBindsOf(box);
         dropUiListOf(box);
+        dropKeyedTextsOf(store, box);
         forgetUiLook(box);
         for (const child of box.children) walk(child);
     };
@@ -1774,6 +1776,8 @@ export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 
     stepUiLists(store);
     // Bindings whose store was made since the last frame start showing it now: any box, UI or not.
     stepUiBinds(store);
+    // What each text with a key says, in the language the game is in: any box, UI or not.
+    stepKeyedTexts(store);
     // And the numbers they brought a control (a bar's value), before it is drawn.
     stepUiControls(store);
     const own = uiBoxesOf.get(store);

@@ -1,3 +1,4 @@
+import { textOfKey } from '../../language/language_state';
 import type { TBox } from '../../box/types/t_box';
 import { disposeDrawable } from '../../destroy/dispose_drawable';
 import type { TColor } from '../../color';
@@ -165,7 +166,10 @@ const showChoice = (control: Extract<TControl, { kind: 'selector' }>, store: TRu
     // A scene only shown keeps the words it was written with.
     if (isShownOnlyBox(store, control.box)) return;
     const { options } = control;
-    const choice = options.choices[onSelector(options, finite(options.index, 0))] ?? '';
+    const at = onSelector(options, finite(options.index, 0));
+    const key = options.choiceKeys?.[at];
+    const said = key === undefined || key === '' ? undefined : textOfKey(store, key, undefined, ownTexts(control.box)[0]?.rich === true);
+    const choice = said ?? options.choices[at] ?? '';
     const words = options.arrows === false ? choice : `◀ ${choice} ▶`;
     if (lastWords.get(control) === words) return;
     // Its text not made yet (a text component after it): written once it is, without a warning.

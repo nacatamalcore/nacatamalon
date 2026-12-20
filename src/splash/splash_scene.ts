@@ -10,6 +10,7 @@ import { useTween } from '../hooks/tween/use_tween';
 import { useUpdate } from '../hooks/loop/use_update';
 import { easeOutBack } from '../math/easing/functions/ease_out_back';
 import { easeOutCubic } from '../math/easing/functions/ease_out_cubic';
+import { keepOwnFont } from '../language/language_fonts';
 import { createScene } from '../scene/create_scene';
 import type { TScene } from '../scene';
 import { SPLASH_MARK, SPLASH_MARK_HEIGHT, SPLASH_MARK_WIDTH } from './splash_mark';
@@ -236,6 +237,8 @@ export const createSplashScene = (canvas: HTMLCanvasElement, exit: TSplashExit):
         },
         zIndex: 3,
     });
+    // The engine's name is laid out by its own font's letters, whatever font the game's language puts.
+    for (const text of [madeWith, nacatamal, on]) keepOwnFont(text);
 
     if (!still) {
         tween({

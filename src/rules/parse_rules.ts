@@ -87,7 +87,7 @@ export const parseStep = (raw: unknown): TRuleStep | null => {
             return text(step.box) ? { do: step.do, box: step.box } : null;
         case 'say':
             return text(step.box) && text(step.text)
-                ? { do: 'say', box: step.box, text: step.text, ...(text(step.color) && step.color !== '' ? { color: step.color } : {}) }
+                ? { do: 'say', box: step.box, text: step.text, ...(text(step.textKey) && step.textKey !== '' ? { textKey: step.textKey } : {}), ...(text(step.color) && step.color !== '' ? { color: step.color } : {}) }
                 : null;
         case 'sound':
             return text(step.box) && text(step.sound) ? { do: 'sound', box: step.box, sound: step.sound } : null;

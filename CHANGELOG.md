@@ -25,6 +25,15 @@ releases are in [changelog/](./changelog/), one file each.
   to a place, at once or over a time, and `scrollUiToShow` brings a box inside one into view. In a
   column, a box of its own height never shrinks below what it holds. `getUiRect(box)` is where it
   went. Scene documents write it as a `ui` component.
+- **Languages** (`nacatamalon/language`, experimental): a game says its words in the language it is
+  in, and changes as it runs. `createGame({ languages: { files: ['languages/en.lang',
+  'languages/es.lang'] } })` gives them, a `.lang` file each with the words by key, and the game opens
+  in the player's last choice, their system's language or the main one. A text says a key with
+  `textKey` (in `createText`, in a scene document, `setTextKey` as it runs), with gaps by name
+  (`'{name} has won'`) and forms by number as each language counts (`{ "one": "{n} coin", "other":
+  "{n} coins" }`); so do a binding (`format.textKey`), a selector's choices (`choiceKeys`) and a rule's
+  `say`. A language can name its font and how it writes numbers, and a text it lacks is said in the main
+  one. `useLanguage()` is the one it is in, the ones there are, `set` and `t`.
 - **Buttons and the focus** (`nacatamalon/ui`, experimental): `useButton` makes a box a button pressed
   by a click and by `ui-accept`, with `disabled`, `toggle`/`selected`, `focusable`, named neighbours
   and an engine-drawn focus frame; the keys, the d-pad and the stick move the focus to the nearest

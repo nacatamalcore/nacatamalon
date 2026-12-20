@@ -1,3 +1,4 @@
+import type { TLanguageOptions } from '../../language/types/t_language';
 import type { TColor } from '../../color';
 import type { TCanvasKeep } from '../../DOM/types/t_canvas_keep';
 import type { TCanvasScaling } from '../../DOM/types/t_canvas_scaling';
@@ -148,6 +149,11 @@ export type TProjectSettings = {
      * `TGameOptions.uiTheme`.
      */
     uiTheme?: string;
+    /**
+     * The game's languages, a `.lang` file each, and the main one. Absent: none. See
+     * `TGameOptions.languages`.
+     */
+    languages?: TLanguageOptions;
     /**
      * Which scene the game starts on, by name. Empty means nobody has decided yet: better than
      * quietly starting whichever sorts first, which is impossible to debug later.

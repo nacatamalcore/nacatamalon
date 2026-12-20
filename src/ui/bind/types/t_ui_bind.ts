@@ -34,6 +34,13 @@ export type TUiBindFormat = {
     percent?: boolean;
     /** Written as minutes and seconds (`'mm:ss'`), from seconds. */
     time?: 'mm:ss';
+    /**
+     * A key of the game's `.lang` files it is said with, in the language the game is in: the field
+     * fills its gap `{n}` (or `{value}`), and chooses its form when it is a number
+     * (`'hud.coins'`: `{ "one": "{n} coin", "other": "{n} coins" }`). `{value}` in the key itself is the
+     * field, for names kept by key: `'items.{value}'`.
+     */
+    textKey?: string;
 };
 
 /**

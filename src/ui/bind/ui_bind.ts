@@ -9,6 +9,8 @@ import { sceneOnly } from '../../game_systems/game_systems';
 import { documentComponentIds } from '../../scene/document/built_from';
 import type { TSprite } from '../../gameobjects/sprite/types/t_sprite';
 import { buttonOf } from '../focus';
+import { languageRevision, numbersNow, textOfKey } from '../../language/language_state';
+import { numberInWords } from '../../language/fill_text';
 import { uiRowOf } from '../list/ui_rows';
 import type { TUiRow } from '../list/ui_rows';
 import { uiTextureFor } from '../ui_texture';
@@ -48,6 +50,7 @@ export const parseUiBind = (raw: Record<string, unknown>): TUiBindOptions | null
         if (decimals !== undefined && decimals >= 0) format.decimals = Math.min(10, Math.round(decimals));
         if (raw.format.percent === true) format.percent = true;
         if (raw.format.time === 'mm:ss') format.time = 'mm:ss';
+        if (typeof raw.format.textKey === 'string' && raw.format.textKey.trim() !== '') format.textKey = raw.format.textKey.trim();
         if (Object.keys(format).length > 0) bind.format = format;
     }
     if (isObject(raw.when) && OPS.includes(raw.when.op as TUiBindWhen['op'])) {
@@ -64,7 +67,8 @@ export const parseUiBind = (raw: Record<string, unknown>): TUiBindOptions | null
  *
  * @internal
  */
-export const formatUiValue = (value: unknown, format: TUiBindFormat | undefined): string => {
+export const formatUiValue = (value: unknown, format: TUiBindFormat | undefined, store?: TRuntimeStore, rich = false): string => {
+    const numbers = store === undefined ? undefined : numbersNow(store);
     let words: string;
     if (typeof value === 'number' && Number.isFinite(value)) {
         if (format?.time === 'mm:ss') {
@@ -78,10 +82,17 @@ export const formatUiValue = (value: unknown, format: TUiBindFormat | undefined)
                 const [whole, part] = body.split('.');
                 body = whole.padStart(format.digits, '0') + (part === undefined ? '' : `.${part}`);
             }
-            words = `${negative ? '-' : ''}${body}${format?.percent === true ? '%' : ''}`;
+            // With zeros before, it is a counter's and not a number read: no marks between its thousands.
+            const written = numberInWords(number, format?.digits !== undefined && numbers !== undefined ? { decimal: numbers.decimal } : numbers, body);
+            words = `${negative ? '-' : ''}${written}${format?.percent === true ? '%' : ''}`;
         }
     } else {
         words = value === undefined || value === null ? '' : String(value);
+    }
+    if (format?.textKey !== undefined && store !== undefined) {
+        const given = typeof value === 'number' ? value : words;
+        const key = format.textKey.replaceAll('{value}', String(value ?? ''));
+        words = textOfKey(store, key, { n: given, value: given }, rich, { n: words, value: words }) ?? words;
     }
     return `${format?.prefix ?? ''}${words}${format?.suffix ?? ''}`;
 };
@@ -136,6 +147,12 @@ const unshown = new WeakMap<TRuntimeStore, Set<TBind>>();
 
 /** The `selected` bindings of each game, both ways (no `when`): looked at for a toggle pressed. */
 const toggles = new WeakMap<TRuntimeStore, Set<TBind>>();
+
+/**
+ * The `text` bindings of each game, which write again when its language changes, and the revision of
+ * its language they last wrote in.
+ */
+const worded = new WeakMap<TRuntimeStore, { binds: Set<TBind>; revision: number }>();
 
 /** The numbers bindings gave a box: a control's `value` and `max`. */
 const numbers = new WeakMap<TBox, TBoundNumbers>();
@@ -220,7 +237,7 @@ const showOn = (bind: TBind, value: unknown): boolean => {
         case 'text':
             // Its text not made yet (a text component after it): written once it is.
             if (ownTexts(box).length === 0) return false;
-            return setText(box, formatUiValue(value, options.format));
+            return setText(box, formatUiValue(value, options.format, bind.game, ownTexts(box)[0]!.rich === true));
         case 'visible':
             box.visible = says(value, options.when);
             return true;
@@ -308,12 +325,18 @@ export const attachUiBind = (store: TRuntimeStore, box: TBox, options: TUiBindOp
         waiting.get(store)?.delete(bind);
         unshown.get(store)?.delete(bind);
         toggles.get(store)?.delete(bind);
+        worded.get(store)?.binds.delete(bind);
         const kept = bindsOfBox.get(box);
         if (kept !== undefined) bindsOfBox.set(box, kept.filter((other) => other !== bind));
     };
     box.cleanups.push(stop);
     // In a scene only shown, only in a row an editor shows it with, which is none of the scene's.
     if (store.get('world').buildScripts === 'attach' && !(options.from === 'row' && uiRowOf(box) !== null)) return stop;
+    if (options.to === 'text') {
+        const texts = worded.get(store) ?? { binds: new Set(), revision: languageRevision(store) };
+        texts.binds.add(bind);
+        worded.set(store, texts);
+    }
     if (options.to === 'selected' && options.when === undefined) {
         const set = toggles.get(store) ?? new Set();
         set.add(bind);
@@ -340,6 +363,7 @@ export const dropUiBindsOf = (box: TBox): void => {
         waiting.get(bind.game)?.delete(bind);
         unshown.get(bind.game)?.delete(bind);
         toggles.get(bind.game)?.delete(bind);
+        worded.get(bind.game)?.binds.delete(bind);
     }
 };
 
@@ -357,6 +381,14 @@ export const stepUiBinds = (store: TRuntimeStore): void => {
             } else if (listen(bind)) {
                 set.delete(bind);
             }
+        }
+    }
+    // Another language since: every text bound to a field says it in that one.
+    const texts = worded.get(store);
+    if (texts !== undefined && texts.revision !== languageRevision(store)) {
+        texts.revision = languageRevision(store);
+        for (const bind of texts.binds) {
+            if (!bind.box.destroyed && bind.stop !== null) show(bind, valueNow(bind));
         }
     }
     // A toggle the player pressed since: whether it is on, into its field.

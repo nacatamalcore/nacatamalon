@@ -661,6 +661,8 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             const label = createText({
                 ...(component.transform !== undefined ? { transform: component.transform } : {}),
                 text: component.text,
+                ...(component.textKey !== undefined ? { textKey: component.textKey } : {}),
+                ...(component.textValues !== undefined ? { textValues: { ...component.textValues } } : {}),
                 font: own ? component.font : font,
                 style: component.style,
                 tint: component.tint,

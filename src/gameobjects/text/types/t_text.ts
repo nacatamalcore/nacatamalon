@@ -100,6 +100,17 @@ export type TText = {
      */
     icons?: TLoadedAtlas;
     /**
+     * What it says, by its key in the game's `.lang` files: `text` is written from it, in the language
+     * the game is in. Can be changed at any time on a text that has one (`setTextKey` gives one);
+     * writing `text` takes it away. Experimental.
+     */
+    textKey?: string;
+    /**
+     * What fills the gaps of what its `textKey` says: `{ name: 'ANA', n: 3 }`. Can be changed, or any
+     * value in it, at any time. Experimental.
+     */
+    textValues?: Record<string, string | number>;
+    /**
      * An effect of its own, from `createMaterial`. Omitted is the built-in shader.
      *
      * It is carried by every letter, and every letter carries the **same** one, so a title with an

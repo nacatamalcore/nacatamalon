@@ -1,3 +1,4 @@
+import { languageLoads, startLanguages } from '../language/language_state';
 import { noteFoundByName, teardownBox } from '../box';
 import { startGameSystems, stopGameSystems } from '../game_systems/game_systems';
 import { boxRegion, boxesIn } from '../capture/photo_boxes';
@@ -128,6 +129,8 @@ export const createHeadlessGame = (options: THeadlessGameOptions): THeadlessGame
     }
     // The UIs' theme, as a game in a page gives it: before any scene.
     if (config.uiTheme !== undefined) giveUiTheme(store, config.uiTheme);
+    // Its words, in the main language: no player opened it. They come a moment later, as any file.
+    if (config.languages !== undefined) void startLanguages(store, config.languages, null);
     for (const [name, scene] of Object.entries(scenes)) {
         registerScene(store, name, scene);
     }
@@ -299,6 +302,7 @@ export const createHeadlessGame = (options: THeadlessGameOptions): THeadlessGame
             const loading = () => [
                 ...scenesNow().flatMap((scene) => scene.loads),
                 ...loadedUiThemes(store).values(),
+                ...languageLoads(store),
                 ...store.get('assets').textures.values(),
             ].filter((load) => load.status === 'loading');
             // The files, and the work a scene started without waiting for it (a physics world

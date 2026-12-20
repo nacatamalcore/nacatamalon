@@ -88,6 +88,14 @@ const pivotOf = (value: unknown): { pivot?: { x: number; y: number; z: number } 
     return raw === null ? {} : { pivot: { x: asNumber(raw.x, 0), y: asNumber(raw.y, 0), z: asNumber(raw.z, 0) } };
 };
 
+/** What fills the gaps of a text with a key: only what is words or a number. */
+const parseTextValues = (raw: unknown): { textValues?: Record<string, string | number> } => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+    const kept = Object.entries(raw).filter((entry): entry is [string, string | number] =>
+        typeof entry[1] === 'string' || (typeof entry[1] === 'number' && Number.isFinite(entry[1])));
+    return kept.length === 0 ? {} : { textValues: Object.fromEntries(kept) };
+};
+
 const parseTransform2d = (value: unknown): TTransform2d | undefined => {
     const raw = asRecord(value);
     if (raw === null) {
@@ -859,6 +867,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...optionalNumber(raw, 'revealLetters'),
                 ...(raw.rich === true ? { rich: true } : {}),
                 ...(typeof raw.icons === 'string' && raw.icons !== '' ? { icons: raw.icons } : {}),
+                ...(typeof raw.textKey === 'string' && raw.textKey.trim() !== '' ? { textKey: raw.textKey.trim() } : {}),
+                ...parseTextValues(raw.textValues),
                 ...(material !== undefined ? { material } : {}),
                 ...(uniforms !== undefined ? { uniforms } : {}),
             };

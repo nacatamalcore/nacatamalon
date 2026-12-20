@@ -112,6 +112,12 @@ export type TSliderHandle = {
 export type TSelectorOptions = {
     /** What it chooses from, as words. */
     choices: string[];
+    /**
+     * What each choice says, by its key in the game's `.lang` files, in the same order: shown in the
+     * language the game is in, while `choices` go on being what the game is told. A choice without
+     * one shows its own words.
+     */
+    choiceKeys?: string[];
     /** The one it shows. Default `0`. */
     index?: number;
     /** Whether going past the last comes back to the first. Default `true`. */
