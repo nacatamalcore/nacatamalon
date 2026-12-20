@@ -54,4 +54,9 @@ export type TLoadedPack = {
      * The input actions its scripts read, with the bindings they came with.
      */
     actions: TActionMap;
+    /**
+     * The stores it brings, by key: the `.store` files it carries, made when it lands (or laid over
+     * one declared only in code), unless a file of the game's already shaped one by that name.
+     */
+    stores: string[];
 };

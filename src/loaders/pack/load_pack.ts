@@ -2,6 +2,10 @@ import { bumpVersion } from '../../store/record_version';
 import { parseSceneDoc } from '../../scene/document/parse_scene_doc';
 import { normalizeActionMap } from '../../input';
 import { resolveAssetPath } from '../resolve_asset_path';
+import { applyStoreDocs } from '../../game_store/document/apply_store_docs';
+import { parseStoreDoc } from '../../game_store/document/parse_store_doc';
+import { getGameStore, hasStoreFile, storeLoads } from '../../game_store/store_registry';
+import type { TStoreDoc } from '../../game_store/document/t_store_doc';
 import type { TBoxNode, TSceneDoc } from '../../scene/document/types/t_scene_doc';
 import type { TRuntimeStore } from '../../store';
 import type { TLoadedPack } from './types/t_loaded_pack';
@@ -86,14 +90,93 @@ const placeInPack = (pack: TLoadedPack, doc: TSceneDoc): TSceneDoc => {
 };
 
 /**
+ * Which pack made each store a pack brought: the store itself, and the pack's name (its folder, for
+ * a pack whose manifest names none, so two such packs are never taken for one).
+ *
+ * Stores outlive a run, so a game played again, or a second game on the page, finds the store the
+ * pack made the first time: that one is the pack's own and is left as it is, with its state. Kept by
+ * the store and not by its name, so once the stores are cleared (another project opened) one the game
+ * makes under the same name is the game's, and the game's wins.
+ */
+const madeByPack = new WeakMap<object, string>();
+
+/**
+ * Makes the stores a pack carries, the way a project's own `.store` files are made at start-up, and
+ * waits for what each of them saved.
+ *
+ * A store is shared by the whole game and found by its name:
+ * - one nobody has is made from the pack's file;
+ * - one this pack made before (a game played again) is left as it is, with its state;
+ * - one declared only in code, with no file laid over it yet, gets the pack's file on top, the way a
+ *   project's file goes over its code: the pack's own scripts declaring the store their file
+ *   describes is the ordinary case. Whose code declared it cannot be told, so it is said, in case
+ *   it was the game's;
+ * - one a file already shaped (the game's, or another pack's) is never changed, and the pack is told.
+ *
+ * A file that cannot be read is left out with a warning, and the rest still arrive. Nothing is made
+ * once `gone` says the game has ended while the files were being read.
+ */
+const bringStores = async (pack: TLoadedPack, files: readonly string[], gone: () => boolean): Promise<void> => {
+    const docs: TStoreDoc[] = [];
+    for (const file of files.filter((path) => path.endsWith('.store'))) {
+        try {
+            const answer = await fetch(`${pack.src}${file}`);
+            if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+            const doc = parseStoreDoc(await answer.json(), `${pack.src}${file}`);
+            // A file with no key of its own is named by its file, as a project names it.
+            docs.push(doc.key !== '' ? doc : { ...doc, key: file.slice(file.lastIndexOf('/') + 1, -'.store'.length) });
+        } catch (error: unknown) {
+            console.warn(`[NacatamalOn] useLoadPack: the store '${file}' of '${pack.src}' could not be read. It is left out.`, error);
+        }
+    }
+
+    if (gone()) {
+        return;
+    }
+    const owner = pack.name !== '' ? pack.name : pack.src;
+    const fresh: TStoreDoc[] = [];
+    // A save another game on the page is still reading for a store this pack made: waited for too.
+    const reading: Promise<unknown>[] = [];
+    for (const doc of docs) {
+        if (pack.stores.includes(doc.key)) {
+            console.warn(`[NacatamalOn] useLoadPack: '${pack.src}' carries the store '${doc.key}' twice. The first file is used.`);
+            continue;
+        }
+        pack.stores.push(doc.key);
+        const existing = getGameStore(doc.key);
+        if (existing === null) {
+            fresh.push(doc);
+        } else if (madeByPack.get(existing) === owner) {
+            // Its own, from before: kept as it is, once whatever it saved has been read.
+            const load = storeLoads.get(existing);
+            if (load !== undefined) reading.push(load);
+        } else if (!hasStoreFile(doc.key)) {
+            fresh.push(doc);
+            console.warn(`[NacatamalOn] useLoadPack: '${pack.src}' brings the store '${doc.key}', which code had already declared, so its file is laid over it, as a project's file goes over its code: the file's values replace the store's, become what it resets to, and what it saved is loaded. If that store is the game's own and not the pack's, rename one of them.`);
+        } else {
+            console.warn(`[NacatamalOn] useLoadPack: '${pack.src}' brings the store '${doc.key}', and the game already has one by that name. A store is shared by the whole game, so the game's is kept and the pack's file is not laid over it.`);
+        }
+    }
+    if (fresh.length > 0) {
+        const saved = applyStoreDocs(fresh);
+        for (const doc of fresh) {
+            const made = getGameStore(doc.key);
+            if (made !== null) madeByPack.set(made, owner);
+        }
+        reading.push(saved);
+    }
+    await Promise.allSettled(reading);
+};
+
+/**
  * A string list out of whatever the manifest holds there.
  */
 const names = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [];
 
 /**
- * Fetches a pack's manifest and the documents it offers, finds their paths in its folder, and adds the
- * input actions it needs to the game.
+ * Fetches a pack's manifest and the documents it offers, finds their paths in its folder, makes the
+ * stores it carries, and adds the input actions it needs to the game.
  *
  * A box file keeps its box as the only child of a container root (the layout the editor saves), so
  * that child is what is kept: it is the thing a copy is made of.
@@ -101,6 +184,10 @@ const names = (value: unknown): string[] =>
  * The actions the pack's scripts read are **added** to the game's map when the game lacks them, with
  * the bindings they came with. An action the game already has is never changed: the game's own
  * controls win.
+ *
+ * The stores it carries (its `.store` files) are made the way a project's own are at start-up, and the
+ * pack is ready only once what they saved has loaded. A store a file of the game's already shaped is
+ * never changed; one declared only in code gets the pack's file on top.
  *
  * Never rejects. A pack that is missing or unreadable ends as `'error'` with a warning, and every copy
  * waiting on it stays empty. A document it offers that cannot be read is left out with its own warning,
@@ -161,6 +248,13 @@ export const loadPack = async (store: TRuntimeStore, pack: TLoadedPack): Promise
             if (doc !== null) pack.scenes[name] = doc;
         }
         pack.exports = { boxes: Object.keys(pack.boxes), scenes: Object.keys(pack.scenes) };
+
+        if (store.get('loop').destroyed) {
+            return;
+        }
+
+        // Before it is ready, so what `createPack` builds finds its stores, with what they saved.
+        await bringStores(pack, files, () => store.get('loop').destroyed);
 
         if (store.get('loop').destroyed) {
             return;

@@ -22,4 +22,5 @@ export const newPack = (src: string, key: string): TLoadedPack => markWatchable(
     boxes: {},
     scenes: {},
     actions: [],
+    stores: [],
 });

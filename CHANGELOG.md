@@ -85,6 +85,11 @@ releases are in [changelog/](./changelog/), one file each.
   picture, and the list tells which row was pressed (`onPress`, the report `row-press`). Scene
   documents write it as a `list` component, whose first box is what every row is made of.
 - **Lists in a `.store` file**: a field of type `list`, with typed `columns` and the rows it starts with.
+- **A pack brings its stores**: `useLoadPack` makes the stores a pack carries (its `.store` files) when
+  it lands, with what they saved, before anything of it is placed, so a game no longer calls
+  `applyStoreDocs` on them itself. A store a file of the game's already shaped is never changed; one
+  declared only in code gets the pack's file on top, as a project's does, and both are said.
+  `pack.stores` lists their keys.
 
 ### Changed
 

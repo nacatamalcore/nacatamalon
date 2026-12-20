@@ -7,6 +7,7 @@ import { useReport } from '../src/hooks/events/use_report';
 import { whenLoaded } from '../src/loaders/track_load';
 import { clearScripts, registerScript } from '../src/scripts/script_registry';
 import { createTestGame, startTestScene } from './helpers/test_game';
+import { applyStoreDocs, clearGameStores, createGameStore, getGameStore, parseStoreDoc } from '../src/game_store';
 import type { TLoadedPack } from '../src/loaders/pack';
 import type { TBox } from '../src/box';
 
@@ -181,6 +182,128 @@ describe('useLoadPack', () => {
         const { defs } = store.get('input').actions;
         expect(defs.map((d) => d.name)).toEqual(['jump', 'talk']);
         expect(defs.find((d) => d.name === 'jump')!.bindings).toEqual([{ type: 'key', key: ' ' }]);
+    });
+
+    describe('the stores it carries', () => {
+        const wallet = { format: 'nacatamalon-store', version: 2, key: 'wallet', fields: [{ name: 'coins', type: 'number', value: 5 }] };
+        /**
+         * The signs pack carrying store files, beside what it already carries.
+         */
+        const withStores = (files: Record<string, unknown>): Record<string, unknown> => ({
+            ...SIGNS,
+            ...files,
+            'pack.json': { ...SIGNS['pack.json'], files: [...SIGNS['pack.json'].files, ...Object.keys(files)] },
+        });
+        /**
+         * The pack loaded in a game of its own, until it lands.
+         */
+        const load = async (): Promise<TLoadedPack> => {
+            const { store } = createTestGame();
+            let pack!: TLoadedPack;
+            startTestScene(store, 'Level', () => {
+                pack = useLoadPack({ src: '/packs/signs' });
+                return createScene();
+            });
+            await whenLoaded(pack);
+            return pack;
+        };
+        afterEach(() => {
+            clearGameStores();
+        });
+
+        it('makes them before it is ready, with what their files say', async () => {
+            serve('signs', withStores({ 'stores/wallet.store': wallet }));
+            const pack = await load();
+
+            expect(pack.status).toBe('ready');
+            expect(pack.stores).toEqual(['wallet']);
+            expect(getGameStore('wallet')!.state.coins).toBe(5);
+        });
+
+        it('names a store file with no key of its own by its file', async () => {
+            serve('signs', withStores({ 'stores/purse.store': { ...wallet, key: undefined } }));
+            const pack = await load();
+
+            expect(pack.stores).toEqual(['purse']);
+            expect(getGameStore('purse')!.state.coins).toBe(5);
+        });
+
+        it('never changes a store the game already gave a file to, and says so', async () => {
+            await applyStoreDocs([parseStoreDoc({ ...wallet, fields: [{ name: 'coins', type: 'number', value: 99 }] }, 'stores/wallet.store')]);
+            serve('signs', withStores({ 'stores/wallet.store': wallet }));
+            await load();
+
+            expect(getGameStore('wallet')!.state.coins).toBe(99);
+            expect(said()).toContain("brings the store 'wallet', and the game already has one");
+        });
+
+        it('lays its file over a store declared only in code, as a project does, and says so', async () => {
+            // What the pack's own script does when importing its `.pack.ts` declares the store.
+            createGameStore({ key: 'wallet', state: { coins: 0, spent: 2 } });
+            serve('signs', withStores({ 'stores/wallet.store': wallet }));
+            await load();
+
+            expect(getGameStore('wallet')!.state).toEqual({ coins: 5, spent: 2 });
+            expect(said()).toContain("which code had already declared, so its file is laid over it");
+        });
+
+        it('keeps the store it made itself, with its state, when it is loaded again', async () => {
+            serve('signs', withStores({ 'stores/wallet.store': wallet }));
+            await load();
+            getGameStore('wallet')!.set((s) => { s.coins = 12; });
+            // Played again: the store outlives the run, and it is the pack's own.
+            await load();
+
+            expect(getGameStore('wallet')!.state.coins).toBe(12);
+            expect(said()).not.toContain("brings the store 'wallet'");
+        });
+
+        it('takes the store it laid its file over as its own, and says nothing when loaded again', async () => {
+            createGameStore({ key: 'wallet', state: { coins: 0 } });
+            serve('signs', withStores({ 'stores/wallet.store': wallet }));
+            await load();
+            getGameStore('wallet')!.set((s) => { s.coins = 12; });
+            warn.mockClear();
+            await load();
+
+            expect(getGameStore('wallet')!.state.coins).toBe(12);
+            expect(said()).not.toContain("brings the store 'wallet'");
+        });
+
+        it('tells two packs with no name apart by their folders', async () => {
+            const unnamed = { ...SIGNS['pack.json'], name: undefined, files: [...SIGNS['pack.json'].files, 'stores/wallet.store'] };
+            serve('signs', { ...SIGNS, 'stores/wallet.store': wallet, 'pack.json': unnamed });
+            await load();
+            serve('other', { ...SIGNS, 'stores/wallet.store': wallet, 'pack.json': unnamed });
+            const { store } = createTestGame();
+            let other!: TLoadedPack;
+            startTestScene(store, 'Level', () => {
+                other = useLoadPack({ src: '/packs/other' });
+                return createScene();
+            });
+            await whenLoaded(other);
+
+            expect(said()).toContain("'/packs/other/' brings the store 'wallet', and the game already has one");
+        });
+
+        it('uses the first of two files of one store, and says so', async () => {
+            serve('signs', withStores({ 'stores/wallet.store': wallet, 'stores/more/wallet.store': { ...wallet, fields: [{ name: 'coins', type: 'number', value: 7 }] } }));
+            const pack = await load();
+
+            expect(pack.stores).toEqual(['wallet']);
+            expect(getGameStore('wallet')!.state.coins).toBe(5);
+            expect(said()).toContain("carries the store 'wallet' twice");
+        });
+
+        it('leaves out a store file it cannot read, and the rest still arrives', async () => {
+            const listed = SIGNS['pack.json'];
+            serve('signs', { ...SIGNS, 'stores/wallet.store': wallet, 'pack.json': { ...listed, files: [...listed.files, 'stores/gone.store', 'stores/wallet.store'] } });
+            const pack = await load();
+
+            expect(pack.status).toBe('ready');
+            expect(pack.stores).toEqual(['wallet']);
+            expect(said()).toContain("the store 'stores/gone.store' of '/packs/signs/' could not be read");
+        });
     });
 
     it('ends as an error, and says so, when there is no pack there', async () => {

@@ -35,8 +35,11 @@ export type TUseLoadPackOptions = {
  * pack's folder**, wherever you serve it. Hand it to `createPack` to place what it offers.
  *
  * The input actions its scripts read are added to the game when it lands, if the game does not have
- * them already. Its scripts are code, which a loader cannot bring: import the pack's `<name>.pack.ts`
- * once and they are registered.
+ * them already, and the stores it carries (its `.store` files) are made, with what they saved, before
+ * anything of it is placed. An action, or a store a file already shaped, that the game has is never
+ * changed: the game's own wins. A store declared only in code gets the pack's file on top, as a
+ * project's file goes over its code, and that is said. Its scripts are code, which a loader cannot
+ * bring: import the pack's `<name>.pack.ts` once and they are registered.
  *
  * Handed back at once and filled in when it lands, like every other asset, and `useLoadProgress` counts it.
  * Asking for the same pack twice, in this scene or another, gives back the one already loaded.

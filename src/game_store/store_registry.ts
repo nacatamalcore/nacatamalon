@@ -184,6 +184,15 @@ export const adoptProvisionalStore = (key: string): TAnyStore | null => {
 export const isProvisionalStore = (key: string): boolean => provisional.has(key);
 
 /**
+ * Whether a `.store` file has been laid over the store under this key: what a pack asks before laying
+ * its own, since a store declared only in code is the floor a file goes on, and one a file already
+ * shaped belongs to whoever wrote that file.
+ *
+ * @internal
+ */
+export const hasStoreFile = (key: string): boolean => authored.has(key);
+
+/**
  * Remembers what a `.store` file says, and lays it over that store if it already exists.
  *
  * @internal
