@@ -13,6 +13,7 @@ import { useLight2d, useAmbientLight2d, useUnlit2d } from '../../hooks/light';
 import { noteAssetEntries } from './asset_entries';
 import { builtFrom } from './built_from';
 import { useRules } from '../../rules';
+import { ownPictures } from './own_pictures';
 import { relinkIds } from './relink_ids';
 import { cutReflection, lightAsPainted, moveUv } from '../../materials/new_material';
 import { createMaterial } from '../../gameobjects/material';
@@ -145,6 +146,7 @@ const pendingShape = (key: string, source: TGeometry['source']): TGeometry => cr
     indexCount: 0,
     bounds: null,
     positions: null,
+    uvs: null,
     indices: null,
     vertexBuffer: null,
     indexBuffer: null,
@@ -1125,6 +1127,12 @@ const makePictures = (node: TBoxNode, store: TRuntimeStore): void => {
                 ...(component.sees !== undefined ? { sees: component.sees } : {}),
                 ...(component.sees === 'world' && component.hide !== undefined ? { hide: component.hide as TViewFilter } : {}),
                 ...(component.sees === 'world' && component.only !== undefined ? { only: component.only as TViewFilter } : {}),
+                // As the document is read (`parseSceneDoc`), for one changed in memory by a tool: what
+                // making the picture would refuse is left out.
+                ...(component.pointer === true && component.sees !== 'world' ? { pointer: true } : {}),
+                ...(component.pointerThrough ? { pointerThrough: component.pointerThrough } : {}),
+                ...(component.pointerDistance !== undefined && component.pointerDistance > 0 ? { pointerDistance: component.pointerDistance } : {}),
+                ...(component.fps !== undefined && component.fps > 0 ? { fps: component.fps } : {}),
             }, component.id));
         }
     }
@@ -1231,6 +1239,7 @@ const buildBox = (node: TBoxNode, store: TRuntimeStore, src: string): void => {
         // With the document it is in: a mask of it may keep to a shape that comes later in it, so
         // its masks are found with the document's.
         const node = withNewIds(template);
+        ownPictures(node, store);
         makePictures(node, store);
         buildBox(node, store, src);
     }, list!.id, runs ? template ?? null : null);
@@ -1245,6 +1254,7 @@ const listTemplateOf = (node: TBoxNode, options: TUiListOptions): TBoxNode | und
 const buildCopy = (from: TBoxNode, place: { x?: number; y?: number; z?: number }, store: TRuntimeStore, src: string): void => {
     const node = withNewIds(from);
     placeNode(node, place);
+    ownPictures(node, store);
     makePictures(node, store);
     const masks = shapesToFind.length;
     try {
@@ -1369,10 +1379,16 @@ export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFrom
     try {
         // Everything the scene needs fetched, before anything that will want it exists.
         loadAssets(doc.assets, src);
-        makePictures(doc.root, store);
+        // Built in a scene being played, there may be another of it there: its pictures are its own.
+        let { root } = doc;
+        if (active !== null && active.parent !== null && drawsPictures(root)) {
+            root = structuredClone(root);
+            ownPictures(root, store);
+        }
+        makePictures(root, store);
         building++;
         try {
-            buildBox(doc.root, store, src);
+            buildBox(root, store, src);
         } finally {
             building--;
         }
@@ -1385,6 +1401,10 @@ export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFrom
 
     return createScene();
 });
+
+/** Whether a node, or anything under it, draws a picture of its own. */
+const drawsPictures = (node: TBoxNode): boolean =>
+    node.components.some((component) => component.type === 'sprite-texture') || node.children.some(drawsPictures);
 
 /** A node put somewhere other than its document says, on the axes given. */
 const placeNode = (node: TBoxNode, place: { x?: number; y?: number; z?: number }): void => {
@@ -1458,6 +1478,7 @@ export const objectFromDoc = (doc: TSceneDoc, place: { x?: number; y?: number; z
     const node = withNewIds(doc.root.children.length === 1 ? doc.root.children[0]! : doc.root);
     placeNode(node, place);
     loadAssets(doc.assets, src);
+    ownPictures(node, store);
     makePictures(node, store);
     const masks = shapesToFind.length;
     try {

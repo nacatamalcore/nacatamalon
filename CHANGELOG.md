@@ -91,6 +91,14 @@ releases are in [changelog/](./changelog/), one file each.
   view, with an `arrow` turned to it; `maxDistance` fades it away, measured from the camera or from the
   player (`distanceFrom`); `hideBehindWalls` hides it behind models. The nearest is in front, and all are
   under the screen's own UI. Scene documents write it as a `follow` component.
+- **UI inside a 3D model** (experimental): a picture of `createSpriteTexture` is the screen of the UI in
+  it (`'100%'` and anchors count from its size), and with `pointer: true` it is pressed on the models that
+  show it, flat or curved: buttons, hover, sliders, scrolling, `useClick` and `usePointer`, in the
+  picture's pixels. The game's own UI and nearer models cover it; `pointerThrough` names a tag that lets
+  the pointer through (a glass) and `pointerDistance` how near it must be. With the mouse captured it is
+  aimed from the middle of the screen, and `focusUi` takes the keys and the pad into it; the new
+  `useUiFocus().blur()` takes them out. `fps` draws a picture fewer times a second. `castRay` gives `uv`, where on the picture the ray met the model. Models
+  keep their picture coordinates in memory for this, 8 bytes a corner.
 - **Lists in a `.store` file**: a field of type `list`, with typed `columns` and the rows it starts with.
 - **A pack brings its stores**: `useLoadPack` makes the stores a pack carries (its `.store` files) when
   it lands, with what they saved, before anything of it is placed, so a game no longer calls

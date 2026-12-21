@@ -20,8 +20,13 @@ const identity = (): TTransform2d => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scal
  */
 const parentFrame = (box: TBox): TTransform2d => {
     const chain: TBox[] = [];
-    for (let at = box.parent; at !== null; at = at.parent) {
-        chain.push(at);
+    // Inside a picture (`createSpriteTexture`), only up to the picture's own object: that is where its
+    // world starts, and what it draws is placed from there. A UI on that object itself starts there too.
+    if (box.spriteTexture === null || box.ui === null) {
+        for (let at = box.parent; at !== null; at = at.parent) {
+            chain.push(at);
+            if (at.spriteTexture !== null) break;
+        }
     }
 
     // From the top down, because a placement only means anything once its own frame is known.

@@ -541,7 +541,7 @@ const finishPass = (pass: TRenderPass, lists: TPassLists, target: TMaskTarget): 
     for (const [mask, shape] of masks.shapes) {
         sources.set(mask, { drawables: [...shape.drawables], cameraIndex: [...shape.cameraIndex] });
     }
-    rememberMaskedPass(pass, { drawables: lists.drawables, cameraIndex: lists.cameraIndex, levels: masks.levels, shapes: sources as never });
+    rememberMaskedPass(pass, { drawables: lists.drawables, cameraIndex: lists.cameraIndex, viewIndex: lists.viewIndex, levels: masks.levels, shapes: sources as never });
     if (drawingWith === null) {
         return;
     }
@@ -1166,7 +1166,29 @@ const seeThroughClear = (background: TColor): TColor => {
 /**
  * Every picture drawn this frame, with its pass, in the order found.
  */
-const pictureEntries: Array<{ pass: TRenderPass; record: TSpriteTexture }> = [];
+const pictureEntries: Array<{ pass: TRenderPass; record: TSpriteTexture; box: TBox }> = [];
+
+/**
+ * The pictures of the frame just filled in, each with its pass: what the pointer looks for a screen
+ * that can be pressed in (`TSpriteTextureOptions.pointer`), right after filling a frame of its own.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const picturesFilled = (): ReadonlyArray<{ readonly pass: TRenderPass; readonly record: TSpriteTexture; readonly box: TBox }> => pictureEntries;
+
+/**
+ * What a picture drawn a few times a second (`fps`) waits with: the time since it was last drawn, the
+ * game's and the real one, the texture it was drawn on and the pictures found in it then, which go on
+ * at their own pace.
+ */
+type TPicturePace = { game: number; real: number; gpu: unknown; found: TBox[]; seen: TWorldSeen | null };
+const picturePaces = new WeakMap<TBox, TPicturePace>();
+
+/** The real time of the frame being filled in, and whether it is one only the pointer reads. */
+let realDelta = 0;
+let onlyLooking = false;
 
 /**
  * Each view's walk of the world, kept between frames: its stand-ins live in it.
@@ -1275,10 +1297,37 @@ const orderPicturePasses = (entries: ReadonlyArray<{ pass: TRenderPass; record: 
  * and what it draws itself on top. What shows this same picture is left out, since a picture cannot
  * be read while it is being drawn.
  */
-const gatherPicture = (box: TBox, seen: TWorldSeen, delta: number): void => {
+const gatherPicture = (box: TBox, seen: TWorldSeen, frameDelta: number): void => {
     const picture = box.spriteTexture!;
     if (picture.texture.gpu === null) {
         return;
+    }
+    let delta = frameDelta;
+    let pace: TPicturePace | null = null;
+    if (!onlyLooking && picture.fps !== null && picture.fps > 0) {
+        pace = picturePaces.get(box) ?? null;
+        if (pace === null) {
+            pace = { game: 0, real: 0, gpu: null, found: [], seen: null };
+            picturePaces.set(box, pace);
+        }
+        // The time of its scene, which stands still while it is paused: kept for when it goes on.
+        const { paused } = rootOf(box);
+        if (!paused) pace.game += frameDelta;
+        pace.real += realDelta;
+        const every = 1 / picture.fps;
+        // Its texture keeps what was last drawn: nothing in it is gathered nor drawn until its turn. One
+        // made again (another size) holds nothing yet, and is drawn at once. A hair early counts, so
+        // half the frames is every other one.
+        if (pace.gpu === picture.texture.gpu && pace.real < every - 1e-4) {
+            // A hidden one too: it is cleared, as it is outside of this one.
+            for (const inner of pace.found) if (!inner.destroyed) gatherPicture(inner, pace.seen ?? seen, frameDelta);
+            return;
+        }
+        delta = pace.game;
+        if (!paused) pace.game = 0;
+        // What it is late by counts for the next, never more than one turn.
+        pace.real = pace.gpu === null ? 0 : Math.min(every, Math.max(0, pace.real - every));
+        pace.gpu = picture.texture.gpu;
     }
     // What it reads of the world this frame, now that everything has moved and been placed.
     preparePicture(picture.texture);
@@ -1359,7 +1408,8 @@ const gatherPicture = (box: TBox, seen: TWorldSeen, delta: number): void => {
     pass.renderTarget = picture.texture.gpu;
     pass.postProcess = false;
     finishPass(pass, lists, { width: picture.texture.width, height: picture.texture.height, pixelRatio: 1 });
-    pictureEntries.push({ pass, record: picture });
+    pictureEntries.push({ pass, record: picture, box });
+
 
     // A monitor inside a view looks through the cameras the view does, into its fog and by its light.
     const seenHere = lookedThrough === null || found.length === 0 ? own : {
@@ -1368,8 +1418,12 @@ const gatherPicture = (box: TBox, seen: TWorldSeen, delta: number): void => {
         fog: box.fog ?? rootOf(box).fog,
         lighting: own.lighting ?? (holdsLights(box) ? viewLighting(box, rootOf(box)) : null),
     };
+    if (pace !== null) {
+        pace.found = found;
+        pace.seen = seenHere;
+    }
     for (const inner of found) {
-        gatherPicture(inner, seenHere, delta);
+        gatherPicture(inner, seenHere, frameDelta);
     }
 };
 
@@ -1418,9 +1472,12 @@ const secondPass = (store: TRuntimeStore, seenThrough: TSeenThrough, clearColor:
 /**
  * Fills the frame for the renderer. `delta` is the game time the picture moved the world by;
  * `uiDelta` the real time it took, which a UI's scrolling glides by: a paused game's menu scrolls too.
+ * `looking` for a frame nobody draws, the pointer's: every picture is filled in, whatever its `fps`.
  */
-export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta = 0, uiDelta = delta): void => {
+export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta = 0, uiDelta = delta, looking = false): void => {
     pass++;
+    realDelta = uiDelta;
+    onlyLooking = looking;
     ctx.delta = delta;
     startTextFrame();
     gameStyle = store.get('config').style ?? null;

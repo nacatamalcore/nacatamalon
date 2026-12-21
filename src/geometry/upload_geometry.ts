@@ -51,6 +51,25 @@ export const positionsOf = (vertices: Float32Array): Float32Array | null => {
 };
 
 /**
+ * Which part of the picture each corner shows, on its own: what tells where on a picture a point of
+ * the shape is, once the corners are on the card and cannot be read back.
+ *
+ * @internal
+ */
+export const uvsOf = (vertices: Float32Array): Float32Array | null => {
+    if (vertices.length < GEOMETRY_STRIDE) {
+        return null;
+    }
+    const count = Math.floor(vertices.length / GEOMETRY_STRIDE);
+    const out = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+        out[i * 2] = vertices[i * GEOMETRY_STRIDE + 6];
+        out[i * 2 + 1] = vertices[i * GEOMETRY_STRIDE + 7];
+    }
+    return out;
+};
+
+/**
  * The painted colours as the card takes them: four bytes a corner, handed over four at a time as one
  * number, which is how a run of bytes fits the buffer calls every backend already has. A shape with
  * none is painted white, which multiplies into nothing.
@@ -105,6 +124,7 @@ export const uploadGeometry = (
         indexCount: indices.length,
         bounds: boundsOf(vertices),
         positions: positionsOf(vertices),
+        uvs: uvsOf(vertices),
         indices,
         vertexBuffer: renderer.createBuffer(vertices, 'vertex'),
         indexBuffer: renderer.createBuffer(indices, 'index'),

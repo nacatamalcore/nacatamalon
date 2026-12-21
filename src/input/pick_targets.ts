@@ -1,6 +1,13 @@
 import { createFrameContext } from '../game/loop/create_frame_context';
+import { screenSizeOf } from '../DOM/screen_size';
+import { showsPicture } from '../game/loop/helper/view_walk';
+import { meetDrawnMeshes, meshCarries, onMetPlane, pictureAt } from './meet_drawn_meshes';
+import type { TDrawnMeshHit, TDrawnModels } from './meet_drawn_meshes';
+import type { TBox } from '../box';
+import type { TDrawable } from '../gameobjects/types';
+import type { TRenderPass } from '../render';
 import { standingInFor } from '../box/drawable_owner';
-import { fillFrameContext } from '../game/loop/fill_frame_context';
+import { fillFrameContext, picturesFilled } from '../game/loop/fill_frame_context';
 import { spriteSize, unapplyView2d } from '../render/shared';
 import { textBlockSize, textOfGlyph } from '../gameobjects/text/expand_text';
 import { nineSliceOfPiece } from '../gameobjects/nine_slice/expand_nine_slice';
@@ -128,17 +135,196 @@ export const pickTargetsAt = (store: TRuntimeStore, points: ReadonlyArray<{ x: n
         return [];
     }
     const ctx: TFrameContext = createFrameContext();
-    fillFrameContext(store, ctx);
+    fillFrameContext(store, ctx, 0, 0, true);
 
-    // The screen's pass, which is the last one: pictures drawn inside the game go before it. With
-    // masks, what it held before they were worked in: a soft mask's drawables are drawn in a pass of
-    // their own, and still have to be touched where they are seen.
-    const screenPass = ctx.passes[ctx.passes.length - 1];
-    const masked = maskedPassOf(screenPass);
-    const { cameras = [] } = screenPass;
-    const drawables = (masked?.drawables ?? screenPass.drawables ?? []) as NonNullable<TFrameContext['passes'][number]['drawables']>;
-    const cameraIndex = masked?.cameraIndex ?? screenPass.cameraIndex ?? [];
-    return points.map((screen) => hitsAt(drawables, cameras, cameraIndex, screen, masked?.levels ?? null, masked?.shapes ?? null));
+    const screen = shownIn(ctx.passes[ctx.passes.length - 1]!);
+    return points.map((point) => hitsIn(screen, point));
+};
+
+/** One pass as the pointer reads it: what it draws, through which cameras, and the masks over it. */
+type TShown = {
+    drawables: NonNullable<TRenderPass['drawables']>;
+    cameras: NonNullable<TRenderPass['cameras']>;
+    cameraIndex: NonNullable<TRenderPass['cameraIndex']>;
+    viewIndex: readonly number[];
+    views3d: NonNullable<TRenderPass['views3d']>;
+    levels: readonly (TMaskLevel | null)[] | null;
+    shapes: ReadonlyMap<TMask, TShapeList> | null;
+};
+
+/**
+ * A pass as the pointer reads it. The screen's is the last one: pictures drawn inside the game go
+ * before it. With masks, what it held before they were worked in: a soft mask's drawables are drawn in
+ * a pass of their own, and still have to be touched where they are seen.
+ */
+const shownIn = (pass: TRenderPass): TShown => {
+    const masked = maskedPassOf(pass);
+    return {
+        drawables: (masked?.drawables ?? pass.drawables ?? []) as TShown['drawables'],
+        cameras: pass.cameras ?? [],
+        cameraIndex: masked?.cameraIndex ?? pass.cameraIndex ?? [],
+        viewIndex: masked?.viewIndex ?? pass.viewIndex ?? [],
+        views3d: pass.views3d ?? [],
+        levels: masked?.levels ?? null,
+        shapes: masked?.shapes ?? null,
+    };
+};
+
+const hitsIn = (shown: TShown, point: { x: number; y: number }, places?: number[]): Array<TPointerPicture> =>
+    hitsAt(shown.drawables, shown.cameras, shown.cameraIndex, point, shown.levels, shown.shapes, places);
+
+/** The models of a pass drawn `width` by `height`, for a ray through `point`. */
+const modelsIn = (shown: TShown, width: number, height: number, point: { x: number; y: number }): TDrawnModels => ({
+    drawables: shown.drawables,
+    viewIndex: shown.viewIndex,
+    views3d: shown.views3d,
+    width,
+    height,
+    seen: (index) => {
+        const level = shown.levels?.[index] ?? null;
+        return level === null || seenThrough(level, point, shown.cameras, shown.shapes!);
+    },
+});
+
+/**
+ * A picture the pointer is on, by the model that shows it (`TSpriteTextureOptions.pointer`).
+ *
+ * @internal
+ */
+export type TPictureAim = {
+    /** The object the picture is drawn from. */
+    box: TBox;
+    /** Where on it, in its pixels. */
+    x: number;
+    y: number;
+    /** What the pointer is on in it, the one on top first. */
+    hits: Array<TPointerPicture>;
+    /** What is drawn over that model where the pointer is, on the screen or the picture it is seen in. */
+    over: Array<TPointerPicture>;
+    /** The model it was met on, and the triangle: what a drag that leaves it goes on by. */
+    met: Pick<TDrawnMeshHit, 'mesh' | 'instance' | 'triangle'>;
+    tile: { x: number; y: number };
+    /**
+     * Of a press held on it: how far where it was last on the model is from where the flat of the triangle
+     * it started on says, none on a flat model. Off the model it goes on from there, without a jump.
+     */
+    slip?: { x: number; y: number };
+};
+
+/**
+ * What a point of the screen is on: what is drawn flat on the screen, and the pictures shown by the
+ * models under it, the outer one first when one is seen inside another.
+ *
+ * @internal
+ */
+export type TLook = {
+    hits: Array<TPointerPicture>;
+    aims: TPictureAim[];
+    /** Where a press that started on a picture and left it is now, by the picture's object. */
+    held: Map<TBox, { x: number; y: number }>;
+};
+
+/** One in another, no deeper: a picture that shows itself through others goes on for ever. */
+const MAX_PICTURES_DEEP = 4;
+
+/**
+ * What each point is on, pictures on models included, from one frame laid out once. `aim` is where the
+ * models are looked for, when it is not the point itself (the middle of the screen, with the mouse
+ * captured), and `held` the pictures the press of that point started on. `within` asks of a picture
+ * instead of the screen, the points in its pixels: nothing when it is not drawn.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const lookAt = (store: TRuntimeStore, points: ReadonlyArray<{ x: number; y: number; aim?: { x: number; y: number }; held?: readonly TPictureAim[] }>, within: TBox | null = null): TLook[] => {
+    if (points.length === 0) return [];
+    const ctx: TFrameContext = createFrameContext();
+    fillFrameContext(store, ctx, 0, 0, true);
+    const pictures = picturesFilled().filter((entry) => entry.record.pointer);
+    const from = within === null ? undefined : picturesFilled().find((entry) => entry.box === within);
+    if (within !== null && from === undefined) return points.map(() => ({ hits: [], aims: [], held: new Map() }));
+    const screen = shownIn(from?.pass ?? ctx.passes[ctx.passes.length - 1]!);
+    const { width, height } = from?.record ?? screenSizeOf(store.get('screen').canvas);
+    return points.map(({ x, y, aim, held }) => {
+        let places: number[] = [];
+        const hits = hitsIn(screen, { x, y }, places);
+        const aims: TPictureAim[] = [];
+        let around = hits;
+        let shown = screen;
+        let size = { width, height };
+        let point = aim ?? { x, y };
+        while (pictures.length > 0 && aims.length < MAX_PICTURES_DEEP) {
+            const found = aimedIn(shown, size, point, pictures);
+            if (found === null || aims.some((one) => one.box === found.box)) break;
+            const pass = shownIn(found.pass);
+            const over = around.filter((_, i) => places[i]! > found.index);
+            places = [];
+            around = hitsIn(pass, found, places);
+            aims.push({ box: found.box, x: found.x, y: found.y, hits: around, over, met: found.met, tile: found.tile });
+            shown = pass;
+            size = found.size;
+            point = { x: found.x, y: found.y };
+        }
+        return {
+            hits,
+            aims,
+            held: held === undefined ? new Map() : heldIn(screen, { width, height }, aim ?? { x, y }, held, pictures, aims),
+        };
+    });
+};
+
+type TPressable = { readonly pass: TRenderPass; readonly record: { readonly width: number; readonly height: number; readonly texture: unknown; readonly pointerThrough: string | null; readonly pointerDistance: number | null }; readonly box: TBox };
+
+/** The picture shown by the nearest model under a point, when nothing in front of it covers it. */
+const aimedIn = (shown: TShown, size: { width: number; height: number }, point: { x: number; y: number }, pictures: readonly TPressable[]): (Omit<TPictureAim, 'hits' | 'over'> & { index: number; pass: TRenderPass; size: { width: number; height: number } }) | null => {
+    // Asked of the models only where one that shows a picture is drawn.
+    if (!shown.drawables.some((drawable) => drawable.type === 'mesh' && pictures.some((one) => showsPicture(drawable as unknown as TDrawable, one.record.texture as never)))) return null;
+    const met = meetDrawnMeshes(modelsIn(shown, size.width, size.height, point), point.x, point.y);
+    // What the pointer went through so far: a picture lets it through what carries its own tag.
+    for (let i = 0; i < met.length; i++) {
+        const hit = met[i]!;
+        const { uv } = hit;
+        const picture = uv === null ? undefined : pictures.find((one) => showsPicture(hit.mesh as unknown as TDrawable, one.record.texture as never));
+        if (picture === undefined || uv === null) continue;
+        const { record } = picture;
+        const through = record.pointerThrough;
+        if (i > 0 && (through === null || !met.slice(0, i).every((before) => meshCarries(before.mesh, through)))) continue;
+        if (record.pointerDistance !== null && hit.distance > record.pointerDistance) continue;
+        const { at, tile } = pictureAt(hit.mesh, uv);
+        return {
+            box: picture.box, x: at.x * record.width, y: at.y * record.height, tile, index: hit.index, pass: picture.pass,
+            met: { mesh: hit.mesh, instance: hit.instance, triangle: hit.triangle }, size: { width: record.width, height: record.height },
+        };
+    }
+    return null;
+};
+
+/** Where each picture a press started on has the pointer now, on it or as if it went on past it. */
+const heldIn = (screen: TShown, size: { width: number; height: number }, point: { x: number; y: number }, held: readonly TPictureAim[], pictures: readonly TPressable[], aims: readonly TPictureAim[]): Map<TBox, { x: number; y: number }> => {
+    const out = new Map<TBox, { x: number; y: number }>();
+    let shown = screen;
+    let from = size;
+    let at = point;
+    for (const aim of held) {
+        const picture = pictures.find((one) => one.box === aim.box);
+        const uv = picture === undefined ? null : onMetPlane(modelsIn(shown, from.width, from.height, at), aim.met, at.x, at.y);
+        // Where it is in the one inside is asked from where it really is in this one: on the model, or as
+        // it is told off it.
+        const now = aims.find((one) => one.box === aim.box);
+        if (picture === undefined || (uv === null && now === undefined)) break;
+        const { record } = picture;
+        if (uv !== null) {
+            const on = pictureAt(aim.met.mesh, uv, aim.tile).at;
+            at = { x: on.x * record.width, y: on.y * record.height };
+            out.set(aim.box, at);
+            if (aim.slip !== undefined) at = { x: at.x + aim.slip.x, y: at.y + aim.slip.y };
+        }
+        if (now !== undefined) at = { x: now.x, y: now.y };
+        shown = shownIn(picture.pass);
+        from = { width: record.width, height: record.height };
+    }
+    return out;
 };
 
 /**
@@ -155,7 +341,7 @@ export const pickTargetsAt = (store: TRuntimeStore, points: ReadonlyArray<{ x: n
  */
 export const textPointAt = (store: TRuntimeStore, text: TText, screen: { x: number; y: number }): { x: number; y: number } | null => {
     const ctx: TFrameContext = createFrameContext();
-    fillFrameContext(store, ctx);
+    fillFrameContext(store, ctx, 0, 0, true);
     const screenPass = ctx.passes[ctx.passes.length - 1];
     const masked = maskedPassOf(screenPass);
     const { cameras = [] } = screenPass;
@@ -372,6 +558,8 @@ const hitsAt = (
     screen: { x: number; y: number },
     levels: readonly (TMaskLevel | null)[] | null = null,
     shapes: ReadonlyMap<TMask, TShapeList> | null = null,
+    /** Where each hit was found among the drawables, in the order of the hits, when asked for. */
+    places?: number[],
 ): Array<TPointerPicture> => {
     const hits: Array<TPointerPicture> = [];
     const tested = new Set<TText | TNineSlice>();
@@ -407,6 +595,7 @@ const hitsAt = (
             const { width, height } = textBlockSize(text);
             if (isOnPicture(text, width, height, TOP_LEFT, world.x, world.y)) {
                 hits.push(original(text));
+                places?.push(i);
             }
             continue;
         }
@@ -422,6 +611,7 @@ const hitsAt = (
             }
             if (isOnPicture(panel, panel.width, panel.height, CENTRE, world.x, world.y)) {
                 hits.push(original(panel));
+                places?.push(i);
             }
             continue;
         }
@@ -434,6 +624,7 @@ const hitsAt = (
             // Nothing drawn this frame is nowhere to be touched.
             if (!set.destroyed && bounds !== undefined && shapesCover(set, world.x, world.y, bounds)) {
                 hits.push(original(set));
+                places?.push(i);
             }
             continue;
         }
@@ -453,6 +644,7 @@ const hitsAt = (
         const { width, height } = spriteSize(sprite);
         if (isOnPicture(sprite, width, height, CENTRE, world.x, world.y)) {
             hits.push(original(sprite));
+            places?.push(i);
         }
     }
 

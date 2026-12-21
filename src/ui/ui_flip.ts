@@ -60,7 +60,8 @@ const note = (store: TRuntimeStore, box: TBox, instant: boolean, shiftOf: TUiScr
         if (flips.has(box)) forget(store, box);
         return;
     }
-    const shift = box.parent === null ? null : shiftOf(box.parent);
+    // The scroll of what a picture sits in moves nothing on the picture.
+    const shift = box.parent === null || box.spriteTexture !== null ? null : shiftOf(box.parent);
     const x = ui.x + (shift?.x ?? 0);
     const y = ui.y + (shift?.y ?? 0);
     let flip = flips.get(box);
@@ -100,7 +101,7 @@ const note = (store: TRuntimeStore, box: TBox, instant: boolean, shiftOf: TUiScr
 const walk = (store: TRuntimeStore, box: TBox, instant: boolean, shiftOf: TUiScrollShift): void => {
     note(store, box, instant, shiftOf);
     for (const child of box.children) {
-        if (child.ui !== null && !child.destroyed) walk(store, child, instant, shiftOf);
+        if (child.ui !== null && child.spriteTexture === null && !child.destroyed) walk(store, child, instant, shiftOf);
     }
 };
 

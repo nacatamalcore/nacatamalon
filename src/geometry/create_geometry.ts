@@ -6,7 +6,7 @@ import { keepCorners } from './kept_corners';
 import type { TKeptCorners } from './kept_corners';
 import { computeNormals, splitPerCorner, toFlatShaded } from './build/normals';
 import { checkUvProjection, projectUvs, UV_PROJECTIONS } from './build/project_uvs';
-import { boundsOf, colorsFor, positionsOf, uploadGeometry } from './upload_geometry';
+import { boundsOf, colorsFor, positionsOf, uploadGeometry, uvsOf } from './upload_geometry';
 import { COLOR_STRIDE, DETAIL_STRIDE, GEOMETRY_STRIDE } from './types/t_geometry';
 import type { TRuntimeStore } from '../store';
 import type { TGeometry } from './types/t_geometry';
@@ -445,5 +445,6 @@ export const updateGeometry = (geometry: TGeometry, data: TGeometryData): void =
     geometry.indexCount = built.indices.length;
     geometry.bounds = boundsOf(built.vertices);
     geometry.positions = positionsOf(built.vertices);
+    geometry.uvs = uvsOf(built.vertices);
     geometry.indices = built.indices;
 };

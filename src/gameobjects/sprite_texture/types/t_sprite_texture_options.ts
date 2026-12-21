@@ -65,4 +65,51 @@ export type TSpriteTextureOptions = {
      * instead of a new one each time.
      */
     key?: string;
+    /**
+     * Whether what the component draws can be pressed on the models that show the picture: a cash
+     * machine, a computer, the panel of a door. `false` when left out, and then it costs nothing.
+     *
+     * Inside, everything goes as on the screen: buttons, sliders and lists that scroll, `useClick`
+     * and `usePointer`, with every point in the picture's pixels. On any shape, a curved one too, by
+     * the picture coordinates its corners have. What is in front covers it: the game's own UI first,
+     * then the nearest model. A drag that leaves the model goes on until it is let go. With the mouse
+     * captured (`usePointer().lock`) it is aimed from the middle of the screen.
+     *
+     * Without it nothing in the picture is pressed, and a `usePointer` in it hears the whole screen, in
+     * the screen's pixels.
+     *
+     * Not for a view of the world (`sees: 'world'`): turn a click on one into its world with
+     * `viewToWorld`.
+     *
+     * @example
+     * ```ts
+     * const screen = createSpriteTexture({ width: 160, height: 120, pointer: true }, () => {
+     *     useUi({ width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' });
+     *     useSpawn(() => {
+     *         useUi({ padding: 8 });
+     *         createText({ text: 'OPEN' });
+     *         useButton().onPress(() => console.log('opened'));
+     *     })();
+     * });
+     * createMesh({ geometry: usePlaneGeometry({ width: 1.6, depth: 1.2 }), texture: screen });
+     * ```
+     */
+    pointer?: boolean;
+    /**
+     * With `pointer`: a tag whose models let the pointer through to this picture, the glass over a
+     * screen. On the model's object or any above it.
+     */
+    pointerThrough?: string;
+    /**
+     * With `pointer`: how far from the camera it can still be pressed, in the world's units. Any
+     * distance when left out, and always through a camera with no perspective.
+     */
+    pointerDistance?: number;
+    /**
+     * How many times a second it is drawn, up to once a frame: 10 is enough for a screen that shows
+     * the time, and costs a sixth. Between times it keeps what it last drew, so what changes in it (a
+     * button under the pointer) shows on its next turn. A button that moves is pressed where it is, not
+     * where it was last drawn. Every frame when left out.
+     */
+    fps?: number;
 };

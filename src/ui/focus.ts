@@ -20,6 +20,7 @@ import type { TActionDef } from '../input/actions/types/t_action';
 import type { TPointerInfo } from '../input/types/t_pointer';
 import { isCancelledRelease } from '../input/create_pointer';
 import { rootOf } from '../box/root_of';
+import { pictureBoxOf } from '../box/view_of';
 import { gameOfBox } from '../box/box_game';
 import { isSceneStopped } from '../scene/stopped_scenes';
 import { scrollBoxToShow, scrollDragOf, uiDrawnAfter, uiListens, uiPointOn, uiScreenRect, uiShown, uiWithin } from './layout_ui';
@@ -90,14 +91,23 @@ type TFocus = {
     buttons: Map<TBox, TButton>;
     scopes: Map<TBox, TScope>;
     focused: TButton | null;
+    /**
+     * The picture the player is in (`createSpriteTexture`), or `null` for the game's screen: kept when the
+     * button with the focus can no longer have it, so the keys go on in that picture until the game leaves
+     * it (`blurButton`).
+     */
+    picture: TBox | null;
     /** Whether the focus is shown: moved by the keys or a pad, not by a press of the pointer. */
     visible: boolean;
     /**
      * The windows over the rest shown last frame, where the focus was before each came, and whether
      * the focus was given to it yet (its buttons may not be laid out the frame it shows), and the
      * window shown then that button is in (`within`), kept for when the button goes and is no longer in it.
+     * And the picture it is in, if any, and whether the focus was on another screen when it came
+     * (`aside`): it is a window of its own screen, and leaves the focus where it is. And the picture
+     * the player was in then (`from`).
      */
-    open: Map<TBox, { button: TButton | null; visible: boolean; placed: boolean; within: TBox | null }>;
+    open: Map<TBox, { button: TButton | null; visible: boolean; placed: boolean; within: TBox | null; picture: TBox | null; aside: boolean; from: TBox | null }>;
     /** Real time of pictures that ran no step (a fixed step slower than the screen), owed to the repeat. */
     carry: number;
     /**
@@ -115,8 +125,11 @@ type TFocus = {
     /** The direction held, and how long until it moves the focus again. */
     repeat: { direction: TUiDirection | null; wait: number };
     made: number;
-    /** A box just made that takes the focus of one that went, once it is laid out (`handFocusOver`). */
-    heir: { boxes: readonly TBox[]; name: string | null; visible: boolean } | null;
+    /**
+     * A box just made that takes the focus of one that went, once it is laid out (`handFocusOver`):
+     * on the same screen (`on`, `null` the game's), and while the player is still there.
+     */
+    heir: { boxes: readonly TBox[]; name: string | null; visible: boolean; on: TBox | null } | null;
 };
 
 const focusOf = new WeakMap<TRuntimeStore, TFocus>();
@@ -133,6 +146,7 @@ const managerOf = (store: TRuntimeStore): TFocus => {
             buttons: new Map(),
             scopes: new Map(),
             focused: null,
+            picture: null,
             visible: false,
             open: new Map(),
             trail: [],
@@ -197,43 +211,73 @@ const hears = (store: TRuntimeStore, box: TBox): boolean => uiListens(store, box
 /** Whether a box can be touched and seen now: shown, its scene listening, laid out. */
 const usable = (store: TRuntimeStore, box: TBox): boolean => box.ui !== null && box.ui.laid && uiShown(box) && hears(store, box);
 
-/** The window over the rest that takes the pointer and the focus now: the one drawn last of those shown. */
-const topModal = (store: TRuntimeStore, focus: TFocus): TBox | null => {
-    let top: TBox | null = null;
-    for (const scope of focus.scopes.values()) {
-        if (scope.options.modal !== true || !uiShown(scope.box) || !hears(store, scope.box)) continue;
-        if (top === null || uiDrawnAfter(store, scope.box, top)) top = scope.box;
+/**
+ * The windows over the rest that take the pointer and the focus now, the one drawn last of those shown:
+ * the screen's, over everything, and each picture's (`createSpriteTexture`), over its own UI only.
+ */
+type TWindows = { screen: TBox | null; pictures: Map<TBox, TBox> | null };
+
+const windowsNow = (store: TRuntimeStore, focus: TFocus): TWindows => {
+    const windows: TWindows = { screen: null, pictures: null };
+    for (const { box, options } of focus.scopes.values()) {
+        if (options.modal !== true || !uiShown(box) || !hears(store, box)) continue;
+        const picture = pictureBoxOf(box);
+        const top = topOf(windows, picture);
+        if (top !== null && !uiDrawnAfter(store, box, top)) continue;
+        if (picture === null) windows.screen = box;
+        else (windows.pictures ??= new Map()).set(picture, box);
     }
-    return top;
+    return windows;
+};
+
+/** The window on top of a picture, or of the screen for `null`. */
+const topOf = (windows: TWindows, picture: TBox | null): TBox | null =>
+    picture === null ? windows.screen : windows.pictures?.get(picture) ?? null;
+
+/** Whether a window keeps a box from the pointer and the focus: its screen's, or one that screen is under. */
+const barred = (windows: TWindows, box: TBox): boolean => {
+    if (windows.screen !== null && !uiWithin(box, windows.screen)) return true;
+    if (windows.pictures === null) return false;
+    for (let picture = pictureBoxOf(box); picture !== null; picture = picture.parent === null ? null : pictureBoxOf(picture.parent)) {
+        const window = windows.pictures.get(picture);
+        if (window !== undefined && !uiWithin(box, window)) return true;
+    }
+    return false;
 };
 
 /** Whether the focus can come to a button now: one that can be pressed, under the window on top if any. */
-const canFocus = (store: TRuntimeStore, button: TButton, modal: TBox | null): boolean =>
-    button.options.focusable !== false && canTake(store, button, modal);
+const canFocus = (store: TRuntimeStore, button: TButton, windows: TWindows): boolean =>
+    button.options.focusable !== false && canTake(store, button, windows);
 
 /**
  * Whether a button can have the focus at all now, the keys passing it over or not: a press of the
  * pointer focuses one that is not `focusable`.
  */
-const canTake = (store: TRuntimeStore, button: TButton, modal: TBox | null): boolean =>
+const canTake = (store: TRuntimeStore, button: TButton, windows: TWindows | null): boolean =>
     !button.box.destroyed &&
     button.options.disabled !== true &&
     usable(store, button.box) &&
-    (modal === null || uiWithin(button.box, modal));
+    (windows === null || !barred(windows, button.box));
 
-/** The innermost group of buttons a box is in, if any. */
+/** The innermost group of buttons a box is in, on its own screen, if any. */
 const scopeOf = (focus: TFocus, box: TBox): TScope | null => {
     for (let at: TBox | null = box; at !== null; at = at.parent) {
         const scope = focus.scopes.get(at);
         if (scope !== undefined) return scope;
+        // What a picture on a model sits in is of another screen.
+        if (at.spriteTexture !== null) return null;
     }
     return null;
 };
 
-/** A button of the game by its box's name or id, among those the focus can come to. */
-const buttonNamed = (store: TRuntimeStore, focus: TFocus, name: string, modal: TBox | null, within: TBox | null = null): TButton | null => {
+/**
+ * A button of the game by its box's name or id, among those the focus can come to: of any screen, or
+ * only of the picture `on` (`null`: the game's screen).
+ */
+const buttonNamed = (store: TRuntimeStore, focus: TFocus, name: string, windows: TWindows, within: TBox | null = null, on?: TBox | null): TButton | null => {
     for (const button of focus.buttons.values()) {
-        if ((button.box.name === name || button.box.id === name) && canFocus(store, button, modal) && (within === null || uiWithin(button.box, within))) return button;
+        if (on !== undefined && pictureBoxOf(button.box) !== on) continue;
+        if ((button.box.name === name || button.box.id === name) && canFocus(store, button, windows) && (within === null || uiWithin(button.box, within))) return button;
     }
     return null;
 };
@@ -256,20 +300,21 @@ const firstOf = (store: TRuntimeStore, buttons: readonly TButton[]): TButton | n
 };
 
 /** The buttons the focus can come to inside `within` (all of them when `null`). */
-const candidates = (store: TRuntimeStore, focus: TFocus, within: TBox | null, modal: TBox | null): TButton[] => {
+const candidates = (store: TRuntimeStore, focus: TFocus, within: TBox | null, windows: TWindows): TButton[] => {
     const out: TButton[] = [];
     for (const button of focus.buttons.values()) {
-        if (canFocus(store, button, modal) && (within === null || uiWithin(button.box, within))) out.push(button);
+        if (canFocus(store, button, windows) && (within === null || uiWithin(button.box, within))) out.push(button);
     }
     return out;
 };
 
-/** The button in `within` that stands for one called `name` in another like it (`null`: the box itself). */
-const buttonLike = (store: TRuntimeStore, focus: TFocus, within: TBox, name: string | null): TButton | null => {
-    const modal = topModal(store, focus);
+/** The button in `within`, on the screen `on`, that stands for one called `name` in another like it (`null`: the box itself). */
+const buttonLike = (store: TRuntimeStore, focus: TFocus, within: TBox, name: string | null, on: TBox | null): TButton | null => {
+    const windows = windowsNow(store, focus);
     const own = focus.buttons.get(within);
-    if (name === null && own !== undefined && canFocus(store, own, modal)) return own;
-    return (name === null ? null : buttonNamed(store, focus, name, modal, within)) ?? firstOf(store, candidates(store, focus, within, modal));
+    if (name === null && own !== undefined && pictureBoxOf(within) === on && canFocus(store, own, windows)) return own;
+    return (name === null ? null : buttonNamed(store, focus, name, windows, within, on))
+        ?? firstOf(store, candidates(store, focus, within, windows).filter((button) => pictureBoxOf(button.box) === on));
 };
 
 /**
@@ -284,13 +329,13 @@ export const handFocusOver = (store: TRuntimeStore, from: TBox, holder: TBox, he
     if (focus === undefined || focus.focused?.box !== from) return;
     const name = from === holder ? null : from.name;
     const { visible } = focus;
-    focus.heir = { boxes: heirs, name, visible };
+    focus.heir = { boxes: heirs, name, visible, on: pictureBoxOf(from) };
     passOn(store, focus, from);
 };
 
 /** Whether a box shown, or the first of its UI in it when it has none of its own, is still to be laid out. */
 const awaitsLayout = (box: TBox): boolean =>
-    box.visible && (box.ui !== null ? !box.ui.laid : box.children.some(awaitsLayout));
+    box.visible && (box.ui !== null ? !box.ui.laid : box.children.some((child) => child.spriteTexture === null && awaitsLayout(child)));
 
 /**
  * Gives the focus waiting for a box to the first that can take it: the hidden ones and those with no
@@ -302,37 +347,70 @@ const passOn = (store: TRuntimeStore, focus: TFocus, leaving: TBox | null = null
     focus.heir = null;
     // Taken by another meanwhile: that one keeps it.
     if (focus.focused !== null && focus.focused.box !== leaving) return;
+    // Gone to another screen meanwhile, or the one it was on went: it stays out of it.
+    if (focus.picture !== heir.on) return;
     for (const [at, box] of heir.boxes.entries()) {
         if (box.destroyed || !box.visible) continue;
         if (awaitsLayout(box)) {
             focus.heir = { ...heir, boxes: heir.boxes.slice(at) };
             return;
         }
-        const button = buttonLike(store, focus, box, heir.name);
+        const button = buttonLike(store, focus, box, heir.name, heir.on);
         if (button === null) continue;
         setFocus(focus, button, heir.visible);
         return;
     }
 };
 
-/** The button the focus starts on: in the window on top, or the first group shown, or the first of all. */
-const defaultButton = (store: TRuntimeStore, focus: TFocus, modal: TBox | null): TButton | null => {
+/** The button the focus starts on: in `window`, one on top, or the first group shown, or the first of all. */
+const defaultButton = (store: TRuntimeStore, focus: TFocus, windows: TWindows, window: TBox | null = windows.screen): TButton | null => {
+    const on = window === null ? null : pictureBoxOf(window);
     const scopes = [...focus.scopes.values()].sort((a, b) => a.order - b.order);
     const pick = (scope: TScope | null, within: TBox | null): TButton | null => {
         const named = scope?.options.defaultFocus;
         if (named !== undefined) {
-            const found = buttonNamed(store, focus, named, modal, within);
+            const found = buttonNamed(store, focus, named, windows, within, on);
             if (found !== null) return found;
         }
-        return firstOf(store, candidates(store, focus, within, modal));
+        // Never into a picture by itself: a screen on a model takes the keys when the game says
+        // (`focusUi`), or when it is pressed.
+        return firstOf(store, candidates(store, focus, within, windows).filter((button) => pictureBoxOf(button.box) === on));
     };
-    if (modal !== null) return pick(focus.scopes.get(modal) ?? null, modal);
+    if (window !== null) return pick(focus.scopes.get(window) ?? null, window);
     for (const scope of scopes) {
-        if (scope.options.defaultFocus === undefined || !uiShown(scope.box) || !hears(store, scope.box)) continue;
+        if (pictureBoxOf(scope.box) !== null || scope.options.defaultFocus === undefined || !uiShown(scope.box) || !hears(store, scope.box)) continue;
         const found = pick(scope, scope.box);
         if (found !== null) return found;
     }
     return pick(null, null);
+};
+
+/** The groups of buttons shown in a picture, in the order they were made. */
+const scopesIn = (store: TRuntimeStore, focus: TFocus, picture: TBox): TScope[] =>
+    [...focus.scopes.values()].filter((scope) => pictureBoxOf(scope.box) === picture && uiShown(scope.box) && hears(store, scope.box)).sort((a, b) => a.order - b.order);
+
+/**
+ * The button the keys start on when none has the focus: of the picture the player is in, whose own went,
+ * and otherwise of the game's screen. A picture with no button left and no group to go back from holds
+ * the keys no more.
+ */
+const startButton = (store: TRuntimeStore, focus: TFocus, windows: TWindows): TButton | null => {
+    const { picture } = focus;
+    if (windows.screen !== null || picture === null) return defaultButton(store, focus, windows);
+    if (uiShown(picture) && hears(store, picture)) {
+        const window = topOf(windows, picture);
+        if (window !== null) return defaultButton(store, focus, windows, window);
+        const scopes = scopesIn(store, focus, picture);
+        for (const { box, options } of scopes) {
+            const named = options.defaultFocus === undefined ? null : buttonNamed(store, focus, options.defaultFocus, windows, box, picture);
+            if (named !== null) return named;
+        }
+        const first = firstOf(store, candidates(store, focus, null, windows).filter((button) => pictureBoxOf(button.box) === picture));
+        // With all of them off for a while the player is in it still.
+        if (first !== null || scopes.length > 0 || [...focus.buttons.keys()].some((box) => pictureBoxOf(box) === picture)) return first;
+    }
+    focus.picture = null;
+    return defaultButton(store, focus, windows);
 };
 
 /**
@@ -413,14 +491,14 @@ const wrapped = (store: TRuntimeStore, from: TRect, direction: TUiDirection, but
  */
 const nextInGrid = (store: TRuntimeStore, from: TButton, rect: TRect, direction: TUiDirection, buttons: readonly TButton[]): TButton | null => {
     if (direction !== 'up' && direction !== 'down') return null;
-    for (let item = from.box; item.parent !== null; item = item.parent) {
+    for (let item = from.box; item.parent !== null && item.spriteTexture === null; item = item.parent) {
         const grid = item.parent;
         const columns = grid.ui === null || item.ui === null ? undefined : uiColumnsOf(grid.ui.style);
         if (columns === undefined) continue;
         // Another button of the same item that way first: two, one over the other, in a shop's card.
         const within = nearest(store, rect, direction, buttons.filter((button) => uiWithin(button.box, item)), from);
         if (within !== null) return within;
-        const items = grid.children.filter((child) => child.ui !== null && child.visible && child.ui.style.position !== 'absolute');
+        const items = grid.children.filter((child) => child.ui !== null && child.spriteTexture === null && child.visible && child.ui.style.position !== 'absolute');
         const at = items.indexOf(item);
         if (at < 0) continue;
         const step = direction === 'down' ? 1 : -1;
@@ -452,12 +530,14 @@ const nextInGrid = (store: TRuntimeStore, from: TButton, rect: TRect, direction:
 };
 
 /** Moves the focus from the button it is on, `direction`. */
-const move = (store: TRuntimeStore, focus: TFocus, direction: TUiDirection, modal: TBox | null): void => {
+const move = (store: TRuntimeStore, focus: TFocus, direction: TUiDirection, windows: TWindows): void => {
     const from = focus.focused;
     if (from === null) return;
+    const modal = topOf(windows, pictureBoxOf(from.box));
     const named = from.options[direction];
     if (named !== undefined) {
-        const found = buttonNamed(store, focus, named, modal);
+        // On its own screen alone: a picture on a model is gone into and out of when the game says.
+        const found = buttonNamed(store, focus, named, windows, null, pictureBoxOf(from.box));
         if (found !== null) {
             setFocus(focus, found, true);
             return;
@@ -467,7 +547,8 @@ const move = (store: TRuntimeStore, focus: TFocus, direction: TUiDirection, moda
     if (rect === null) return;
     const scope = scopeOf(focus, from.box);
     const within = scope !== null && (modal === null || uiWithin(scope.box, modal)) ? scope.box : modal;
-    const list = candidates(store, focus, within, modal);
+    // On the screen it is on: the game's, or one picture's (`createSpriteTexture`), each with its own pixels.
+    const list = candidates(store, focus, within, windows).filter((button) => pictureBoxOf(button.box) === pictureBoxOf(from.box));
     const next = nextInGrid(store, from, rect, direction, list) ?? nearest(store, rect, direction, list, from) ?? (scope?.options.wrap === true ? wrapped(store, rect, direction, list, from) : null);
     if (next !== null) setFocus(focus, next, true);
 };
@@ -520,7 +601,7 @@ const setFocus = (focus: TFocus, button: TButton | null, visible: boolean): void
             const next = focus.next;
             focus.next = null;
             // Gone, or unable to take it, since it was asked for: no move.
-            if (next.button !== null && (focus.buttons.get(next.button.box) !== next.button || !canTake(focus.store, next.button, topModal(focus.store, focus)))) continue;
+            if (next.button !== null && (focus.buttons.get(next.button.box) !== next.button || !canTake(focus.store, next.button, windowsNow(focus.store, focus)))) continue;
             moveFocus(focus, next.button, next.visible);
         }
         focus.next = null;
@@ -537,9 +618,10 @@ const moveFocus = (focus: TFocus, button: TButton | null, visible: boolean): voi
     focus.trail.push({ button: was, visible: wasVisible });
     if (focus.trail.length > TRAIL_LENGTH) focus.trail.shift();
     focus.focused = button;
+    if (button !== null) focus.picture = pictureBoxOf(button.box);
     // Whether it could take the focus before the blur listeners ran: one that made it unable to
     // (disabled it, hid it) keeps it from being told.
-    const could = button !== null && canTake(focus.store, button, topModal(focus.store, focus));
+    const could = button !== null && canTake(focus.store, button, windowsNow(focus.store, focus));
     if (was !== null) {
         was.accepting = false;
         tell(was.blur, undefined);
@@ -547,7 +629,7 @@ const moveFocus = (focus: TFocus, button: TButton | null, visible: boolean): voi
     }
     if (button !== null) {
         // Destroyed by a blur listener, or made unable to take it: it never has the focus.
-        const lost = was !== null && could && !canTake(focus.store, button, topModal(focus.store, focus));
+        const lost = was !== null && could && !canTake(focus.store, button, windowsNow(focus.store, focus));
         if (lost || button.box.destroyed || focus.buttons.get(button.box) !== button) {
             if (focus.focused === button) {
                 focus.focused = null;
@@ -583,10 +665,10 @@ const pressButton = (store: TRuntimeStore, button: TButton, by: TButtonPress['by
 /** Whether another button is drawn over `button` where the pointer is, or something else that is not its own. */
 const coveredAt = (store: TRuntimeStore, focus: TFocus, button: TButton, info: TPointerInfo): boolean => {
     // What a window over the rest keeps from the pointer covers nothing.
-    const modal = topModal(store, focus);
+    const windows = windowsNow(store, focus);
     for (const other of focus.buttons.values()) {
-        if (other === button || uiWithin(button.box, other.box)) continue;
-        if (modal !== null && !uiWithin(other.box, modal)) continue;
+        if (other === button || uiWithin(button.box, other.box) || pictureBoxOf(other.box) !== pictureBoxOf(button.box)) continue;
+        if (barred(windows, other.box)) continue;
         if (uiPointOn(store, other.box, info) && uiDrawnAfter(store, other.box, button.box)) return true;
     }
     // What is drawn on top there, when it is not the button's own: a window over it.
@@ -595,7 +677,7 @@ const coveredAt = (store: TRuntimeStore, focus: TFocus, button: TButton, info: T
         const owner = ownerOfDrawable(target)?.box;
         // One the window keeps from the pointer covers nothing either: it was found under the pointer
         // before a listener of this event made the window.
-        if (owner !== undefined && !(modal !== null && !uiWithin(owner, modal)) && !uiWithin(owner, button.box) && uiDrawnAfter(store, owner, button.box)) return true;
+        if (owner !== undefined && pictureBoxOf(owner) === pictureBoxOf(button.box) && !barred(windows, owner) && !uiWithin(owner, button.box) && uiDrawnAfter(store, owner, button.box)) return true;
     }
     return false;
 };
@@ -608,6 +690,7 @@ const pointerOn = (store: TRuntimeStore, focus: TFocus, button: TButton, info: T
 const hearPointer = (store: TRuntimeStore, focus: TFocus, button: TButton): void => {
     const pointer = store.get('input').pointer;
     const box = button.box;
+    button.offs.push(pointer.cover(box, (info) => focus.buttons.get(box) === button && uiPointOn(store, box, info)));
     button.offs.push(pointer.on('down', box, (info: TPointerInfo) => {
         // The main button presses: the right one opens a menu, the middle one pans.
         if (info.button !== 'main' || focus.buttons.get(box) !== button) return;
@@ -797,6 +880,9 @@ export const fitUiRings = (store: TRuntimeStore): void => {
     }
 };
 
+/** Whether a box is no longer in the game: destroyed, or of a scene that stopped. */
+const isGone = (box: TBox): boolean => box.destroyed || isSceneStopped(rootOf(box));
+
 /**
  * The focus, a frame: windows that came and went, the direction, `ui-accept` and `ui-back`, and
  * the frames drawn. Run every frame, paused or not, after the actions are read: a pause menu is
@@ -813,6 +899,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     focus.carry = 0;
     if (focus.buttons.size === 0 && focus.scopes.size === 0) {
         focus.focused = null;
+        focus.picture = null;
         focus.open.clear();
         focus.trail = [];
         return;
@@ -829,6 +916,10 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     for (const box of focus.scopes.keys()) {
         if (box.destroyed) focus.scopes.delete(box);
     }
+
+    // A picture that went, or whose scene stopped, is no longer where the player is: nor is it kept alive.
+    if (focus.picture !== null && isGone(focus.picture)) focus.picture = null;
+    for (const was of focus.open.values()) if (was.from !== null && isGone(was.from)) was.from = null;
 
     // Windows that came, and those that went: the focus goes into one that comes, and back where it
     // was when it goes.
@@ -850,19 +941,28 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
                 other.within = was.within;
             }
         }
-        const inside = focus.focused === null || focus.focused.box.destroyed || uiWithin(focus.focused.box, box);
-        // The window on top now: a listener of a focus given back before may have opened another.
-        const under = topModal(store, focus);
-        if (inside && was.button !== null && canTake(store, was.button, under)) {
+        const nowhere = focus.focused === null || focus.focused.box.destroyed;
+        // With none: of the window still, unless it was a picture's the player is no longer in.
+        const inside = nowhere ? !was.aside && (was.picture === null || focus.picture === was.picture) : uiWithin(focus.focused!.box, box);
+        // The windows on top now: a listener of a focus given back before may have opened another.
+        const windows = windowsNow(store, focus);
+        const under = topOf(windows, was.picture) ?? windows.screen;
+        if (inside && was.picture !== null && (was.button === null || pictureBoxOf(was.button.box) !== was.picture)) {
+            // Gone into from another screen: the focus stays on this one, on what the window was over.
+            const visible = focus.focused === null ? was.visible : focus.visible;
+            setFocus(focus, firstOf(store, candidates(store, focus, topOf(windows, was.picture), windows).filter((button) => pictureBoxOf(button.box) === was.picture)), visible);
+        } else if (inside && was.button !== null && canTake(store, was.button, windows)) {
             setFocus(focus, was.button, was.visible);
         } else if (inside) {
             // Where it was is gone, or under another window still shown: that window's first.
-            setFocus(focus, under !== null ? defaultButton(store, focus, under) : null, was.visible);
+            setFocus(focus, under !== null ? defaultButton(store, focus, windows, under) : null, was.visible);
+            if (focus.focused === null && under === null) focus.picture = was.picture ?? was.from;
         }
     }
     for (const box of shownNow) {
         if (focus.open.has(box)) continue;
         playUiSound(store, box, 'open');
+        const picture = pictureBoxOf(box);
         // Already inside it (a click on it before this frame's step): it goes back where the focus
         // was before that, and keeps the button clicked.
         const inside = focus.focused !== null && uiWithin(focus.focused.box, box);
@@ -876,17 +976,25 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
                     break;
                 }
             }
-            focus.open.set(box, { button: back.button, visible: back.visible, placed: true, within: windowHolding(focus, back.button, box) });
+            focus.open.set(box, { button: back.button, visible: back.visible, placed: true, within: windowHolding(focus, back.button, box), picture, aside: false, from: back.button !== null ? pictureBoxOf(back.button.box) : null });
         } else {
-            focus.open.set(box, { button: focus.focused, visible: focus.visible, placed: false, within: windowHolding(focus, focus.focused, box) });
+            // One in a picture takes the focus only from that picture: a screen on a model never
+            // pulls it in by itself.
+            const aside = picture !== null && focus.picture !== picture;
+            focus.open.set(box, { button: focus.focused, visible: focus.visible, placed: aside, within: windowHolding(focus, focus.focused, box), picture, aside, from: focus.picture });
         }
     }
     // The window on top takes the focus once, as soon as it has a button laid out to take it. The
     // one on top now: a listener of a focus given back above may have opened another.
-    const placing = topModal(store, focus);
-    const top = placing !== null ? focus.open.get(placing) : undefined;
-    if (placing !== null && top !== undefined && !top.placed) {
-        const first = defaultButton(store, focus, placing);
+    const placing = windowsNow(store, focus);
+    for (const window of [placing.screen, ...(placing.pictures?.values() ?? [])]) {
+        const top = window !== null ? focus.open.get(window) : undefined;
+        if (window === null || top === undefined || top.placed) continue;
+        // Gone to another screen before the window had a button for it: it stays there, even once
+        // the button gone to is no longer one that can have it.
+        if (top.picture !== null && (focus.focused !== null ? pictureBoxOf(focus.focused.box) : focus.picture) !== top.picture) continue;
+        const windows = windowsNow(store, focus);
+        const first = topOf(windows, top.picture) === window ? defaultButton(store, focus, windows, window) : null;
         if (first !== null) {
             top.placed = true;
             setFocus(focus, first, focus.keys);
@@ -899,7 +1007,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     // The focus where it can no longer be: taken away, quietly when shown nowhere. Under the window
     // on top now: a focus listener may have shown another and focused one of its buttons.
     // A button the keys pass over keeps the focus a click gave it.
-    if (focus.focused !== null && !canTake(store, focus.focused, topModal(store, focus))) {
+    if (focus.focused !== null && !canTake(store, focus.focused, windowsNow(store, focus))) {
         setFocus(focus, null, false);
     }
 
@@ -924,10 +1032,10 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     }
     if (direction !== null) {
         // The window on top now: a listener of a focus given this frame may have opened another.
-        const current = topModal(store, focus);
+        const current = windowsNow(store, focus);
         // Taken by the UI when a button has the focus to move, before anyone is told (a listener may
         // stop the scene it is in): a menu not shown leaves the keys.
-        const first = focus.focused === null ? defaultButton(store, focus, current) : null;
+        const first = focus.focused === null ? startButton(store, focus, current) : null;
         if (focus.focused !== null || first !== null) focus.took = true;
         if (focus.focused === null) {
             setFocus(focus, first, true);
@@ -948,10 +1056,10 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     if (actions.justPressed('ui-accept')) {
         const button = focus.focused;
         if (button === null) {
-            const first = defaultButton(store, focus, topModal(store, focus));
+            const first = startButton(store, focus, windowsNow(store, focus));
             if (first !== null) focus.took = true;
             setFocus(focus, first, true);
-        } else if (!canTake(store, button, topModal(store, focus))) {
+        } else if (!canTake(store, button, windowsNow(store, focus))) {
             // Asked again: a listener of a move this frame disabled it, or opened a window. No press.
             focus.took = true;
         } else {
@@ -969,8 +1077,13 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
     // Back: told to the window on top, or to the group the focus is in.
     if (actions.justPressed('ui-back')) {
         // The window on top now: an accept this frame may have opened another.
-        const modal = topModal(store, focus);
-        const scope = modal !== null ? focus.scopes.get(modal) ?? null : focus.focused !== null ? scopeOf(focus, focus.focused.box) : null;
+        const windows = windowsNow(store, focus);
+        const { picture } = focus;
+        const modal = windows.screen ?? (picture !== null ? topOf(windows, picture) : null);
+        // In a picture whose button with the focus went, its first group: the way out of it.
+        const scope = modal !== null ? focus.scopes.get(modal) ?? null
+            : focus.focused !== null ? scopeOf(focus, focus.focused.box)
+                : picture !== null && uiShown(picture) ? scopesIn(store, focus, picture)[0] ?? null : null;
         if (scope !== null) {
             focus.took = true;
             tell(scope.back, undefined);
@@ -980,9 +1093,9 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
 
     const pointer = store.get('input').pointer;
     // The window on top now: a press or a back this frame may have opened one.
-    const above = topModal(store, focus);
+    const above = windowsNow(store, focus);
     for (const button of focus.buttons.values()) {
-        if (!usable(store, button.box) || (above !== null && !uiWithin(button.box, above))) {
+        if (!usable(store, button.box) || barred(above, button.box)) {
             button.hovered = false;
             button.pressers.clear();
         } else {
@@ -1046,10 +1159,7 @@ export const carryUiTime = (store: TRuntimeStore, unscaled: number): void => {
 
 /** Keeps the pointer from what is outside the window on top: set while a game has one. */
 const block = (store: TRuntimeStore, focus: TFocus): void => {
-    store.get('input').pointer.setBlocker((box) => {
-        const modal = topModal(store, focus);
-        return modal !== null && !uiWithin(box, modal);
-    });
+    store.get('input').pointer.setBlocker((box) => barred(windowsNow(store, focus), box));
 };
 
 /**
@@ -1171,10 +1281,11 @@ const handleOfScope = (store: TRuntimeStore, scope: TScope): TFocusScopeHandle =
     options: scope.options,
     focusFirst: () => {
         const focus = managerOf(store);
-        const modal = topModal(store, focus);
+        const windows = windowsNow(store, focus);
         const named = scope.options.defaultFocus;
-        const byName = named !== undefined ? buttonNamed(store, focus, named, modal, scope.box) : null;
-        const found = byName ?? firstOf(store, candidates(store, focus, scope.box, modal));
+        const byName = named !== undefined ? buttonNamed(store, focus, named, windows, scope.box, pictureBoxOf(scope.box)) : null;
+        const on = pictureBoxOf(scope.box);
+        const found = byName ?? firstOf(store, candidates(store, focus, scope.box, windows).filter((button) => pictureBoxOf(button.box) === on));
         if (found !== null) setFocus(focus, found, true);
     },
     onBack: (listener) => listen(scope.back, listener as () => void),
@@ -1189,7 +1300,7 @@ const handleOfScope = (store: TRuntimeStore, scope: TScope): TFocusScopeHandle =
 export const focusButton = (store: TRuntimeStore, box: TBox): boolean => {
     const focus = focusOf.get(store);
     const button = focus?.buttons.get(box);
-    if (focus === undefined || button === undefined || !canFocus(store, button, topModal(store, focus))) return false;
+    if (focus === undefined || button === undefined || !canFocus(store, button, windowsNow(store, focus))) return false;
     // Asked while a move is told, it waits its turn; otherwise a blur listener may have kept it from coming.
     if (focus.telling) {
         setFocus(focus, button, true);
@@ -1200,11 +1311,43 @@ export const focusButton = (store: TRuntimeStore, box: TBox): boolean => {
 };
 
 /**
+ * Takes the focus away from the button with it, and from one waiting to get it.
+ *
+ * @internal
+ */
+export const blurButton = (store: TRuntimeStore): void => {
+    const focus = focusOf.get(store);
+    if (focus === undefined) return;
+    focus.heir = null;
+    focus.picture = null;
+    // Nor does a window that goes, or one still to take it, bring it back into a picture.
+    for (const was of focus.open.values()) {
+        if (was.picture !== null) {
+            was.aside = true;
+            was.placed = true;
+        }
+        if (was.button !== null && pictureBoxOf(was.button.box) !== null) {
+            was.button = null;
+            was.visible = false;
+        }
+        was.from = null;
+    }
+    setFocus(focus, null, false);
+};
+
+/**
  * The button with the focus now, if any.
  *
  * @internal
  */
 export const focusedButtonBox = (store: TRuntimeStore): TBox | null => focusOf.get(store)?.focused?.box ?? null;
+
+/**
+ * The picture on a model the player is in (`focusUi`), or `null` for the game's own screen.
+ *
+ * @internal
+ */
+export const uiPictureOf = (store: TRuntimeStore): TBox | null => focusOf.get(store)?.picture ?? null;
 
 /**
  * Whether the UI is taking the player's input now (`useUiFocus().takingInput`): a window over the rest is shown, the focus is on
@@ -1215,7 +1358,10 @@ export const focusedButtonBox = (store: TRuntimeStore): TBox | null => focusOf.g
 export const uiTakesInput = (store: TRuntimeStore): boolean => {
     const focus = focusOf.get(store);
     if (focus === undefined) return false;
-    if (focus.took || topModal(store, focus) !== null) return true;
+    if (focus.took) return true;
+    const windows = windowsNow(store, focus);
+    // A window of the picture the player is in is over the rest too, whether or not a button has the focus.
+    if (windows.screen !== null || (focus.picture !== null && topOf(windows, focus.picture) !== null)) return true;
     return focus.focused !== null && focus.visible && canTake(store, focus.focused, null);
 };
 

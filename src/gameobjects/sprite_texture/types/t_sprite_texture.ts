@@ -95,6 +95,22 @@ export type TSpriteTexture = {
      */
     background: TColor;
     /**
+     * Whether what is drawn into it can be pressed on the models that show it.
+     */
+    pointer: boolean;
+    /**
+     * The tag of the models the pointer goes through on its way to it, or `null`.
+     */
+    pointerThrough: string | null;
+    /**
+     * How far from the camera it can be pressed, or `null` for any distance.
+     */
+    pointerDistance: number | null;
+    /**
+     * How many times a second it is drawn, or `null` for every frame.
+     */
+    fps: number | null;
+    /**
      * The picture itself, ready from the first frame and found in the game's textures by its `key`.
      */
     texture: TTexture;

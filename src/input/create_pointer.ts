@@ -8,7 +8,11 @@ import { screenSizeOf } from '../DOM/screen_size';
 import { unapplyView2d } from '../render/shared';
 import { cameraAsDrawn } from '../camera/camera_as_drawn';
 import type { TPixelSnap } from '../game/types/t_game_options';
-import { pickTargets as pickAll, pickTargetsAt as pickAllAt } from './pick_targets';
+import { lookAt, pickTargets as pickAll, pickTargetsAt as pickAllAt } from './pick_targets';
+import type { TLook, TPictureAim } from './pick_targets';
+import { anyPressablePicture } from '../gameobjects/sprite_texture/create_sprite_texture';
+import { flatCameraOf } from '../camera/flat_camera_of';
+import { viewOf } from '../box/view_of';
 import { ownerOfDrawable } from '../box/drawable_owner';
 import { answeringPointer, topmostListening } from './topmost_listening';
 import type { TBox } from '../box';
@@ -82,7 +86,7 @@ type TZone = { target: TPointerTarget; box: TBox; spec: TDropZoneSpec };
  * pixels), how far it must go to be a drag (game pixels too), whether it went that far, and the
  * drop zone under it.
  */
-type TDrag = { target: TPointerTarget; pointerId: number; pointerType: TPointerType; startX: number; startY: number; x: number; y: number; slop: number; started: boolean; over: TZone | null };
+type TDrag = { target: TPointerTarget; pointerId: number; pointerType: TPointerType; startX: number; startY: number; x: number; y: number; slop: number; started: boolean; over: TZone | null; startIn: { x: number; y: number } | null };
 
 /**
  * Whether a set of events reacts to being dragged.
@@ -113,6 +117,18 @@ const PAGE_PIXELS = 800;
 /** What listeners were told of a release the system took back (a `pointercancel`): no press of anything. */
 const cancelledInfos = new WeakSet<TPointerInfo>();
 
+/** What was told of a pointer that is not really there: see `isOffPicture`. */
+const offPicture = new WeakSet<TPointerInfo>();
+
+/**
+ * Whether what a listener is told is of a pointer that is not on what it is in: off a picture on a
+ * model its press started on, whose place goes on as if the picture did, or in a picture that cannot
+ * be pressed. A UI is dragged by it and never pressed.
+ *
+ * @internal
+ */
+export const isOffPicture = (info: TPointerInfo): boolean => offPicture.has(info);
+
 /**
  * Whether a release a listener was told of is one the system took back, rather than a real one.
  *
@@ -129,14 +145,151 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     let lastPositionType: TPointerType = 'mouse';
     const blocked = (box: TBox | undefined): boolean => blocker !== null && box !== undefined && blocker(box);
     const targetBox = (target: TPointerTarget): TBox | undefined => ('children' in target ? target : ownerOfDrawable(target)?.box);
+    const unblocked = (hits: Array<TPointerPicture>): Array<TPointerPicture> => (blocker === null ? hits : hits.filter((hit) => !blocked(ownerOfDrawable(hit)?.box)));
+
+    // The pictures on models each pressing pointer started on: the press goes on in them wherever it goes.
+    const heldPictures = new Map<number, readonly TPictureAim[]>();
+    // The flat UI that takes the pointer where it is (a button, a list that scrolls): over a picture on a model.
+    let covers: Array<{ box: TBox; test: (info: TPointerInfo) => boolean }> = [];
+    /** Where each pointer was last in each picture: what is told to something it just left. */
+    const lastIn = new WeakMap<TBox, Map<number, { x: number; y: number }>>();
+    /**
+     * Where a pointer is in the pictures shown by models, for the point last asked about: `on` for one
+     * it is on, not for one a press started on and left. `aimed` when, with the mouse captured, what
+     * the middle of the screen is on takes it, so nothing flat does.
+     */
+    type TSight = { x: number; y: number; pointerId: number; pictures: Map<TBox, { x: number; y: number; on: boolean }>; aims: readonly TPictureAim[]; aimed: boolean };
+    let sight: TSight | null = null;
+
+    /** Where the models are looked for: the middle of the screen while the mouse is captured, as it is seen. */
+    const aimOf = (store: TRuntimeStore): { x: number; y: number } | undefined => {
+        if (!lockedHere()) return undefined;
+        const { width, height } = screenSizeOf(canvas);
+        return seenThroughPost(store, width / 2, height / 2, width, height);
+    };
+
+    /**
+     * Whether something flat takes the pointer before a picture on a model under it does: on the
+     * screen, or on the picture that model is seen in (`within`).
+     */
+    const covered = (over: Array<TPointerPicture>, within: TBox | null, x: number, y: number): boolean => {
+        const seen = unblocked(over);
+        for (const hit of seen) {
+            for (let at = ownerOfDrawable(hit)?.box ?? null; at !== null; at = at.spriteTexture !== null ? null : at.parent) if (at.ui !== null) return true;
+        }
+        // What a rule waits a click on answers too, with no target of its own.
+        if (answeringPointer(seen, listening, claims).from !== null) return true;
+        return covers.some(({ box, test }) => {
+            if (box.destroyed || blocked(box)) return false;
+            const view = viewOf(box);
+            return (view.spriteTexture === null ? null : view) === within && test(infoFor(box, x, y, 'main', []));
+        });
+    };
+
+    /** What a pointer is on, the pictures on models included, with where it is in them noted. */
+    const seeing = (look: TLook, x: number, y: number, pointerId: number): { hits: Array<TPointerPicture>; sight: TSight } => {
+        const locked = lockedHere();
+        const now: TSight = { x, y, pointerId, pictures: new Map(), aims: [], aimed: false };
+        // Asked with no picture first: a cover's own place is on the screen.
+        sight = now;
+        const reached: TPictureAim[] = [];
+        for (const aim of look.aims) {
+            const within = reached.at(-1)?.box ?? null;
+            // The middle of the screen, with the mouse captured, is on what is there and not on the HUD.
+            if (!(within === null && locked) && covered(aim.over, within, x, y)) break;
+            reached.push(aim);
+            now.pictures.set(aim.box, { x: aim.x, y: aim.y, on: true });
+        }
+        const taken = reached.length > 0;
+        for (const aim of heldPictures.get(pointerId) ?? []) {
+            const at = look.held.get(aim.box);
+            if (at === undefined) continue;
+            const on = now.pictures.get(aim.box);
+            if (on !== undefined) aim.slip = { x: on.x - at.x, y: on.y - at.y };
+            else now.pictures.set(aim.box, { x: at.x + (aim.slip?.x ?? 0), y: at.y + (aim.slip?.y ?? 0), on: false });
+        }
+        // One whose model is not there any more (hidden, gone): where the pointer was last in it, so what
+        // was pressed in it still hears the release.
+        for (const { box } of heldPictures.get(pointerId) ?? []) {
+            const last = now.pictures.has(box) || box.destroyed ? undefined : lastIn.get(box)?.get(pointerId);
+            if (last !== undefined) now.pictures.set(box, { ...last, on: false });
+        }
+        now.aims = reached;
+        now.aimed = taken && locked;
+        for (const [box, at] of now.pictures) {
+            let places = lastIn.get(box);
+            if (places === undefined) lastIn.set(box, places = new Map());
+            // A finger's number is not used again: only those that press are kept, and the mouse.
+            if (places.size > active.size + 1) for (const id of [...places.keys()]) if (!active.has(id) && id !== MOUSE_ID) places.delete(id);
+            places.set(pointerId, { x: at.x, y: at.y });
+        }
+        sight = now;
+        if (!taken) return { hits: unblocked(look.hits), sight: now };
+        // The innermost first: a screen seen in a screen is over it.
+        const inside = [...reached].reverse().flatMap((aim) => aim.hits);
+        return { hits: unblocked(locked ? inside : [...inside, ...look.hits]), sight: now };
+    };
+
     // What is under the pointer, less what a window over the rest keeps from it.
-    const pickTargets = (store: TRuntimeStore, x: number, y: number): Array<TPointerPicture> => {
-        const hits = pickAll(store, x, y);
-        return blocker === null ? hits : hits.filter((hit) => !blocked(ownerOfDrawable(hit)?.box));
+    const pickTargets = (store: TRuntimeStore, x: number, y: number, pointerId = current.pointerId): Array<TPointerPicture> => {
+        if (!anyPressablePicture()) {
+            sight = null;
+            return unblocked(pickAll(store, x, y));
+        }
+        const look = lookAt(store, [{ x, y, aim: aimOf(store), held: heldPictures.get(pointerId) }])[0]!;
+        return seeing(look, x, y, pointerId).hits;
     };
     const pickTargetsAt = (store: TRuntimeStore, points: ReadonlyArray<{ x: number; y: number }>): Array<Array<TPointerPicture>> => {
-        const all = pickAllAt(store, points);
-        return blocker === null ? all : all.map((hits) => hits.filter((hit) => !blocked(ownerOfDrawable(hit)?.box)));
+        if (!anyPressablePicture()) return pickAllAt(store, points).map(unblocked);
+        const aim = aimOf(store);
+        const before = sight;
+        const all = lookAt(store, points.map(({ x, y }) => ({ x, y, aim }))).map((look, i) => seeing(look, points[i]!.x, points[i]!.y, NaN).hits);
+        sight = before;
+        return all;
+    };
+
+    /**
+     * What is at a point of the screen, or of a picture (`within`, in its pixels), with what is on the
+     * screens its models show there, the one on top first. Asked of a point and not of a pointer: with
+     * the mouse captured too, and whatever a window keeps from it.
+     */
+    const pickAt = (store: TRuntimeStore, x: number, y: number, within: TBox | null): Array<TPointerPicture> => {
+        if (!anyPressablePicture()) return pickAll(store, x, y);
+        const look = lookAt(store, [{ x, y }], within)[0]!;
+        const before = sight;
+        const now: TSight = { x, y, pointerId: current.pointerId, pictures: new Map(), aims: [], aimed: false };
+        if (within !== null) now.pictures.set(within, { x, y, on: true });
+        sight = now;
+        try {
+            const inside: Array<TPointerPicture> = [];
+            let around = within;
+            for (const aim of look.aims) {
+                if (covered(aim.over, around, x, y)) break;
+                now.pictures.set(aim.box, { x: aim.x, y: aim.y, on: true });
+                inside.unshift(...aim.hits);
+                around = aim.box;
+            }
+            return [...inside, ...look.hits];
+        } finally {
+            sight = before;
+        }
+    };
+
+    /**
+     * Where a point of the screen is for what `box` is in: the same point, or the picture's pixels in a
+     * picture shown by a model. `on` says whether the pointer is really there: not on a picture a press
+     * left, nor one that cannot be pressed. `null` in a picture the pointer is not on.
+     */
+    const placeFor = (box: TBox, x: number, y: number, pointerId = current.pointerId): { x: number; y: number; on: boolean } | null => {
+        const view = viewOf(box);
+        const picture = view.spriteTexture;
+        if (picture !== null && !picture.pointer) return { x, y, on: false };
+        if (picture === null && !lockedHere()) return { x, y, on: true };
+        if (sight === null || sight.x !== x || sight.y !== y || sight.pointerId !== pointerId) {
+            if (seenBy === null || !anyPressablePicture()) return picture === null ? { x, y, on: true } : null;
+            pickTargets(seenBy, x, y, pointerId);
+        }
+        return picture === null ? { x, y, on: sight?.aimed !== true } : sight?.pictures.get(view) ?? null;
     };
 
     /**
@@ -162,13 +315,13 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     /**
      * Where the pointer was last seen over the canvas, or `null` once it left.
      */
-    let lastPosition: { x: number; y: number } | null = null;
+    let lastPosition: { x: number; y: number; pointerId: number } | null = null;
     /**
      * Where a pointer that pressed or let go and then left in the same frame was: a quick tap sends
      * its down, its up and its leave between two frames, and the frame that reads it as just pressed
      * has to be able to ask where. Kept for that frame only; hovering still ends at the leave.
      */
-    let leftAfterPress: { x: number; y: number } | null = null;
+    let leftAfterPress: { x: number; y: number; pointerId: number } | null = null;
     /**
      * What listens under the pointer right now.
      */
@@ -357,7 +510,9 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         const asked = registrations.filter((registration) => registration.kind === 'wheel' && !blocked(registration.box));
         let seen: { x: number; y: number } | null = null;
         const wanted = asked.some((registration) => {
-            if (registration.wants === undefined) return true;
+            // Inside a picture on a model it is asked for only where the pointer is on it.
+            const inPicture = viewOf(registration.box).spriteTexture?.pointer === true;
+            if (registration.wants === undefined && !inPicture) return true;
             if (seen === null) {
                 if (seenBy !== null) {
                     snap = seenBy.get('config').pixelSnap;
@@ -367,7 +522,9 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     seen = at;
                 }
             }
-            return registration.wants(infoFor(registration.box, seen.x, seen.y, 'middle', []));
+            sight = null;
+            if (inPicture && placeFor(registration.box, seen.x, seen.y)?.on !== true) return false;
+            return registration.wants === undefined || registration.wants(infoFor(registration.box, seen.x, seen.y, 'middle', []));
         });
         if (!wanted) {
             return;
@@ -432,23 +589,36 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
     /**
      * What a listener belonging to `box` is told: the world through the camera of its own scene.
      */
-    const infoFor = (box: TBox, screenX: number, screenY: number, button: TPointerButtonName, hits: Array<TPointerPicture>): TPointerInfo => {
-        const world = unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, snap), { x: screenX, y: screenY });
-        return {
-            screenX,
-            screenY,
+    const infoFor = (box: TBox, screenX: number, screenY: number, button: TPointerButtonName, hits: Array<TPointerPicture>, pointerType = current.pointerType): TPointerInfo => {
+        const view = viewOf(box);
+        const pressable = view.spriteTexture?.pointer === true;
+        const at = placeFor(box, screenX, screenY) ?? { x: NaN, y: NaN, ...lastIn.get(view)?.get(current.pointerId), on: false };
+        const world = unapplyView2d(worldCameraOf(box), at);
+        const own = pressable ? hits.filter((hit) => {
+            const owner = ownerOfDrawable(hit)?.box;
+            return owner !== undefined && viewOf(owner) === view;
+        }) : hits;
+        const info: TPointerInfo = {
+            screenX: at.x,
+            screenY: at.y,
             worldX: world.x,
             worldY: world.y,
             movementX: movement.x,
             movementY: movement.y,
             button,
             pointerId: current.pointerId,
-            pointerType: current.pointerType,
+            pointerType,
             time: current.time ?? momentOf({}),
-            target: hits[0] ?? null,
-            hits,
+            target: own[0] ?? null,
+            hits: own,
         };
+        if (!at.on) offPicture.add(info);
+        return info;
     };
+
+    /** The camera a box's listeners have the world through: in a picture that can be pressed, its own. */
+    const worldCameraOf = (box: TBox): ReturnType<typeof cameraAsDrawn> =>
+        viewOf(box).spriteTexture?.pointer === true ? flatCameraOf(box, snap) : cameraAsDrawn(rootOf(box).camera2d, snap);
 
     /**
      * Whether this canvas has the mouse. No page (a test, the native runtime) is never captured.
@@ -619,11 +789,26 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
         hits.filter((hit) => hit !== drag.target && !sitsIn(hit, drag.target));
 
     /**
+     * How far a press went from where it started: across the screen, or, with the mouse captured (it
+     * stays where it is on the screen), across the picture it is aimed at.
+     */
+    const draggedBy = (drag: TDrag, screenX: number, screenY: number): number => {
+        const box = lockedHere() ? targetBox(drag.target) : undefined;
+        const at = box === undefined || drag.startIn === null ? null : placeFor(box, screenX, screenY);
+        return at === null ? Math.hypot(screenX - drag.startX, screenY - drag.startY) : Math.hypot(at.x - drag.startIn!.x, at.y - drag.startIn!.y);
+    };
+
+    /**
      * What a drag listener belonging to `box` is told.
      */
     const dragInfo = (box: TBox, drag: TDrag, screenX: number, screenY: number, button: TPointerButtonName, under: Array<TPointerPicture>): TPointerDragInfo => {
         const pointerInfo = infoFor(box, screenX, screenY, button, under);
-        const start = unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, snap), { x: drag.startX, y: drag.startY });
+        // Where it started, as what `box` is in has it. In another picture than what is dragged there is
+        // no such place, and it starts where it is.
+        const view = viewOf(box);
+        const place = view.spriteTexture?.pointer !== true ? { x: drag.startX, y: drag.startY }
+            : viewOf(targetBox(drag.target) ?? box) === view ? drag.startIn : null;
+        const start = place === null ? { x: pointerInfo.worldX, y: pointerInfo.worldY } : unapplyView2d(worldCameraOf(box), place);
         return {
             ...pointerInfo,
             startX: start.x,
@@ -823,7 +1008,24 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
 
         isDragging: (pointerId) => drags.has(pointerId),
 
-        infoAt: (box) => (lastPosition === null ? null : { ...infoFor(box, lastPosition.x, lastPosition.y, 'main', []), pointerType: lastPositionType }),
+        infoAt: (box) => {
+            if (lastPosition === null) return null;
+            const at = viewOf(box).spriteTexture?.pointer === true ? placeFor(box, lastPosition.x, lastPosition.y) : undefined;
+            if (at === null) return null;
+            return infoFor(box, lastPosition.x, lastPosition.y, 'main', [], lastPositionType);
+        },
+
+        placeFor: (box, x, y, pointerId) => placeFor(box, x, y, pointerId),
+
+        cover: (box, test) => {
+            const cover = { box, test };
+            covers.push(cover);
+            const off = (): void => {
+                covers = covers.filter((each) => each !== cover);
+            };
+            box.cleanups.push(off);
+            return off;
+        },
 
         setBlocker: (blocks) => {
             blocker = blocks;
@@ -862,6 +1064,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             queue = [];
             // A new frame: what is under the fingers is asked again.
             underActive = null;
+            sight = null;
             leftAfterPress = null;
             wentDown.clear();
             wentDownAt.clear();
@@ -917,7 +1120,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             const released: number[] = [];
             const size = screenSizeOf(canvas);
             for (const event of events) {
-                for (const id of released.splice(0)) claimedOn.delete(id);
+                for (const id of released.splice(0)) {
+                    claimedOn.delete(id);
+                    heldPictures.delete(id);
+                }
+                sight = null;
                 // What the last event's callbacks covered with a window ends before this one.
                 endBlockedDrags();
                 // Taken by a listener of this very event, or not: asked afresh for each one.
@@ -950,13 +1157,14 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     }
                     continue;
                 }
-                lastPosition = { x: screenX, y: screenY };
+                lastPosition = { x: screenX, y: screenY, pointerId };
                 lastPositionType = event.pointerType;
                 leftAfterPress = null;
 
                 // What is pressing, kept before anyone is told, so a listener that asks `isDown`
                 // hears the same as the event it is handling.
                 if (kind === 'down') {
+                    heldPictures.delete(pointerId);
                     active.set(pointerId, { pointerId, pointerType: event.pointerType, screenX, screenY });
                     goneDown(button, event.time);
                     claimedOn.delete(pointerId);
@@ -972,12 +1180,19 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                 }
 
                 const listeners = registrations.filter((registration) => registration.kind === kind);
-                if (listeners.length === 0 && listening.size === 0 && claims.size === 0) {
+                // What a press started on, and where it goes in it, is kept with nobody to tell too: a
+                // release or `position` asks for it later.
+                const holds = anyPressablePicture() && (kind === 'down' || heldPictures.has(pointerId));
+                if (listeners.length === 0 && listening.size === 0 && claims.size === 0 && !holds) {
                     continue;
                 }
 
                 // Worked out once per event: every listener and every sprite sees the same answer.
                 const hits = pickTargets(store, screenX, screenY);
+                if (kind === 'down') {
+                    const pictures = (sight as TSight | null)?.aims ?? [];
+                    if (pictures.length > 0) heldPictures.set(pointerId, pictures);
+                }
 
                 for (const registration of listeners) {
                     // A listener removed by an earlier one in this same event does not run.
@@ -993,10 +1208,17 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     if (registration.box.destroyed || scene.paused || scene.held || isBehindSplash(store, scene) || blocked(registration.box)) {
                         continue;
                     }
+                    // In a picture the pointer is not on, nor pressed in: not told. The wheel turns only what
+                    // the pointer is on, whatever is held.
+                    if (viewOf(registration.box).spriteTexture?.pointer === true) {
+                        const place = placeFor(registration.box, screenX, screenY);
+                        if (place === null || (kind === 'wheel' && !place.on)) continue;
+                    }
                     const info = infoFor(registration.box, screenX, screenY, button, hits);
                     if (cancelled) cancelledInfos.add(info);
                     if (kind === 'wheel') {
-                        (registration.listener as TPointerWheelListener)({ ...info, deltaX, deltaY });
+                        // Written on what it is told, never a copy: `isOffPicture` knows it by itself.
+                        (registration.listener as TPointerWheelListener)(Object.assign(info, { deltaX, deltaY }));
                     } else {
                         (registration.listener as TPointerListener)(info);
                     }
@@ -1019,7 +1241,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     if (drag !== undefined) {
                         drag.x = screenX;
                         drag.y = screenY;
-                        if (!drag.started && Math.hypot(screenX - drag.startX, screenY - drag.startY) >= drag.slop) {
+                        if (!drag.started && draggedBy(drag, screenX, screenY) >= drag.slop) {
                             drag.started = true;
                             fireDrag(drag, 'onDragStart', screenX, screenY, button, hits);
                             // Its start may open a window over it: then it ends there.
@@ -1053,7 +1275,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                     pressedFrom.set(pointerId, chainOf(from));
                     // Only the main button drags: the right one opens a menu, the middle one pans.
                     if (topmost !== null && button === 'main' && (listening.get(topmost)?.connections.some(draggable) ?? false)) {
-                        drags.set(pointerId, { target: topmost, pointerId, pointerType: event.pointerType, startX: screenX, startY: screenY, x: screenX, y: screenY, slop: slopFor(event.pointerType), started: false, over: null });
+                        drags.set(pointerId, { target: topmost, pointerId, pointerType: event.pointerType, startX: screenX, startY: screenY, x: screenX, y: screenY, slop: slopFor(event.pointerType), started: false, over: null, startIn: placeFor(targetBox(topmost)!, screenX, screenY) });
                     }
                     fireSprite(topmost, 'onPointerDown', screenX, screenY, button, hits);
                     continue;
@@ -1098,7 +1320,11 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
                 pressedFrom.delete(pointerId);
                 pressed.delete(pointerId);
             }
-            for (const id of released.splice(0)) claimedOn.delete(id);
+            for (const id of released.splice(0)) {
+                claimedOn.delete(id);
+                heldPictures.delete(id);
+            }
+            sight = null;
             current.pointerId = MOUSE_ID;
             current.pointerType = 'mouse';
             current.time = null;
@@ -1122,6 +1348,7 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             endBlockedDrags();
         },
 
+        pick: pickAt,
         touches: () => [...active.values()],
         justPressed: (button) => (button === undefined ? wentDown.size > 0 : wentDown.has(button)),
         justReleased: (button) => (button === undefined ? cameUp.size > 0 : cameUp.has(button)),
@@ -1196,6 +1423,9 @@ export const createPointer = (canvas: HTMLCanvasElement, options: { contextMenu?
             hovered = null;
             pressed.clear();
             claimedOn.clear();
+            heldPictures.clear();
+            covers = [];
+            sight = null;
             drags.clear();
             zones = [];
             active.clear();

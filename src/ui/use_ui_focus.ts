@@ -1,7 +1,7 @@
 import { getActiveGame } from '../store';
 import { sceneOnly } from '../game_systems/game_systems';
 import { outsideSceneBody } from '../utils/outside_scene_body';
-import { focusedButtonBox, uiTakesInput } from './focus';
+import { blurButton, focusedButtonBox, uiTakesInput } from './focus';
 import type { TUiFocusHandle } from './types/t_button';
 
 /**
@@ -9,7 +9,8 @@ import type { TUiFocusHandle } from './types/t_button';
  * and which button has the focus. A game whose own actions share keys with the UI's (Space to jump
  * and to press, Escape to pause and to go back) leaves them alone while `takingInput` is on: a
  * window over the rest is shown, the focus is shown on a button, or the UI took one of its actions
- * this frame (the Escape that closed the pause menu does not open it again).
+ * this frame (the Escape that closed the pause menu does not open it again). `blur()` takes the focus
+ * away: a player who leaves a machine whose screen (`createSpriteTexture`) the keys were in.
  *
  * Experimental: what is here can change from one version to the next before it is kept as it is.
  *
@@ -48,5 +49,6 @@ export const useUiFocus = (): TUiFocusHandle => {
         get focused() {
             return focusedButtonBox(store);
         },
+        blur: () => blurButton(store),
     };
 };

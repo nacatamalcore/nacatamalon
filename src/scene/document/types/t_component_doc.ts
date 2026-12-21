@@ -1480,6 +1480,15 @@ export type TSpriteTextureComponent = {
      */
     hide?: TViewFilterDoc;
     only?: TViewFilterDoc;
+    /**
+     * Written only when it is `true`: what is in it can be pressed on the models that show it, through
+     * those carrying `pointerThrough` and from as near as `pointerDistance`.
+     */
+    pointer?: boolean;
+    pointerThrough?: string;
+    pointerDistance?: number;
+    /** How many times a second it is drawn; every frame when left out. */
+    fps?: number;
 };
 
 /**

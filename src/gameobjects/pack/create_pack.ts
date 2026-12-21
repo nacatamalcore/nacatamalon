@@ -1,4 +1,5 @@
 import { spawnBox } from '../../box/spawn_box';
+import { ownPictures } from '../../scene/document/own_pictures';
 import { relinkIds } from '../../scene/document/relink_ids';
 import { whenLoaded } from '../../loaders/track_load';
 import { sceneFromDoc } from '../../scene/document/scene_from_doc';
@@ -11,6 +12,7 @@ import { connectReport } from '../../events/reports';
 import type { TGameObject } from '../../hooks/spawn/use_spawn';
 import type { TBoxNode, TSceneDoc } from '../../scene/document/types/t_scene_doc';
 import type { TPackOptions } from './types/t_pack_options';
+import type { TRuntimeStore } from '../../store';
 import { outsideSceneBody } from '../../utils/outside_scene_body';
 
 /**
@@ -48,7 +50,7 @@ const chosenDoc = (options: TPackOptions): { name: string; doc: TSceneDoc } | nu
  * A copy of the document for this one placement: its boxes get ids of their own, since two copies
  * are two objects, and the settings given are laid over the scripts on the thing itself.
  */
-const copyFor = (doc: TSceneDoc, props: TPackOptions['props']): TSceneDoc => {
+const copyFor = (doc: TSceneDoc, props: TPackOptions['props'], store: TRuntimeStore): TSceneDoc => {
     const copy = structuredClone(doc);
     const renewed = new Map<string, string>();
     const renumber = (box: TBoxNode): void => {
@@ -60,6 +62,7 @@ const copyFor = (doc: TSceneDoc, props: TPackOptions['props']): TSceneDoc => {
     renumber(copy.root);
     // What names a piece of the pack by its id (a mask's shape, a setting, a rule) names this copy's.
     relinkIds(copy.root, renewed);
+    ownPictures(copy.root, store);
     if (props !== undefined) {
         for (const component of copy.root.components) {
             if (component.type === 'script') component.props = { ...component.props, ...props };
@@ -140,7 +143,7 @@ export const createPack = (options: TPackOptions): TGameObject => {
         if (missing.length > 0) {
             warnOnce(`${pack.key}:scripts:${missing.join(',')}`, `[NacatamalOn] createPack: the pack '${pack.name}' uses ${missing.map((m) => `"${m}"`).join(', ')}, which nothing has registered, so it is built without ${missing.length === 1 ? 'it' : 'them'}. Import the pack's ${pack.name}.pack.ts once in your game.`);
         }
-        spawnBox(store, holder, chosen.name, sceneFromDoc(copyFor(chosen.doc, options.props), `${pack.src}${chosen.name}`), []);
+        spawnBox(store, holder, chosen.name, sceneFromDoc(copyFor(chosen.doc, options.props, store), `${pack.src}${chosen.name}`), []);
     };
 
     if (pack.status === 'ready') {

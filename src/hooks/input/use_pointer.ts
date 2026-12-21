@@ -1,6 +1,7 @@
 import { getActiveBox, getActiveGame } from '../../store';
-import { pickTargets } from '../../input';
 import { rootOf } from '../../box/root_of';
+import { viewOf } from '../../box/view_of';
+import { flatCameraOf } from '../../camera/flat_camera_of';
 import { unapplyView2d } from '../../render/shared';
 import { cameraAsDrawn } from '../../camera/camera_as_drawn';
 import type { TPointerHandle } from '../../input';
@@ -106,13 +107,21 @@ export const usePointer = (): TPointerHandle => {
     }
 
     const pointer = store.get('input').pointer;
+    // On a screen shown by a model, the pointer is where it is on that screen, in its pixels.
+    const inPicture = (): boolean => viewOf(box).spriteTexture?.pointer === true;
+    const placeIn = (x: number, y: number, pointerId?: number): { screenX: number; screenY: number; worldX: number; worldY: number } | null => {
+        const at = pointer.placeFor(box, x, y, pointerId);
+        if (at === null) return null;
+        const world = unapplyView2d(flatCameraOf(box, store.get('config').pixelSnap), at);
+        return { screenX: at.x, screenY: at.y, worldX: world.x, worldY: world.y };
+    };
 
     return {
         onDown: (listener) => pointer.on('down', box, listener),
         onUp: (listener) => pointer.on('up', box, listener),
         onMove: (listener) => pointer.on('move', box, listener),
         onWheel: (listener) => pointer.on('wheel', box, listener),
-        pick: (screenX, screenY) => pickTargets(store, screenX, screenY),
+        pick: (screenX, screenY) => pointer.pick(store, screenX, screenY, inPicture() ? viewOf(box) : null),
         isDown: () => pointer.touches().length > 0,
         justPressed: (button) => pointer.justPressed(button),
         justReleased: (button) => pointer.justReleased(button),
@@ -122,12 +131,17 @@ export const usePointer = (): TPointerHandle => {
             if (at === null) {
                 return null;
             }
+            if (inPicture()) return placeIn(at.x, at.y, at.pointerId);
             const world = unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), at);
             return { screenX: at.x, screenY: at.y, worldX: world.x, worldY: world.y };
         },
-        touches: () => pointer.touches().map((finger) => {
+        touches: () => pointer.touches().flatMap((finger) => {
+            if (inPicture()) {
+                const place = placeIn(finger.screenX, finger.screenY, finger.pointerId);
+                return place === null ? [] : [{ ...finger, ...place }];
+            }
             const world = unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), { x: finger.screenX, y: finger.screenY });
-            return { ...finger, worldX: world.x, worldY: world.y };
+            return [{ ...finger, worldX: world.x, worldY: world.y }];
         }),
         isPressing: (target) => pointer.isPressing(store, target),
         lock: (options) => pointer.lock(options),

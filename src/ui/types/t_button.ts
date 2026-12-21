@@ -127,7 +127,9 @@ export type TButtonHandle = {
 export type TFocusScopeOptions = {
     /**
      * A window over the rest: while it is shown, nothing outside it takes the pointer nor the focus,
-     * and when it goes the focus goes back where it was before it came. Default `false`.
+     * and when it goes the focus goes back where it was before it came. In a picture shown by a model
+     * (`createSpriteTexture`) it is over that picture's own UI only, and takes the focus only from
+     * there. Default `false`.
      */
     modal?: boolean;
     /** Whether the focus goes round, from the last button one way to the first. Default `false`. */
@@ -179,4 +181,9 @@ export type TUiFocusHandle = {
     readonly takingInput: boolean;
     /** The button with the focus now, or `null`. */
     readonly focused: TBox | null;
+    /**
+     * Takes the focus away from the button with it, if any: a player who walks off a machine whose
+     * screen the keys were in. The next arrow or accept starts on the screen's UI again.
+     */
+    blur(): void;
 };

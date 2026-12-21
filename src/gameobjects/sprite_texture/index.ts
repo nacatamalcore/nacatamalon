@@ -1,4 +1,4 @@
-export { createSpriteTexture, newSpriteTexture, isSpriteTexture, attachPicture, pictureOwner, pictureMadeAt, setViewFilter, resizeSpriteTexture } from './create_sprite_texture';
+export { createSpriteTexture, newSpriteTexture, isSpriteTexture, anyPressablePicture, attachPicture, pictureOwner, pictureMadeAt, setViewFilter, resizeSpriteTexture } from './create_sprite_texture';
 
 export { createView } from './create_view';
 export type { TSpriteTexture, TSpriteTextureSees, TSpriteTextureOptions, TViewFilter, TViewOptions } from './types';

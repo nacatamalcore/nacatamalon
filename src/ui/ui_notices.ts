@@ -1,4 +1,5 @@
 import type { TBox } from '../box/types/t_box';
+import { viewOf } from '../box/view_of';
 import { uiFollowNoticesOf } from './follow/ui_follow';
 import { uiOwnBoundsOf } from './layout_ui';
 import { uiColumnsOf } from './solve_ui';
@@ -7,7 +8,7 @@ const round = (n: number): number => Math.round(n * 100) / 100;
 
 /** Whether a box, or one above it, is pinned to the screen. */
 const pinned = (box: TBox): boolean => {
-    for (let at: TBox | null = box; at !== null; at = at.parent) {
+    for (let at: TBox | null = box; at !== null; at = at.spriteTexture !== null ? null : at.parent) {
         if (at.screenSpace) return true;
     }
     return false;
@@ -29,7 +30,7 @@ export const uiNoticesOf = (box: TBox): string[] => {
     const notices: string[] = uiFollowNoticesOf(box);
     if (ui === null || ui === undefined || !ui.laid) return notices;
     const style = ui.style;
-    const parentUi = box.parent?.ui ?? null;
+    const parentUi = box.spriteTexture !== null ? null : box.parent?.ui ?? null;
     const root = parentUi === null;
 
     // What it holds reaching past its edges while it neither clips nor scrolls.
@@ -82,6 +83,8 @@ export const uiNoticesOf = (box: TBox): string[] => {
     if (style.safeArea === true) {
         if (!root) {
             notices.push('Its safeArea keeps a UI root clear of the notch, and it is inside another UI: set it on the root instead.');
+        } else if (viewOf(box).spriteTexture !== null) {
+            notices.push('Its safeArea keeps a UI clear of the notch, and it is on a picture (createSpriteTexture), which has none: it does nothing here.');
         } else if (!pinned(box)) {
             notices.push('Its safeArea keeps a UI pinned to the screen clear of the notch, and it is not pinned to the screen: it does nothing here.');
         }

@@ -1044,6 +1044,12 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
                 ...(sees !== undefined ? { sees } : {}),
                 ...(sees === 'world' && hide !== undefined ? { hide } : {}),
                 ...(sees === 'world' && only !== undefined ? { only } : {}),
+                // What making the picture would refuse is left out, so one bad number does not take
+                // the screen away.
+                ...(raw.pointer === true && sees !== 'world' ? { pointer: true } : {}),
+                ...(typeof raw.pointerThrough === 'string' && raw.pointerThrough !== '' ? { pointerThrough: raw.pointerThrough } : {}),
+                ...(asNumber(raw.pointerDistance, 0) > 0 ? { pointerDistance: asNumber(raw.pointerDistance, 0) } : {}),
+                ...(asNumber(raw.fps, 0) > 0 ? { fps: asNumber(raw.fps, 0) } : {}),
             };
         }
         case 'physics-body-2d': {

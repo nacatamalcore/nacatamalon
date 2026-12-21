@@ -245,7 +245,8 @@ export type TPointerHandle = {
     onWheel(listener: TPointerWheelListener): () => void;
     /**
      * Every sprite, text, nine-slice and set of shapes under a point of the screen, the one on top
-     * first.
+     * first, those on a screen a model shows there included (`createSpriteTexture` with `pointer`). In
+     * such a screen, under a point of it.
      */
     pick(screenX: number, screenY: number): Array<TPointerPicture>;
     /**
@@ -402,6 +403,17 @@ export type TPointerSource = {
      */
     infoAt(box: TBox): TPointerInfo | null;
     /**
+     * Where a point of the screen is for what `box` is in: the same, or, in a picture shown by a model
+     * (`TSpriteTextureOptions.pointer`), the picture's pixels there. `on` is whether the pointer is
+     * really there. `null` in a picture it is not on.
+     */
+    placeFor(box: TBox, x: number, y: number, pointerId?: number): { x: number; y: number; on: boolean } | null;
+    /**
+     * Something flat that takes the pointer where `test` says, drawn there or not: what is in a model's
+     * picture under it is not told. For as long as `box` lives, or until the function given back is called.
+     */
+    cover(box: TBox, test: (info: TPointerInfo) => boolean): () => void;
+    /**
      * Waits for clicks on the boxes `claim` matches, for as long as `box` lives: with the same press,
      * release and covering as a sprite's `onClick`.
      */
@@ -447,7 +459,11 @@ export type TPointerSource = {
     /**
      * Where the pointer was last seen over the canvas, as of the last `dispatch`, or `null`.
      */
-    position(): { x: number; y: number } | null;
+    position(): { x: number; y: number; pointerId: number } | null;
+    /**
+     * What is at a point of the screen, or of the picture of `within` in its pixels, on top first.
+     */
+    pick(store: TRuntimeStore, x: number, y: number, within: TBox | null): Array<TPointerPicture>;
     /**
      * Whether a pressing pointer is on `target`. See `TPointerHandle.isPressing`.
      */

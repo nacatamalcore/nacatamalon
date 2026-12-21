@@ -43,6 +43,12 @@ export type TRayHit = {
      * Which instance, from 0, for a model made by `createMeshInstances`; `null` for any other.
      */
     instance: number | null;
+    /**
+     * Which part of its picture is there, across and down, from 0 at the top-left to 1, as the shape
+     * lays it (past 1 where it repeats, and before a material's `uvTransform` moves it). `null` for a
+     * shape with no picture coordinates.
+     */
+    uv: { x: number; y: number } | null;
 };
 
 /**
@@ -260,6 +266,9 @@ const meetMesh = (
         nx = (nx / length) * toward;
         ny = (ny / length) * toward;
         nz = (nz / length) * toward;
+        const uvs = geometry.uvs ?? null;
+        const [c0, c1, c2] = [indices[t]! * 2, indices[t + 1]! * 2, indices[t + 2]! * 2];
+        const w = 1 - u - v;
         hits.push({
             box: box as TGameObject,
             mesh,
@@ -268,6 +277,10 @@ const meetMesh = (
             distance: along,
             triangle: t / 3,
             instance,
+            uv: uvs === null ? null : {
+                x: uvs[c0]! * w + uvs[c1]! * u + uvs[c2]! * v,
+                y: uvs[c0 + 1]! * w + uvs[c1 + 1]! * u + uvs[c2 + 1]! * v,
+            },
         });
     }
 };

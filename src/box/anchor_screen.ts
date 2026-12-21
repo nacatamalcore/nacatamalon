@@ -1,6 +1,7 @@
 import type { TBox } from './types/t_box';
 import type { TRuntimeStore } from '../store';
 import { screenSizeOf } from '../DOM/screen_size';
+import { viewOf } from './view_of';
 
 /**
  * The size of the screen each scene's pinned boxes count their `anchorTo` from, in game pixels: the
@@ -75,11 +76,9 @@ export const anchorShiftOf = (box: TBox, pinnedAbove: boolean): { x: number; y: 
     if (pinnedAbove || !box.screenSpace || box.anchorTo === null) {
         return null;
     }
-    let scene = box;
-    while (scene.parent !== null) {
-        scene = scene.parent;
-    }
-    const size = sizes.get(scene);
+    // Inside a picture (`createSpriteTexture`), the picture is the screen.
+    const view = viewOf(box);
+    const size = view.spriteTexture ?? sizes.get(view);
     if (size === undefined) {
         return null;
     }

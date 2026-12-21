@@ -19,6 +19,7 @@ import type { TMaskedItem } from './apply_masks';
 export type TMaskedPick = {
     drawables: readonly TMaskedItem[];
     cameraIndex: readonly number[];
+    viewIndex: readonly number[];
     levels: readonly (TMaskLevel | null)[];
     shapes: ReadonlyMap<TMask, TShapeList>;
 };

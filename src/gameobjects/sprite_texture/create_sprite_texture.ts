@@ -57,7 +57,23 @@ export const pictureMadeAt = (record: TSpriteTexture): number => madeIn.get(reco
 export const attachPicture = (box: TBox, record: TSpriteTexture): void => {
     box.spriteTexture = record;
     owners.set(record.texture, box);
+    if (record.pointer) {
+        pressable++;
+        box.cleanups.push(() => {
+            pressable--;
+        });
+    }
 };
+
+/** How many pictures alive can be pressed, in every game of the page. */
+let pressable = 0;
+
+/**
+ * Whether any picture alive can be pressed: a game with none asks nothing more of its pointer.
+ *
+ * @internal
+ */
+export const anyPressablePicture = (): boolean => pressable > 0;
 
 /**
  * The object a picture is drawn from, or `null` for a texture that is not one, or one whose object
@@ -123,6 +139,18 @@ export const newSpriteTexture = (store: TRuntimeStore, options: TSpriteTextureOp
     if (sees !== 'world' && (options.hide !== undefined || options.only !== undefined)) {
         throw new Error("[NacatamalOn] createSpriteTexture: hide and only choose what a view of the world takes in, and this picture does not see the world. Give it sees: 'world', or leave them out.");
     }
+    if (sees === 'world' && options.pointer === true) {
+        throw new Error("[NacatamalOn] createSpriteTexture: a view of the world (sees: 'world') cannot be pressed with pointer: true. Listen to the sprite that shows it and turn the point into its world with viewToWorld.");
+    }
+    if (options.pointerThrough !== undefined && (typeof options.pointerThrough !== 'string' || options.pointerThrough === '')) {
+        throw new Error(`[NacatamalOn] createSpriteTexture: pointerThrough is ${JSON.stringify(options.pointerThrough)}, and it takes a tag, as a word.`);
+    }
+    for (const name of ['pointerDistance', 'fps'] as const) {
+        const given = options[name];
+        if (given !== undefined && !(Number.isFinite(given) && given > 0)) {
+            throw new Error(`[NacatamalOn] createSpriteTexture: ${name} is ${String(given)}, and it takes a number above 0. Leave it out for ${name === 'fps' ? 'every frame' : 'any distance'}.`);
+        }
+    }
     const hide = filterOf(options.hide, 'createSpriteTexture', 'hide');
     const only = filterOf(options.only, 'createSpriteTexture', 'only');
     // Random rather than counted: a counted name written into a scene would be handed out again to
@@ -162,6 +190,10 @@ export const newSpriteTexture = (store: TRuntimeStore, options: TSpriteTextureOp
         hide,
         only,
         background: { ...getColor(options.background ?? { r: 0, g: 0, b: 0, a: 1 }) },
+        pointer: options.pointer === true,
+        pointerThrough: options.pointerThrough ?? null,
+        pointerDistance: options.pointerDistance ?? null,
+        fps: options.fps ?? null,
         texture,
     };
     madeIn.set(record, ++made);

@@ -978,6 +978,10 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
             ...(picture.sees !== 'inside' ? { sees: picture.sees } : {}),
             ...viewFilterDoc('hide', picture.hide, box.name),
             ...viewFilterDoc('only', picture.only, box.name),
+            ...(picture.pointer ? { pointer: true } : {}),
+            ...(picture.pointerThrough !== null ? { pointerThrough: picture.pointerThrough } : {}),
+            ...(picture.pointerDistance !== null ? { pointerDistance: picture.pointerDistance } : {}),
+            ...(picture.fps !== null ? { fps: picture.fps } : {}),
         });
     }
 

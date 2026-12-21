@@ -37,7 +37,9 @@ import { rootOf } from '../box/root_of';
 import { placementInside, worldPlacementOf } from '../box/world_placement_of';
 import { pivotPlace } from '../render/shared/pivot_place';
 import { applyView2d, unapplyView2d } from '../render/shared';
-import { cameraAsDrawn } from '../camera/camera_as_drawn';
+import { flatCameraOf } from '../camera/flat_camera_of';
+import { pictureBoxOf, viewOf } from '../box/view_of';
+import { isOffPicture } from '../input/create_pointer';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import { isBehindSplash } from '../splash/behind_splash';
 
@@ -109,6 +111,12 @@ export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
     };
     walk(root);
 };
+
+/**
+ * Whether a box is laid out by the UI it is in: one a picture is drawn from (`createSpriteTexture`) is
+ * a screen of its own, laid out by the picture's size.
+ */
+const inLayout = (box: TBox): box is TBox & { ui: TUi } => box.ui !== null && box.spriteTexture === null;
 
 /** What each root's layout was worked out from, last time: compared value by value, never copied. */
 const inputs = new WeakMap<TBox, unknown[]>();
@@ -395,7 +403,7 @@ const feedBox = (box: TBox, into: Inputs): void => {
     }
     // Only the children that take part, in order: a decoration added or taken away changes nothing.
     for (const child of box.children) {
-        if (child.ui !== null && child.visible) {
+        if (inLayout(child) && child.visible) {
             feedBox(child, into);
         }
     }
@@ -479,7 +487,7 @@ const barsCameOrWent = (box: TBox): boolean => {
         }
     }
     for (const child of box.children) {
-        if (child.ui !== null && child.visible && barsCameOrWent(child)) changed = true;
+        if (inLayout(child) && child.visible && barsCameOrWent(child)) changed = true;
     }
     return changed;
 };
@@ -507,7 +515,7 @@ const scrollsUnder = (box: TBox, into: TKeptScroll[] = []): TKeptScroll[] => {
         });
     }
     for (const child of box.children) {
-        if (child.ui !== null) scrollsUnder(child, into);
+        if (inLayout(child)) scrollsUnder(child, into);
     }
     return into;
 };
@@ -539,7 +547,7 @@ const unsettled = new WeakSet<TBox>();
 const autoBarsUnder = (box: TBox): number => {
     let count = box.ui !== null && box.ui.style.overflow === 'scroll' && box.ui.style.scrollbarSpace === 'auto' ? 1 : 0;
     for (const child of box.children) {
-        if (child.ui !== null) count += autoBarsUnder(child);
+        if (inLayout(child)) count += autoBarsUnder(child);
     }
     return count;
 };
@@ -548,7 +556,7 @@ const autoBarsUnder = (box: TBox): number => {
 const forgetBars = (box: TBox): void => {
     barsShowing.delete(box);
     for (const child of box.children) {
-        if (child.ui !== null) forgetBars(child);
+        if (inLayout(child)) forgetBars(child);
     }
 };
 
@@ -571,7 +579,7 @@ const nodeOf = (box: TBox, safe: TSafeInsets | null = null): TUiLayoutNode => {
     node.wholeLine = isUiListEmptyBox(box);
     node.children = [];
     for (const child of box.children) {
-        if (child.ui !== null && child.visible) {
+        if (inLayout(child) && child.visible) {
             node.children.push(nodeOf(child));
         }
     }
@@ -673,7 +681,7 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
     }
     let at = 0;
     for (const child of box.children) {
-        if (child.ui !== null && child.visible) {
+        if (inLayout(child) && child.visible) {
             // Laid out by this one now: what it was laid out from as a root says nothing of it, so it is
             // laid out again if it comes out.
             inputs.delete(child);
@@ -975,7 +983,7 @@ const localPoint = (store: TRuntimeStore, box: TBox, info: TPointerInfo): { x: n
     const frame = placementInside(box, IDENTITY);
     // In the world, through its own scene's camera: the pointer's world is that of the scene
     // whose listener was told, which may be another one, with a camera of its own.
-    const at = pinned ? { x: info.screenX, y: info.screenY } : unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), { x: info.screenX, y: info.screenY });
+    const at = pinned ? { x: info.screenX, y: info.screenY } : unapplyView2d(flatCameraOf(box, store.get('config').pixelSnap), { x: info.screenX, y: info.screenY });
     const dx = at.x - frame.x;
     const dy = at.y - frame.y;
     const cos = Math.cos(-frame.rotation);
@@ -1012,14 +1020,18 @@ const shown = (box: TBox): boolean => {
     return true;
 };
 
+/** The box above one on the same screen: none above a picture, which is a screen of its own. */
+const aboveOnScreen = (box: TBox): TBox | null => (box.spriteTexture !== null ? null : box.parent);
+
 /**
  * Whether a point is on what can be seen of a box: inside it, inside every box it is in that cuts
  * what it holds, and kept by the rectangle masks on it and above it.
  */
 const reaches = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
+    if (isOffPicture(info)) return false;
     if (!holds(store, box, info) || !unmasked(store, box, info)) return false;
     // What follows something is on the screen on its own: nothing above it cuts it.
-    for (let at = followFrameOf(box) !== null ? null : box.parent; at !== null; at = followFrameOf(at) !== null ? null : at.parent) {
+    for (let at = followFrameOf(box) !== null ? null : aboveOnScreen(box); at !== null; at = followFrameOf(at) !== null ? null : aboveOnScreen(at)) {
         const overflow = at.ui?.style.overflow;
         // Only while its clip is on (and not turned off): a mask of its author's in its place decides instead.
         if ((overflow === 'clip' || overflow === 'scroll') && at.mask !== null && at.mask.enabled && isUiClipMask(at, at.mask) && !holds(store, at, info)) return false;
@@ -1150,7 +1162,8 @@ const hear = (box: TBox, state: TScrollState): void => {
         const onOwnBar = onBar(store, box, info);
         for (const other of own) {
             // One the pointer is kept from (under a window over the rest) takes nothing.
-            if (other === box || !shown(other) || !listens(store, other) || pointer.isBlocked(other)) continue;
+            // Nor one on another screen, a picture's or the game's.
+            if (other === box || pictureBoxOf(other) !== pictureBoxOf(box) || !shown(other) || !listens(store, other) || pointer.isBlocked(other)) continue;
             // A bar shown with nothing to scroll ('always') is still its box's: a press on it is no drag of another.
             const onOtherBar = onBar(store, other, info);
             if (isInside(box, other)) {
@@ -1164,6 +1177,7 @@ const hear = (box: TBox, state: TScrollState): void => {
         return false;
     };
     const answers = (info: TPointerInfo): boolean => canScroll(box) && shown(box) && reaches(store, box, info) && !aboveTakes(info);
+    pointer.cover(box, (info) => answers(info) || (shown(box) && listens(store, box) && reaches(store, box, info) && onBar(store, box, info)));
     pointer.on('wheel', box, (info: TPointerWheelInfo) => {
         const ui = box.ui;
         if (ui === null || !answers(info)) return;
@@ -1172,8 +1186,8 @@ const hear = (box: TBox, state: TScrollState): void => {
         // The wheel turns in the page's pixels: as many of the game's, so a notch moves the same
         // part of the screen however big the game is shown.
         // In the world, the camera's zoom too: a notch moves the same part of the screen.
-        const zoom = pinnedAt(box).pinned ? 1 : rootOf(box).camera2d?.zoom ?? 1;
-        const page = pageScale(store);
+        const zoom = pinnedAt(box).pinned ? 1 : flatCameraOf(box, 'off')?.zoom ?? 1;
+        const page = pageScale(store, box);
         const lens = zoom > 0 ? zoom : 1;
         const units = unitsOf(box);
         const speed = Math.max(0, ui.style.scrollWheelSpeed ?? 1);
@@ -1377,15 +1391,18 @@ const stillPressing = (pointer: TPointerSource, pointerId: number): boolean => {
 };
 
 /** How many of the page's pixels one of the game's is, across and down, as the game is shown now. */
-const pageScale = (store: TRuntimeStore): { x: number; y: number } => {
+const pageScale = (store: TRuntimeStore, box: TBox): { x: number; y: number } => {
     const canvas = store.get('screen').canvas as { clientWidth?: number; clientHeight?: number } | null;
     const screen = anchorScreenOf(store);
     const shownWidth = canvas?.clientWidth ?? 0;
     const shownHeight = canvas?.clientHeight ?? 0;
+    // On a picture, a notch moves the same part of it as it would of the screen.
+    const picture = viewOf(box).spriteTexture;
+    const part = picture === null || screen === null || screen.height <= 0 ? 1 : screen.height / picture.height;
     // Each way apart: pixels that are not square are shown taller than wide, or the other way.
     return {
-        x: shownWidth > 0 && screen !== null && screen.width > 0 ? shownWidth / screen.width : 1,
-        y: shownHeight > 0 && screen !== null && screen.height > 0 ? shownHeight / screen.height : 1,
+        x: shownWidth > 0 && screen !== null && screen.width > 0 ? (shownWidth / screen.width) * part : part,
+        y: shownHeight > 0 && screen !== null && screen.height > 0 ? (shownHeight / screen.height) * part : part,
     };
 };
 
@@ -1582,7 +1599,7 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
         const shiftX = ui.style.overflow === 'scroll' ? ui.scrollX + state.overX : 0;
         const shiftY = ui.style.overflow === 'scroll' ? ui.scrollY + state.overY : 0;
         for (const child of box.children) {
-            const node = child.ui === null ? undefined : nodes.get(child);
+            const node = inLayout(child) ? nodes.get(child) : undefined;
             if (node === undefined || child.ui === null) continue;
             (child.ui as TWritableUi).x = node.x - shiftX;
             (child.ui as TWritableUi).y = node.y - shiftY;
@@ -1640,7 +1657,7 @@ export const scrollBoxTo = (box: TBox, to: { x?: number; y?: number }, duration:
  */
 export const scrollBoxToShow = (child: TBox, duration: number): TBox | null => {
     let scroller: TBox | null = null;
-    for (let at = child.parent; at !== null; at = at.parent) {
+    for (let at = aboveOnScreen(child); at !== null; at = aboveOnScreen(at)) {
         if (at.ui?.style.overflow === 'scroll') {
             scroller = at;
             break;
@@ -1695,7 +1712,8 @@ export const scrollBoxToShow = (child: TBox, duration: number): TBox | null => {
 /** Whether anything above a box, or the box, is pinned to the screen. */
 const pinnedAt = (box: TBox): { pinned: boolean; above: boolean } => {
     let above = false;
-    for (let at = box.parent; at !== null; at = at.parent) {
+    // Only up to the picture it is drawn in, if any: that is its screen.
+    for (let at = aboveOnScreen(box); at !== null; at = aboveOnScreen(at)) {
         if (at.screenSpace) {
             above = true;
             break;
@@ -1712,13 +1730,16 @@ const feedSafe = (into: Inputs, safe: TSafeInsets | null): void => {
     into.feed(safe?.left);
 };
 
-const layoutRoot = (root: TBox, screen: { width: number; height: number } | null, whole: boolean): void => {
+const layoutRoot = (root: TBox, game: { width: number; height: number } | null, whole: boolean): void => {
     const { pinned, above } = pinnedAt(root);
-    const room = pinned ? screen : null;
+    // Inside a picture, the picture is the screen, and what is in it with no camera is on it as it is.
+    const view = viewOf(root);
+    const screen = view.spriteTexture ?? game;
+    const room = pinned || (view.spriteTexture !== null && view.camera2d === null && view.spriteTexture.sees !== 'world') ? screen : null;
     const anchor = !above && root.screenSpace ? root.anchorTo : null;
     // Pinned to the screen, a root that keeps clear of the notch.
     let safe: TSafeInsets | null = null;
-    if (room !== null && root.ui!.style.safeArea === true && layingOut !== null) {
+    if (room !== null && view.spriteTexture === null && root.ui!.style.safeArea === true && layingOut !== null) {
         const insets = safeInsetsOf(layingOut);
         if (insets.top > 0 || insets.right > 0 || insets.bottom > 0 || insets.left > 0) safe = insets;
     }
@@ -1855,7 +1876,7 @@ const rootsOf = (store: TRuntimeStore | null, boxes: Set<TBox> | undefined, scen
     roots.length = 0;
     if (boxes === undefined) return;
     for (const box of boxes) {
-        if (box.destroyed || (box.parent !== null && box.parent.ui !== null)) {
+        if (box.destroyed || (box.parent !== null && box.parent.ui !== null && box.spriteTexture === null)) {
             continue;
         }
         let scene = box;
@@ -1977,7 +1998,7 @@ export const uiFollowerAt = (store: TRuntimeStore, x: number, y: number): TBox |
 export const uiPointOn = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
     if (box.ui === null || !box.ui.laid || !shown(box) || !listens(store, box) || !reaches(store, box, info)) return false;
     // Its own bar too: a button that scrolls is not pressed by a click on its bar.
-    for (let at: TBox | null = box; at !== null; at = at.parent) {
+    for (let at: TBox | null = box; at !== null; at = aboveOnScreen(at)) {
         // The bar of a list a window over the rest keeps from the pointer covers nothing.
         if (at.ui !== null && at.ui.style.overflow === 'scroll' && !store.get('input').pointer.isBlocked(at) && onBar(store, at, info)) return false;
     }
@@ -1997,7 +2018,7 @@ export const uiScreenRect = (store: TRuntimeStore, box: TBox): { x: number; y: n
     const place = worldPlacementOf(box);
     const cos = Math.cos(place.rotation);
     const sin = Math.sin(place.rotation);
-    const camera = pinnedAt(box).pinned ? null : cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap);
+    const camera = pinnedAt(box).pinned ? null : flatCameraOf(box, store.get('config').pixelSnap);
     const xs: number[] = [];
     const ys: number[] = [];
     for (const [lx, ly] of [[0, 0], [ui.width, 0], [0, ui.height], [ui.width, ui.height]] as const) {
@@ -2026,7 +2047,7 @@ export const uiLocalPoint = (store: TRuntimeStore, box: TBox, screenX: number, s
     const place = worldPlacementOf(box);
     if (place.scaleX === 0 || place.scaleY === 0) return null;
     const pinned = pinnedAt(box).pinned;
-    const world = pinned ? { x: screenX, y: screenY } : unapplyView2d(cameraAsDrawn(rootOf(box).camera2d, store.get('config').pixelSnap), { x: screenX, y: screenY });
+    const world = pinned ? { x: screenX, y: screenY } : unapplyView2d(flatCameraOf(box, store.get('config').pixelSnap), { x: screenX, y: screenY });
     const dx = world.x - place.x;
     const dy = world.y - place.y;
     const cos = Math.cos(place.rotation);

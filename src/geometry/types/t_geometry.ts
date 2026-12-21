@@ -55,6 +55,12 @@ export type TGeometry = {
      * looser one still.
      */
     indices: Uint16Array | Uint32Array | null;
+    /**
+     * Which part of the picture each corner shows, two numbers a corner (across and down, from 0 to
+     * 1), kept on this side as `positions` is: what says which point of its picture a point of the
+     * model is on (`castRay`'s `uv`, a UI pressed on a model).
+     */
+    uvs: Float32Array | null;
     vertexBuffer: IBuffer | null;
     indexBuffer: IBuffer | null;
     /**
