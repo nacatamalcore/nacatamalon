@@ -1,5 +1,6 @@
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { parseUiFollow, uiFollowToDoc } from '../../ui/follow/ui_follow';
 import { parseUiBind } from '../../ui/bind/ui_bind';
 import { parseUiList } from '../../ui/list/ui_list';
 import { parseProgressOptions, parseSelectorOptions, parseSliderOptions } from '../../ui/controls/parse_controls';
@@ -1311,6 +1312,8 @@ const parseComponent = (value: unknown): TComponentDoc | null => {
             const bind = parseUiBind(raw);
             return bind === null ? null : { type: 'bind', id, ...bind };
         }
+        case 'follow':
+            return { type: 'follow', id, ...uiFollowToDoc(parseUiFollow(raw)) };
         case 'list': {
             // One that does not say a store and a field shows no list: left out.
             const list = parseUiList(raw);
@@ -1602,7 +1605,7 @@ const parseBox = (value: unknown, unknowns: TUnknowns): TBoxNode => {
         if (component !== null && control(component.type) && components.some((kept) => control(kept.type))) {
             continue;
         }
-        if (component !== null && (component.type === 'ui' || component.type === 'button' || component.type === 'focus-scope') && components.some((kept) => kept.type === component.type)) {
+        if (component !== null && (component.type === 'ui' || component.type === 'button' || component.type === 'focus-scope' || component.type === 'follow') && components.some((kept) => kept.type === component.type)) {
             continue;
         }
         if (component !== null) {

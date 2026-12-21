@@ -21,6 +21,9 @@ import { richContentOf } from '../gameobjects/text/rich/rich_content';
 import type { TTextLayout } from '../gameobjects/text/layout_text';
 import { forgetUiLook, styleUiRoot, uiLaidStyleOf, uiStyleStampOf } from './theme/style_ui';
 import { dropUiBindsOf, stepUiBinds } from './bind/ui_bind';
+import { followerOf, followersOver, followFrameOf, uiAway } from './follow/follow_frame';
+import type { TUiKept } from './follow/follow_frame';
+import { dropUiFollowOf, pinUiFollowers, stepUiFollowers } from './follow/ui_follow';
 import { dropUiListOf, stepUiLists } from './list/ui_list';
 import { isUiListEmptyBox } from './list/ui_rows';
 import { dropUiControlOf, stepUiControls } from './controls/controls';
@@ -47,7 +50,7 @@ const uiBoxesOf = new WeakMap<TRuntimeStore, Set<TBox>>();
 /** Those made with no game running (a tool, a test). */
 const looseBoxes = new Set<TBox>();
 
-type TWritableUi = { -readonly [K in keyof TUi]: TUi[K] };
+type TWritableUi = { -readonly [K in keyof TUiKept]: TUiKept[K] };
 
 /**
  * Gives a box its part in a UI, or changes the style it has. Owned by the box: it goes when the box
@@ -62,7 +65,7 @@ export const attachUi = (box: TBox, style: TUiStyle, id: string = nanoId()): TUi
     }
     const ui: TWritableUi = {
         id, style, laid: false, x: 0, y: 0, width: 0, height: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 },
-        scrollX: 0, scrollY: 0, contentWidth: 0, contentHeight: 0,
+        scrollX: 0, scrollY: 0, contentWidth: 0, contentHeight: 0, follow: null, away: false, turn: 0,
     };
     box.ui = ui;
     const store = getActiveGame();
@@ -98,6 +101,7 @@ export const dropUiUnder = (store: TRuntimeStore, root: TBox): void => {
         // and written.
         dropUiControlOf(store, box);
         dropUiBindsOf(box);
+        dropUiFollowOf(store, box);
         dropUiListOf(box);
         dropKeyedTextsOf(store, box);
         forgetUiLook(box);
@@ -670,6 +674,9 @@ const write = (box: TBox, node: TUiLayoutNode, shiftX: number, shiftY: number): 
     let at = 0;
     for (const child of box.children) {
         if (child.ui !== null && child.visible) {
+            // Laid out by this one now: what it was laid out from as a root says nothing of it, so it is
+            // laid out again if it comes out.
+            inputs.delete(child);
             write(child, node.children[at], childShiftX, childShiftY);
             at += 1;
         }
@@ -1000,7 +1007,7 @@ const listens = (store: TRuntimeStore, box: TBox): boolean => {
 /** Whether a box and everything it is in are shown: one destroyed this frame, not cleaned yet, is not. */
 const shown = (box: TBox): boolean => {
     for (let at: TBox | null = box; at !== null; at = at.parent) {
-        if (!at.visible || at.destroyed) return false;
+        if (!at.visible || at.destroyed || uiAway(at)) return false;
     }
     return true;
 };
@@ -1011,7 +1018,8 @@ const shown = (box: TBox): boolean => {
  */
 const reaches = (store: TRuntimeStore, box: TBox, info: TPointerInfo): boolean => {
     if (!holds(store, box, info) || !unmasked(store, box, info)) return false;
-    for (let at = box.parent; at !== null; at = at.parent) {
+    // What follows something is on the screen on its own: nothing above it cuts it.
+    for (let at = followFrameOf(box) !== null ? null : box.parent; at !== null; at = followFrameOf(at) !== null ? null : at.parent) {
         const overflow = at.ui?.style.overflow;
         // Only while its clip is on (and not turned off): a mask of its author's in its place decides instead.
         if ((overflow === 'clip' || overflow === 'scroll') && at.mask !== null && at.mask.enabled && isUiClipMask(at, at.mask) && !holds(store, at, info)) return false;
@@ -1070,11 +1078,35 @@ const drawOrder = (store: TRuntimeStore, box: TBox): number[] => {
     return order.reverse();
 };
 
+/** Whether a box pinned to the screen is drawn over the UIs that follow something in its scene. */
+const overFollowers = (store: TRuntimeStore, box: TBox): boolean => {
+    const drawn = followersOver(rootOf(box));
+    if (drawn === null) return true;
+    const { boxes, from, to } = drawn;
+    const its = (at: number): boolean => boxes[at] === box || isInside(boxes[at]!, box);
+    // As it was drawn, by what it draws itself or holds, whatever its place in the tree.
+    for (let at = to; at < boxes.length; at++) if (its(at)) return true;
+    for (let at = from - 1; at >= 0; at--) if (its(at)) return false;
+    // One that draws nothing, by its place.
+    return from === 0 || drawnAfter(store, box, boxes[from - 1]!);
+};
+
 /**
  * Whether `box` is drawn after `other`, over it: in a later scene, inside it, or after it among
  * the boxes they share.
  */
 const drawnAfter = (store: TRuntimeStore, box: TBox, other: TBox): boolean => {
+    const mine = followerOf(box);
+    const its = followerOf(other);
+    if (mine !== its && rootOf(box) === rootOf(other)) {
+        // Two that follow something: the nearest over the other, whatever the tree says.
+        if (mine !== null && its !== null) return followFrameOf(mine)!.order > followFrameOf(its)!.order;
+        // One that does and another that does not: the rest of the screen's UI is over it, unless the
+        // flat world is drawn after that UI, and these over the world.
+        const still = mine === null ? box : other;
+        const stillIsOver = pinnedAt(still).pinned && overFollowers(store, still);
+        return mine === null ? stillIsOver : !stillIsOver;
+    }
     const a = drawOrder(store, box);
     const b = drawOrder(store, other);
     for (let i = 0; i < Math.min(a.length, b.length); i++) {
@@ -1559,7 +1591,7 @@ const stepScrollers = (store: TRuntimeStore, delta: number): void => {
 };
 
 /** How far a box that scrolls moves what it holds, past an end too while it bounces; none for another. */
-const scrollShiftOf = (box: TBox): { x: number; y: number } => {
+const scrollShiftOf = (box: TBox): { readonly x: number; readonly y: number } => {
     const ui = box.ui;
     if (ui === null || ui.style.overflow !== 'scroll') return NO_SHIFT;
     const state = scrollStates.get(box);
@@ -1568,7 +1600,8 @@ const scrollShiftOf = (box: TBox): { x: number; y: number } => {
     return shiftNow;
 };
 
-const NO_SHIFT = Object.freeze({ x: 0, y: 0 });
+// Not frozen: one frozen `{ x, y }` slows every text (`tests/xy_shape.test.ts`). Nothing writes into it.
+const NO_SHIFT: { readonly x: number; readonly y: number } = { x: 0, y: 0 };
 const shiftNow = { x: 0, y: 0 };
 
 /**
@@ -1790,6 +1823,7 @@ export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 
     const whole = store.get('config').pixelSnap !== 'off';
     layingOut = store;
     try {
+        pinUiFollowers(store);
         // How they look this frame first, every one; then those on their way to where the last layout
         // put them go on, as they say now (a theme that just took their transition away puts them
         // there), before this one may move them again: one moved now is drawn this frame where it was.
@@ -1798,6 +1832,8 @@ export const layoutUi = (store: TRuntimeStore, scenes: readonly TBox[], delta = 
         stepUiMoves(store, delta);
         for (const root of ownRootsNow) layoutRoot(root, screen, whole);
         for (const root of looseRootsNow) layoutRoot(root, screen, whole);
+        // At the size they were just laid out to, over what they follow as the camera sees it now.
+        stepUiFollowers(store, scenes, delta);
     } finally {
         ownRootsNow.length = 0;
         looseRootsNow.length = 0;
@@ -1893,6 +1929,43 @@ export const authoredRect = (rect: TShapeRect): { x: number; y: number; width: n
         width: rect.width === kept.wrote.width ? kept.width : rect.width,
         height: rect.height === kept.wrote.height ? kept.height : rect.height,
     };
+};
+
+/**
+ * The box of a UI that follows something seen at a point of the screen what is pinned is laid out on,
+ * or `null`: the last drawn there, with what cuts or masks it taken into account. Whether its scene is
+ * paused does not matter: it is for a tool.
+ *
+ * @internal
+ */
+export const uiFollowerAt = (store: TRuntimeStore, x: number, y: number): TBox | null => {
+    const info = { screenX: x, screenY: y } as TPointerInfo;
+    // What was drawn may have stopped following since.
+    const on = (box: TBox): boolean => !box.destroyed && followerOf(box) !== null && shown(box) && reaches(store, box, info);
+    // What lays out others and draws nothing itself, under any that does.
+    const within = (box: TBox): TBox | null => {
+        for (let i = box.children.length - 1; i >= 0; i--) {
+            const found = within(box.children[i]!);
+            if (found !== null) return found;
+        }
+        return box.ui !== null && on(box) ? box : null;
+    };
+    const scenes = store.get('world').scenes;
+    for (let i = scenes.length - 1; i >= 0; i--) {
+        // One waiting to be shown is not drawn, and keeps what it last drew.
+        const drawn = scenes[i]!.held ? null : followersOver(scenes[i]!);
+        if (drawn === null) continue;
+        for (let at = drawn.to - 1; at >= drawn.from; at--) {
+            if (on(drawn.boxes[at]!)) return drawn.boxes[at]!;
+        }
+        for (let at = drawn.to - 1; at >= drawn.from; at--) {
+            const root = followerOf(drawn.boxes[at]!);
+            if (root === null || (at < drawn.to - 1 && followerOf(drawn.boxes[at + 1]!) === root)) continue;
+            const found = within(root);
+            if (found !== null) return found;
+        }
+    }
+    return null;
 };
 
 /**

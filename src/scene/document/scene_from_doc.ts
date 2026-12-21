@@ -2,6 +2,7 @@ import { attachButton, attachFocusScope } from '../../ui/focus';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { attachUi } from '../../ui/layout_ui';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { attachUiFollow, parseUiFollow } from '../../ui/follow/ui_follow';
 import { attachUiBind, parseUiBind } from '../../ui/bind/ui_bind';
 import { attachUiList, parseUiList, previewUiList, syncUiList } from '../../ui/list/ui_list';
 import type { TUiListOptions } from '../../ui/list/types/t_ui_list';
@@ -1043,6 +1044,11 @@ const buildComponent = (component: TComponentDoc, store: TRuntimeStore, src: str
             const { type: _type, id, ...options } = component;
             const bind = parseUiBind(options);
             if (bind !== null) attachUiBind(getActiveGame()!, getActiveBox()!, bind, id);
+            break;
+        }
+        case 'follow': {
+            const { type: _type, id, ...options } = component;
+            attachUiFollow(getActiveGame()!, getActiveBox()!, parseUiFollow(options), id);
             break;
         }
         case 'list':

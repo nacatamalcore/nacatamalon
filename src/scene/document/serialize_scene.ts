@@ -4,6 +4,7 @@ import { gameFontOf } from '../../gameobjects/text/text_wrap';
 import { authoredWords } from '../../language/keyed_texts';
 import { parseButtonOptions, parseFocusScopeOptions } from '../../ui/parse_button';
 import { parseUiStyle } from '../../ui/parse_ui_style';
+import { uiFollowToDoc, uiFollowOf } from '../../ui/follow/ui_follow';
 import { parseUiBind, uiBindsOf } from '../../ui/bind/ui_bind';
 import { parseUiList, uiListOf } from '../../ui/list/ui_list';
 import { uiControlOf, uiSelectorIndex } from '../../ui/controls/controls';
@@ -1094,6 +1095,9 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
         // The choice it shows, wrapped: one counted from the end (-1) is written as where it lands.
         else components.push({ type: 'selector', id: control.id, ...parseSelectorOptions({ ...raw, index: uiSelectorIndex(control.options as TSelectorOptions) }) });
     }
+    // What its UI follows, the boxes it names by their ids.
+    const follow = uiFollowOf(box);
+    if (follow !== null) components.push({ type: 'follow', id: follow.id, ...uiFollowToDoc(follow.options) });
     // Its bindings to stores, as they were given.
     for (const bind of uiBindsOf(box)) {
         const options = parseUiBind(bind.options as unknown as Record<string, unknown>);
@@ -1210,7 +1214,8 @@ const writeBox = (box: TBox, writing: TWriting): TBoxNode => {
             };
         }) } : {}),
         ...unless('visible', box.visible, true),
-        ...unless('screenSpace', box.screenSpace, false),
+        // One that follows something is pinned for as long as it does: written as it was by itself.
+        ...unless('screenSpace', follow === null ? box.screenSpace : follow.wasPinned, false),
         ...(box.anchorTo !== null && (box.anchorTo.x !== 0 || box.anchorTo.y !== 0) ? { anchorTo: { x: box.anchorTo.x, y: box.anchorTo.y } } : {}),
         ...unless('overlay', box.overlay, false),
         ...unless('unlit2d', box.unlit2d, false),

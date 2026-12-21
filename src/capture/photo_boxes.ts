@@ -1,5 +1,6 @@
 import { rootOf } from '../box/root_of';
 import { cameraAsDrawnApart } from '../camera/camera_as_drawn';
+import { uiAway } from '../ui/follow/follow_frame';
 import { gameOfBox } from '../box/box_game';
 import { applyView2d } from '../render/shared/apply_view_2d';
 import { pictureRect } from '../hitbox/hitbox_shape';
@@ -159,7 +160,7 @@ export const boxesIn = (
         }
     };
     const visit = (box: TBox): void => {
-        if (!box.visible) {
+        if (!box.visible || uiAway(box)) {
             return;
         }
         const pictures = box.drawables.filter((d): d is TPicture => (d.type === 'sprite' || d.type === 'text' || d.type === 'nine-slice') && d.visible !== false);

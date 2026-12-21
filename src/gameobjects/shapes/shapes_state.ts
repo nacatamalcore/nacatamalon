@@ -302,14 +302,15 @@ const fillPolygon = (emit: TEmitTriangle, points: ReadonlyArray<TPoint>): void =
 /**
  * Goes through the shapes as they are now, as they are drawn: for each part, filled or outlined,
  * `paint` with its colour, then its triangles to `emit`. What draws them and what asks whether a
- * point is on them read the same triangles, so the two never disagree.
+ * point is on them read the same triangles, so the two never disagree. `scale` is how many pixels one
+ * of their units is, which says how many sides a curve has: as big as they were last drawn, left out.
  *
  * @internal
  */
-export const traceShapes = (shapes: TShapes, paint: (color: TColor) => void, emit: TEmitTriangle): void => {
+export const traceShapes = (shapes: TShapes, paint: (color: TColor) => void, emit: TEmitTriangle, scale?: number): void => {
     const list = Array.isArray(shapes.shapes) ? shapes.shapes : [];
     const place = shapes.worldTransform ?? shapes.transform;
-    const scale = Math.max(Math.abs(place.scaleX), Math.abs(place.scaleY)) || 1;
+    const size = scale ?? (Math.max(Math.abs(place.scaleX), Math.abs(place.scaleY)) || 1);
     for (let at = 0; at < list.length; at++) {
         const shape = list[at]!;
         if (shape === null || typeof shape !== 'object' || shape.visible === false) {
@@ -319,7 +320,7 @@ export const traceShapes = (shapes: TShapes, paint: (color: TColor) => void, emi
         if (colors.fill === null && colors.stroke === null) {
             continue;
         }
-        const outline = outlineOf(shape, scale);
+        const outline = outlineOf(shape, size);
         if (outline === null) {
             continue;
         }
@@ -336,7 +337,7 @@ export const traceShapes = (shapes: TShapes, paint: (color: TColor) => void, emi
         }
         if (colors.stroke !== null) {
             paint(colors.stroke);
-            strokePath(outline.points, outline.closed, lookOf(shape.stroke!, outline.closed, outline.points, scale), emit);
+            strokePath(outline.points, outline.closed, lookOf(shape.stroke!, outline.closed, outline.points, size), emit);
         }
     }
 };

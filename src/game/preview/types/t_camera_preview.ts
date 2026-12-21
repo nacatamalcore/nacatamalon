@@ -33,7 +33,7 @@ export type TCameraPreview = {
     /**
      * The kinds of drawing to show. Left out, what the screen shows; `null`, all of them.
      */
-    layers?: ReadonlyArray<TDrawable['type']> | null;
+    layers?: ReadonlyArray<TDrawable['type'] | 'follow'> | null;
 };
 
 /**
@@ -45,5 +45,5 @@ export type TPreviewRequest = {
     canvas: HTMLCanvasElement;
     camera3d: TCamera3d | null;
     camera2d: TCamera2d | null;
-    layers: ReadonlyArray<TDrawable['type']> | null;
+    layers: ReadonlyArray<TDrawable['type'] | 'follow'> | null;
 };

@@ -7,7 +7,8 @@ import type { TDrawCamera2d } from '../../render/interface/draw/t_draw_camera_2d
 import type { TFog } from '../../fog/types/t_fog';
 import type { TDrawable } from '../../gameobjects/types';
 import { screenSizeOf } from '../../DOM/screen_size';
-import { collectDrawables, noteBoxesInto, notePinnedInto } from './helper/collect_drawables';
+import { anyUiFollowers, followerOf, followFrameOf, followsThrough, noteFollowersOver, uiAway } from '../../ui/follow/follow_frame';
+import { collectDrawables, noteBoxesInto, noteFollowersInto, notePinnedInto } from './helper/collect_drawables';
 import { noteAnchorScreens } from '../../box/anchor_screen';
 import { isNotedCamera, noteSpares, unfitted } from '../../camera/spare';
 import { drawingPicture, showsPicture, viewWalk, walkingView } from './helper/view_walk';
@@ -743,6 +744,67 @@ const identity2d = createCamera2d();
 // sprite writers).
 const MAX_CAMERAS_2D = 15;
 
+/** Whether a box is pinned to the screen, by itself or by one it is in. */
+const pinnedBox = (box: TBox): boolean => {
+    for (let at: TBox | null = box; at !== null; at = at.parent) if (at.screenSpace) return true;
+    return false;
+};
+
+/** Adds the UIs that follow something in a box that is shown, down to the first of each branch. */
+const addFollowersIn = (box: TBox, into: TBox[]): void => {
+    if (!box.visible || box.spriteTexture !== null || uiAway(box)) return;
+    if (followFrameOf(box) !== null) into.push(box);
+    else for (const child of box.children) addFollowersIn(child, into);
+};
+
+/**
+ * Sorts a scene with UIs that follow something, which were collected last. The rest is sorted as ever,
+ * and they go just after the last of the world, whatever its `zIndex`: over it, and under what is
+ * pinned to the screen from there on, so a menu covers them. Each is sorted on its own, so a `zIndex`
+ * counts inside it and the nearest is still in front.
+ */
+const sortWithFollowers = (lists: TPassLists, start: number, boxes: TBox[], root: TBox, camera: TCamera3d | null, again: boolean): void => {
+    const drawables = lists.drawables as TDrawable[];
+    const { cameraIndex } = lists;
+    const levels = lists.masks?.levels ?? null;
+    let walked = drawables.length;
+    while (walked > start && followerOf(boxes[walked - 1 - start]!) !== null) walked--;
+    const theirs = drawables.splice(walked);
+    const theirCameras = cameraIndex.splice(walked);
+    const theirLevels = levels?.splice(walked) ?? null;
+    const theirBoxes = boxes.splice(walked - start);
+    sortSceneByZIndex(drawables, cameraIndex, start, camera, levels, boxes);
+    let to = walked;
+    while (to > start && pinnedBox(boxes[to - 1 - start]!)) to--;
+    // Where they are on the screen is what the pointer asks: a capture's look changes nothing of it.
+    if (!again) noteFollowersOver(root, boxes, to - start, to - start + theirs.length);
+    if (theirs.length === 0) return;
+    const over = drawables.splice(to);
+    const overCameras = cameraIndex.splice(to);
+    const overLevels = levels?.splice(to) ?? null;
+    const overBoxes = boxes.splice(to - start);
+    const add = <T>(list: T[], more: readonly T[], from = 0, end = more.length): void => {
+        for (let i = from; i < end; i++) list.push(more[i]!);
+    };
+    for (let from = 0; from < theirs.length;) {
+        const one = followerOf(theirBoxes[from]!);
+        let end = from + 1;
+        while (end < theirs.length && followerOf(theirBoxes[end]!) === one) end++;
+        const at = drawables.length;
+        const own = theirBoxes.slice(from, end);
+        add(drawables, theirs, from, end);
+        add(cameraIndex, theirCameras, from, end);
+        if (levels !== null) add(levels, theirLevels!, from, end);
+        sortSceneByZIndex(drawables, cameraIndex, at, camera, levels, own);
+        add(boxes, own);
+        from = end;
+    }
+    add(drawables, over);
+    add(cameraIndex, overCameras);
+    if (levels !== null) add(levels, overLevels!);
+    add(boxes, overBoxes);
+};
+
 const gatherTree = (
     root: TBox,
     lists: TPassLists,
@@ -843,12 +905,34 @@ const gatherTree = (
     const pinnedOnly = root.worldOffScreen && root.parent === null && viewWalk() === null && ownSight ? [] as boolean[] : null;
     // The box each is found on, counted from `start`, only when something asks a drawing's box after
     // the walk: what is drawn over the screen effects, or what a capture leaves out.
-    const boxes = lists.over !== null || viewport?.hide != null || viewport?.only != null ? [] as TBox[] : null;
+    // UIs that follow something are drawn over the world and the nearest last, not where the tree has
+    // them: which they are, and where the world ends, is known from the box of each drawing.
+    const followers = viewWalk() === null && anyUiFollowers() ? [] as TBox[] : null;
+    const boxes = lists.over !== null || viewport?.hide != null || viewport?.only != null || followers !== null ? [] as TBox[] : null;
+    const screen = viewport?.ownCamera2d !== undefined ? null : size ?? undefined;
     notePinnedInto(pinnedOnly);
     noteBoxesInto(boxes);
+    noteFollowersInto(followers);
     try {
-        collectDrawables(root, drawables as TDrawable[], cameraIndex, sceneCamera, false, null, 0, colliders, pictures, screenCamera, measuredBy, null, snapping, lists.masks, null, null, sights, unlitCamera, viewport?.ownCamera2d !== undefined ? null : size ?? undefined);
+        collectDrawables(root, drawables as TDrawable[], cameraIndex, sceneCamera, false, null, 0, colliders, pictures, screenCamera, measuredBy, null, snapping, lists.masks, null, null, sights, unlitCamera, screen);
+        if (followers !== null) {
+            // Placed for the screen, its camera and its size: through another camera (a tool's preview, a
+            // capture with one of its own) or in a picture of another size they would be over nothing,
+            // so they are left out.
+            const resized = size !== null && screenNow !== null && (Math.abs(size.width - screenNow.width) >= 1 || Math.abs(size.height - screenNow.height) >= 1);
+            if (resized || !followsThrough(root, viewport?.camera3d ?? root.camera3d, viewport?.camera2d ?? root.camera2d)) followers.length = 0;
+            // One inside another is drawn by how near it is too, not where the other is.
+            for (const box of followers) for (const child of box.children) addFollowersIn(child, followers);
+            followers.sort((a, b) => followFrameOf(b)!.depth - followFrameOf(a)!.depth);
+            followers.forEach((box, order) => {
+                followFrameOf(box)!.order = order;
+                noteFollowersInto([], box);
+                // On its own on the screen: what masks, hides or colours the model it is in is not its.
+                collectDrawables(box, drawables as TDrawable[], cameraIndex, sceneCamera, true, null, 1, colliders, pictures, screenCamera, measuredBy, null, snapping, lists.masks, null, null, sights, unlitCamera, screen);
+            });
+        }
     } finally {
+        noteFollowersInto(null);
         notePinnedInto(null);
         noteBoxesInto(null);
     }
@@ -904,12 +988,14 @@ const gatherTree = (
     // nobody is looking at costs no sorting, no lamps and no particles stepped.
     const layers = viewport?.layers ?? null;
     if (layers !== null) {
+        const withFollowers = followers !== null && layers.includes('follow');
         let kept = start;
         const hidden: TDrawable[] = [];
         const hiddenCameras: number[] = [];
         for (let i = start; i < drawables.length; i++) {
             const drawable = drawables[i] as TDrawable;
-            if (!layers.includes(drawable.type)) {
+            // A UI that follows something is shown with what it follows, whatever it is made of.
+            if (!layers.includes(drawable.type) && !(withFollowers && followerOf(boxes![i - start]!) !== null)) {
                 if (drawable.type === 'particles' || drawable.type === 'particles-3d') {
                     hidden.push(drawable);
                     hiddenCameras.push(cameraIndex[i]!);
@@ -953,7 +1039,11 @@ const gatherTree = (
         if (levels !== null) levels.length = kept;
         if (boxes !== null) boxes.length = kept - start;
     }
-    sortSceneByZIndex(drawables as TDrawable[], cameraIndex, start, viewport?.camera3d ?? root.camera3d, levels, boxes);
+    if (followers !== null) {
+        sortWithFollowers(lists, start, boxes!, root, viewport?.camera3d ?? root.camera3d, again);
+    } else {
+        sortSceneByZIndex(drawables as TDrawable[], cameraIndex, start, viewport?.camera3d ?? root.camera3d, levels, boxes);
+    }
 
     // The scene's own way of seeing and lighting its models, worked out only when it has any:
     // a 2D game never pays for a walk looking for lamps it does not have.

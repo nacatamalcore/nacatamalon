@@ -1,4 +1,5 @@
 import { uiMoveOf } from './ui_flip';
+import type { TUiKept } from './follow/follow_frame';
 import type { TBox } from '../box/types/t_box';
 import type { TColor } from '../color';
 import { uiLookColor, uiShownLookOf } from './theme/style_ui';
@@ -56,8 +57,11 @@ export const uiPresentOf = (box: TBox): TUiPresent | null => {
     const offsetX = said(style.offsetX, look?.offsetX, 0) + (move?.offX ?? 0);
     const offsetY = said(style.offsetY, look?.offsetY, 0) + (move?.offY ?? 0);
     const scale = said(style.scale, look?.scale, 1);
-    const rotation = said(style.rotation, look?.rotation, 0);
-    const opacity = Math.min(1, Math.max(0, said(style.opacity, look?.opacity, 1)));
+    // And what it follows makes it: an arrow turned to what it points at, a UI that fades far away.
+    const { follow, turn } = ui as TUiKept;
+    const rotation = said(style.rotation, look?.rotation, 0) + turn;
+    const own = Math.min(1, Math.max(0, said(style.opacity, look?.opacity, 1)));
+    const opacity = follow === null ? own : own * follow.opacity;
     const tint = style.tint === undefined ? look?.tint : uiLookColor(box, 'tint');
     const tinted = tint !== undefined && (tint.r !== 1 || tint.g !== 1 || tint.b !== 1 || tint.a !== 1);
     if (offsetX === 0 && offsetY === 0 && scale === 1 && rotation === 0 && opacity === 1 && !tinted) {

@@ -19,7 +19,7 @@ export type TCaptureRequest = {
     camera2d: TCamera2d | null;
     /** What is pinned to the screen is drawn through: the tool's, unless the capture names its own camera. */
     screen2d: TCamera2d | null;
-    layers: ReadonlyArray<TDrawable['type']> | null;
+    layers: ReadonlyArray<TDrawable['type'] | 'follow'> | null;
     background: TColor;
     /**
      * Boxes left out of the picture, with everything in them, and drawables left out on their own (a

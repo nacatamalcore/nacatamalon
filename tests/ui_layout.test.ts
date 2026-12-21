@@ -2697,3 +2697,32 @@ describe('what a still UI looks over each frame', () => {
         expect(list.children.map((row) => row.ui!.y)).toEqual([-50, -30, -10, 10, 30, 50, 70, 90]);
     });
 });
+
+describe('a UI moved into another and out again', () => {
+    it('is laid out as it was before, not as big as it was inside', () => {
+        const { store } = createTestGame();
+        let panel!: TBox;
+        let sign!: TBox;
+        startTestScene(store, 'Level', () => {
+            useSpawn(() => { panel = getActiveBox()!; panel.screenSpace = true; useUi({ width: 60, height: 20 }); })();
+            useSpawn(() => { sign = getActiveBox()!; sign.screenSpace = true; useUi({ width: '50%', height: 4 }); })();
+            return createScene();
+        });
+        frame(store);
+        const wide = sign.ui!.width;
+        expect(wide).toBeGreaterThan(60);
+        const level = sign.parent!;
+        const move = (to: TBox): void => {
+            const from = sign.parent!.children;
+            from.splice(from.indexOf(sign), 1);
+            to.children.push(sign);
+            (sign as { parent: TBox | null }).parent = to;
+        };
+        move(panel);
+        frame(store);
+        expect(sign.ui!.width).toBe(30);
+        move(level);
+        frame(store);
+        expect(sign.ui!.width).toBe(wide);
+    });
+});

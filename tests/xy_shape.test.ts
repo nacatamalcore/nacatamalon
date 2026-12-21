@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import path from 'node:path';
 import ts from 'typescript';
+import * as CONST from '../src/CONST';
 
 /**
  * A browser keeps the objects written `{ x, y, … }` with as many fields in the same way, numbers stored
@@ -9,6 +10,9 @@ import ts from 'typescript';
  * cost 26 % more for a constant it never used. So what is not a number goes by other names (`across`,
  * `down`), or is written `y` first where the names have to stay. A map filled in by name, whose names may
  * be an `x` and a `y`, has no prototype (`Object.create(null)`).
+ *
+ * Nor is one of them frozen: a single frozen `{ x, y }`, anywhere, made the letters of every text slower
+ * to read (the same scene, 14 % more). What must not be written into says so with its type (`readonly`).
  *
  * It catches what is written out, which is how both that slowed every game came in. It does not follow
  * an object filled in later, the order each branch of a conditional copy makes its fields in, nor an
@@ -83,8 +87,25 @@ const lookIn = (file: ts.SourceFile, checker: ts.TypeChecker): { seen: number; f
     return { seen, found };
 };
 
+/** Where `file` freezes an object it writes from `x` on. */
+const frozenIn = (file: ts.SourceFile, checker: ts.TypeChecker): string[] => {
+    const found: string[] = [];
+    const look = (node: ts.Node): void => {
+        if (ts.isCallExpression(node) && /^Object\.(freeze|seal|preventExtensions)$/.test(node.expression.getText(file))) {
+            let given: ts.Expression | undefined = node.arguments[0];
+            while (given !== undefined && (ts.isAsExpression(given) || ts.isSatisfiesExpression(given) || ts.isParenthesizedExpression(given))) given = given.expression;
+            if (given !== undefined && ts.isObjectLiteralExpression(given) && fieldsOf(given, checker)[0]?.name === 'x') {
+                found.push(`${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1} ${node.getText(file).slice(0, 80)}`);
+            }
+        }
+        ts.forEachChild(node, look);
+    };
+    look(file);
+    return found;
+};
+
 describe('objects written { x, y }', () => {
-    it('hold numbers and nothing else', () => {
+    it('hold numbers and nothing else, and are not frozen', () => {
         const root = path.resolve(import.meta.dir, '..');
         const { config } = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
         const parsed = ts.parseJsonConfigFileContent(config, ts.sys, root);
@@ -92,6 +113,7 @@ describe('objects written { x, y }', () => {
         const program = ts.createProgram(parsed.fileNames.filter((name) => path.resolve(name).startsWith(src)), parsed.options);
         const checker = program.getTypeChecker();
         const found: string[] = [];
+        const frozen: string[] = [];
         let seen = 0;
 
         for (const file of program.getSourceFiles()) {
@@ -100,11 +122,25 @@ describe('objects written { x, y }', () => {
             const here = lookIn(file, checker);
             seen += here.seen;
             found.push(...here.found.map((at) => `${name}:${at}`));
+            frozen.push(...frozenIn(file, checker).map((at) => `${name}:${at}`));
         }
 
         expect(seen).toBeGreaterThan(100);
         expect(found.filter((at) => !ALLOWED.some((allowed) => allowed.test(at)))).toEqual([]);
+        expect(frozen).toEqual([]);
     }, 60_000);
+
+    it('are not among the constants, which are frozen all the way down', () => {
+        const found: string[] = [];
+        const look = (value: unknown, at: string): void => {
+            if (value === null || typeof value !== 'object') return;
+            if (Object.keys(value)[0] === 'x') found.push(at);
+            for (const [name, inner] of Object.entries(value)) look(inner, `${at}.${name}`);
+        };
+        for (const [name, group] of Object.entries(CONST)) look(group, name);
+        expect(Object.keys(CONST).length).toBeGreaterThan(3);
+        expect(found).toEqual([]);
+    });
 
     it('are found with their names quoted, worked out, in short or copied', () => {
         const text = "const y = 'a'; const n = 1; const all = [{ x: 0, 'y': false }, { 'x': false, y: false }, { x: 0, y }, { x: null }, { x: n, y: 2, z: 3 }, { y: false, x: false }, { x: 1, name: 'a' }, { x: 0, ['y']: false }]; const v = { x: false, y: false }; const w = { x: 1, y: 2 }; const copies = [{ ...v }, { ...w }, { ...v, x: 1, y: 2 }, { y: 1, ...v }]; const some = (a: { x: number | null; y: number }, b: { x?: number; y?: number }) => [{ ...a }, { ...b }, { ...(n > 0 ? { x: n } : {}), y: 1 }];";

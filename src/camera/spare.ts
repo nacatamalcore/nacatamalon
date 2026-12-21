@@ -41,7 +41,8 @@ export const spareShift = (camera: TCamera2d, screen: { width: number; height: n
     return { x: across * cos - down * sin, y: across * sin + down * cos };
 };
 
-const NONE: { x: number; y: number } = Object.freeze({ x: 0, y: 0 }) as { x: number; y: number };
+// Not frozen: one frozen `{ x, y }` slows every text (`tests/xy_shape.test.ts`). Nothing writes into it.
+const NONE: { x: number; y: number } = { x: 0, y: 0 };
 
 /**
  * The screen each scene camera of a running game is drawn on, and the game's own size, as the frame

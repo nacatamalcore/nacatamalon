@@ -1,3 +1,4 @@
+import type { TGameObject } from '../../hooks/spawn/use_spawn';
 import type { TBoxNode } from '../../scene/document/types/t_scene_doc';
 import type { TBox } from '../../box';
 import type { TSceneFn } from '../../scene/types/t_scene_fn';
@@ -184,13 +185,20 @@ export type TEditorHandle = TGameHandle & {
     /**
      * Shows only these kinds of drawing on the screen, or all of them again with `null`. Nothing
      * leaves the scene: a hidden kind is simply not drawn, and comes back as it was. Like the
-     * viewport cameras, it reaches the screen and not the pictures a scene draws into.
+     * viewport cameras, it reaches the screen and not the pictures a scene draws into. `'follow'` is
+     * everything in a UI that follows something in the world, of whatever kind it is.
      */
-    setViewportLayers(layers: ReadonlyArray<TDrawable['type']> | null): void;
+    setViewportLayers(layers: ReadonlyArray<TDrawable['type'] | 'follow'> | null): void;
+    /**
+     * The box of a UI that follows something in the world (`useUiFollow`) seen at a point, the one on
+     * top, or `null`. The point is of the screen what is pinned is laid out on: through
+     * `getScreenCamera2d` when there is one.
+     */
+    followerAt(x: number, y: number): TGameObject | null;
     /**
      * The kinds set with `setViewportLayers`, or `null` for all.
      */
-    getViewportLayers(): ReadonlyArray<TDrawable['type']> | null;
+    getViewportLayers(): ReadonlyArray<TDrawable['type'] | 'follow'> | null;
     /**
      * Takes a picture of the game, and hands back its pixels.
      *

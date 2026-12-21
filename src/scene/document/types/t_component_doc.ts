@@ -1,5 +1,6 @@
 import type { TUiStyle } from '../../../ui/types/t_ui';
 import type { TButtonOptions, TFocusScopeOptions } from '../../../ui/types/t_button';
+import type { TUiFollowOptions } from '../../../ui/follow/types/t_ui_follow';
 import type { TUiBindOptions } from '../../../ui/bind/types/t_ui_bind';
 import type { TUiListOptions } from '../../../ui/list/types/t_ui_list';
 import type { TProgressOptions, TSelectorOptions, TSliderOptions } from '../../../ui/controls/types/t_controls';
@@ -236,6 +237,7 @@ export type TComponentDoc =
     | TButtonComponent
     | TFocusScopeComponent
     | TUiBindComponent
+    | TUiFollowComponent
     | TUiListComponent
     | TProgressComponent
     | TSliderComponent
@@ -1134,6 +1136,28 @@ export type TFocusScopeComponent = { type: 'focus-scope'; id: string } & TFocusS
  * @author Francisco Pereira Alvarado
  */
 export type TUiBindComponent = { type: 'bind'; id: string } & TUiBindOptions;
+
+/**
+ * The box's UI follows something in the world (`useUiFollow`): the box it is in, another (`target`,
+ * its id or its name) or a fixed `point`. One a box. See `TUiFollowOptions`.
+ *
+ * ```json
+ * { "type": "follow", "id": "follow-1", "at": "top", "above": 0.3, "maxDistance": 30 }
+ * ```
+ *
+ * @category Scenes
+ * @experimental
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export type TUiFollowComponent = { type: 'follow'; id: string } & Omit<TUiFollowOptions, 'target' | 'arrow' | 'distanceFrom'> & {
+    /** The id or the name of the box it follows. Left out, the box it is in. */
+    target?: string;
+    /** The id or the name of the box turned to point at what is off the screen. */
+    arrow?: string;
+    /** The id or the name of the box `maxDistance` is measured from. Left out, the camera. */
+    distanceFrom?: string;
+};
 
 /**
  * Shows a list of a store on its box, a box per item (`useUiList`). Each is made of the box's first

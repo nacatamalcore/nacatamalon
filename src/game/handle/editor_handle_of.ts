@@ -1,5 +1,6 @@
 import { createGameHandle } from './create_game_handle';
 import { previewListRows } from '../../scene/document/scene_from_doc';
+import { uiFollowerAt } from '../../ui/layout_ui';
 import { uiNoticesOf } from '../../ui/ui_notices';
 import { previewUiState, uiStyleNamesOf, uiStyleSourceOf } from '../../ui/theme/style_ui';
 import { currentLanguage, languagesOf, previewLanguage, replaceLanguageDoc, replaceLanguages, textOfKey } from '../../language/language_state';
@@ -169,6 +170,7 @@ export const editorHandleOf = async (instance: TGameInstance): Promise<TEditorHa
         getLanguages: () => ({ current: currentLanguage(store), all: languagesOf(store) }),
         textOfKey: (key, values) => textOfKey(store, key, values, false),
         setViewportLayers: (layers) => store.setState('viewport', { layers }),
+        followerAt: (x, y) => uiFollowerAt(store, x, y) as ReturnType<TEditorHandle['followerAt']>,
         getViewportLayers: () => store.get('viewport').layers,
         capture: (options) => captureScreen(store, options),
         setPostChain: (chain) => replaceProjectPostChain(store, chain),

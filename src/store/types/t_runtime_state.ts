@@ -440,7 +440,7 @@ export type TRuntimeState = {
          * flat half of a level hides the models and the other way round, without taking anything
          * out of the scene. Pictures drawn inside the level keep everything, like the cameras.
          */
-        layers: ReadonlyArray<TDrawable['type']> | null;
+        layers: ReadonlyArray<TDrawable['type'] | 'follow'> | null;
         /**
          * A second view drawn every frame onto another canvas, or `null`, which is what a game
          * always has. See `TEditorHandle.setCameraPreview`.

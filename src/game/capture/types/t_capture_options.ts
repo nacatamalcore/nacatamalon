@@ -38,7 +38,7 @@ export type TCaptureOptions = {
     /**
      * The kinds of drawing to keep. Left out, what the screen keeps; `null`, all of them.
      */
-    layers?: ReadonlyArray<TDrawable['type']> | null;
+    layers?: ReadonlyArray<TDrawable['type'] | 'follow'> | null;
     /**
      * The colour behind everything. Left out, the game's background.
      */

@@ -1723,13 +1723,15 @@ describe('ui focus, what it must not do', () => {
         // The collector also reads the stack, which may still hold a stale pointer to the last
         // layout: deep calls write over it first.
         const scrub = (n: number): number => (n === 0 ? 0 : scrub(n - 1) + 1);
-        for (let i = 0; i < 3; i++) {
-            scrub(5000);
+        // As many times as it takes: what is only left on the stack goes in a few, what something holds
+        // never does.
+        const alive = (): number => refs.filter((ref) => ref.deref() !== undefined).length;
+        for (let i = 0; i < 40 && (i === 0 || alive() > 0); i++) {
+            scrub(5000 + i * 50);
             Bun.gc(true);
             await Bun.sleep(0);
         }
-        Bun.gc(true);
-        expect(refs.filter((ref) => ref.deref() !== undefined).length).toBe(0);
+        expect(alive()).toBe(0);
     });
 
     it('gives the focus back where it began when the lower window is destroyed under the upper one', () => {

@@ -84,6 +84,13 @@ releases are in [changelog/](./changelog/), one file each.
   `useUiBind({ from: 'row' })` shows or edits a field of the row's item, `to: 'image'` shows a
   picture, and the list tells which row was pressed (`onPress`, the report `row-press`). Scene
   documents write it as a `list` component, whose first box is what every row is made of.
+- **UI over things of the world** (`nacatamalon/ui`, experimental): `useUiFollow` keeps a UI over the
+  box it is in, another or a point, in 3D or 2D: a health bar, a name, the key of a door. It keeps its
+  size in pixels, or gets smaller with distance (`scaleWithDistance`), and takes neither the turn nor the
+  size of the model. `edge: 'stay'` keeps it at the edge of the screen while what it follows is out of
+  view, with an `arrow` turned to it; `maxDistance` fades it away, measured from the camera or from the
+  player (`distanceFrom`); `hideBehindWalls` hides it behind models. The nearest is in front, and all are
+  under the screen's own UI. Scene documents write it as a `follow` component.
 - **Lists in a `.store` file**: a field of type `list`, with typed `columns` and the rows it starts with.
 - **A pack brings its stores**: `useLoadPack` makes the stores a pack carries (its `.store` files) when
   it lands, with what they saved, before anything of it is placed, so a game no longer calls

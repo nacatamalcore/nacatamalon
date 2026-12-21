@@ -4,6 +4,7 @@ import { placement3dOf } from './placement_3d_of';
 import type { TBox } from './types/t_box';
 import type { TTransform3d } from '../gameobjects/types/t_transform_3d';
 import { anchorShiftOf } from './anchor_screen';
+import { followFrameOf } from '../ui/follow/follow_frame';
 import { uiCornerOf, uiPlace3d } from '../ui/ui_place';
 
 /**
@@ -124,7 +125,7 @@ const parentFrame = (box: TBox, withinPicture = false): TPose3d => {
     let pinned = false;
     for (let i = chain.length - 1; i >= 0; i--) {
         const at = chain[i];
-        if (!withinPicture) shiftBy(frame, anchorShiftOf(at, pinned));
+        if (!withinPicture && !followed(frame, at)) shiftBy(frame, anchorShiftOf(at, pinned));
         pinned ||= at.screenSpace;
         // With the corner a UI's layout puts it at, as it is drawn.
         const place = at.ui === null ? at.transform : uiPlace3d(at, at.transform);
@@ -132,8 +133,19 @@ const parentFrame = (box: TBox, withinPicture = false): TPose3d => {
             frame = compose(frame, poseOf(place));
         }
     }
-    if (!withinPicture) shiftBy(frame, anchorShiftOf(box, pinned));
+    if (!withinPicture && !followed(frame, box)) shiftBy(frame, anchorShiftOf(box, pinned));
     return frame;
+};
+
+/** As in the plane: where a UI that follows something is on the screen, from nothing above it. */
+const followed = (frame: TPose3d, box: TBox): boolean => {
+    const follow = followFrameOf(box);
+    if (follow === null) return false;
+    const { scale } = follow;
+    frame.position = { x: follow.x, y: follow.y, z: 0 };
+    frame.quaternion = identityQuat();
+    frame.scale = { x: scale, y: scale, z: scale };
+    return true;
 };
 
 /** Moves a frame across and down the screen, by an anchor's shift when there is one. */

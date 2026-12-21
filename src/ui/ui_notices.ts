@@ -1,4 +1,5 @@
 import type { TBox } from '../box/types/t_box';
+import { uiFollowNoticesOf } from './follow/ui_follow';
 import { uiOwnBoundsOf } from './layout_ui';
 import { uiColumnsOf } from './solve_ui';
 
@@ -25,9 +26,9 @@ const pinned = (box: TBox): boolean => {
  */
 export const uiNoticesOf = (box: TBox): string[] => {
     const ui = box.ui;
-    if (ui === null || ui === undefined || !ui.laid) return [];
+    const notices: string[] = uiFollowNoticesOf(box);
+    if (ui === null || ui === undefined || !ui.laid) return notices;
     const style = ui.style;
-    const notices: string[] = [];
     const parentUi = box.parent?.ui ?? null;
     const root = parentUi === null;
 

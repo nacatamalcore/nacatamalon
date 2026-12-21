@@ -58,6 +58,13 @@ export const relinkIds = (node: TBoxNode, renewed: ReadonlyMap<string, string>):
                 if (ref !== undefined && renewed.has(ref)) component[way] = renewed.get(ref)!;
             }
         }
+        // What a UI follows, its arrow and who it measures from.
+        if (component.type === 'follow') {
+            for (const key of ['target', 'arrow', 'distanceFrom'] as const) {
+                const ref = component[key];
+                if (ref !== undefined && renewed.has(ref)) component[key] = renewed.get(ref)!;
+            }
+        }
         if (component.type === 'focus-scope' && component.defaultFocus !== undefined && renewed.has(component.defaultFocus)) {
             component.defaultFocus = renewed.get(component.defaultFocus)!;
         }

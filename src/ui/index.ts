@@ -15,6 +15,8 @@
  *   disabled and selected, and the sounds of the UI. `useUiTheme()` gives one to the whole game.
  * - `useUiBind` shows a field of a store on a box, one way: its words, whether it is shown, a bar's
  *   value. `useUiList` shows a list of one, a box per item. `useProgress`, `useSlider` and `useSelector` are the controls of an options menu.
+ * - `useUiFollow` puts a UI over something in the world: a bar over an enemy, a marker at the edge of
+ *   the screen that points to what is off it.
  * - `offsetX`, `scale`, `rotation`, `opacity` and `tint` in a style draw a box moved, grown, turned
  *   or faded without laying anything out again: what states and animations move.
  *
@@ -36,6 +38,8 @@ export { useUiFocus } from './use_ui_focus';
 export { getSafeInsets } from './safe_area';
 export { createUiTheme, setUiThemeDoc, useUiTheme } from './theme/ui_theme';
 export { useUiBind } from './bind/ui_bind';
+export { useUiFollow } from './follow/ui_follow';
+export type { TUiFollowAt, TUiFollowHandle, TUiFollowOptions, TUiFollowScale } from './follow/types/t_ui_follow';
 export { useUiList } from './list/ui_list';
 export type { TUiListHandle, TUiListOptions, TUiListPress, TUiListRow } from './list/types/t_ui_list';
 export { useProgress, useSelector, useSlider } from './controls/controls';

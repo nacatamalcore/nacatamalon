@@ -3,6 +3,7 @@ import { placementOf } from './placement_of';
 import type { TBox } from './types/t_box';
 import type { TTransform2d } from '../gameobjects/types/t_transform_2d';
 import { anchorShiftOf } from './anchor_screen';
+import { followFrameOf } from '../ui/follow/follow_frame';
 import { uiDrawableShift, uiPlace2d, uiUnplace } from '../ui/ui_place';
 import type { TDrawable } from '../gameobjects/types';
 
@@ -30,15 +31,30 @@ const parentFrame = (box: TBox): TTransform2d => {
     let pinned = false;
     for (let i = chain.length - 1; i >= 0; i--) {
         const at = chain[i];
-        shiftBy(frame, anchorShiftOf(at, pinned));
+        if (!followed(frame, at)) shiftBy(frame, anchorShiftOf(at, pinned));
         pinned ||= at.screenSpace;
         const place = at.ui === null ? at.transform : uiPlace2d(at, at.transform);
         if (place !== null) {
             composeTransform2d({ ...frame }, place, frame);
         }
     }
-    shiftBy(frame, anchorShiftOf(box, pinned));
+    if (!followed(frame, box)) shiftBy(frame, anchorShiftOf(box, pinned));
     return frame;
+};
+
+/**
+ * Puts a frame where a UI that follows something is on the screen, which nothing above it moves,
+ * turns nor grows. `false`, and the frame left as it is, for any other box.
+ */
+const followed = (frame: TTransform2d, box: TBox): boolean => {
+    const follow = followFrameOf(box);
+    if (follow === null) return false;
+    frame.x = follow.x;
+    frame.y = follow.y;
+    frame.rotation = 0;
+    frame.scaleX = follow.scale;
+    frame.scaleY = follow.scale;
+    return true;
 };
 
 /** Moves a frame across and down the screen, by an anchor's shift when there is one. */

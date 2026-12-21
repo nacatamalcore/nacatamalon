@@ -5,6 +5,8 @@ import { placeCollider2d, placeCollider3d } from '../../../gameobjects/particles
 import type { TBox } from '../../../box';
 import { anchorShiftOf } from '../../../box/anchor_screen';
 import { uiDrawableShift, uiPlace3d } from '../../../ui/ui_place';
+import { followFrameOf, uiAway } from '../../../ui/follow/follow_frame';
+import type { TFollowFrame } from '../../../ui/follow/follow_frame';
 import { uiPresentOf } from '../../../ui/ui_present';
 import { uiInkOf } from '../../../ui/theme/style_ui';
 import { uiUnderlaysOf } from '../../../ui/ui_underlays';
@@ -176,6 +178,43 @@ const anchoredWorld = (world: TWorld, depth: number, dx: number, dy: number): TW
     return here;
 };
 
+/** Where a UI that follows something is, which is all its box is placed in. Read at once. */
+const followWorld: NonNullable<TWorld> = { flat: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, matrix: mat.create() };
+
+const followWorldOf = (follow: TFollowFrame): TWorld => {
+    const { x, y, scale } = follow;
+    followWorld.flat.x = x;
+    followWorld.flat.y = y;
+    followWorld.flat.scaleX = scale;
+    followWorld.flat.scaleY = scale;
+    mat.identity(followWorld.matrix);
+    followWorld.matrix[0] = scale;
+    followWorld.matrix[5] = scale;
+    followWorld.matrix[10] = scale;
+    followWorld.matrix[12] = x;
+    followWorld.matrix[13] = y;
+    return followWorld;
+};
+
+/** Where the UIs that follow something are kept while the tree is walked, or `null` to draw them where they are. */
+let followersOut: TBox[] | null = null;
+/** The one being drawn, which is not kept for later itself. */
+let followerWalked: TBox | null = null;
+
+/**
+ * Makes the walks from here on keep the UIs that follow something in `into` rather than draw them
+ * where the tree has them, or stops. `walked` is the one whose own walk comes next: it is drawn, and
+ * another inside it is kept.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const noteFollowersInto = (into: TBox[] | null, walked: TBox | null = null): void => {
+    followersOut = into;
+    followerWalked = walked;
+};
+
 /**
  * Writes where a drawable ends up. A flat one has the answer taken away again when nothing moves it
  * any more; a model, an emitter in depth or a set of lines always has one, its own placement when
@@ -236,6 +275,34 @@ const keptPlace = (drawable: TDrawable): TTransform2d => {
     return place;
 };
 
+const layerShift = { x: 0, y: 0 };
+
+/**
+ * How far a layer's parallax moves what is in it, in world units. Read at once: the next call writes
+ * over it.
+ *
+ * @internal
+ */
+export const parallaxShift = (factor: { x: number; y: number }, camera: TCamera2d, snap: TPixelSnap, screen: { width: number; height: number } | null | undefined): { x: number; y: number } => {
+    // On screen the layer is left behind by its share of the camera's travel, and that share is what
+    // is put on pixels: once, so it only ever steps one way. Placed against the camera as it is
+    // drawn: rounding the layer's offset and the camera each on its own left their difference
+    // stepping back and forth, a cloud going a pixel on and one back as the two roundings took turns.
+    // On the screen's pixels a far layer at a tenth of the camera moves a screen pixel at a time
+    // rather than a whole pixel of the art, which at zoom 3 was a jump of three every forty frames.
+    const seen = cameraAsDrawn(camera, snap, screen)!;
+    const perUnit = pixelsPerUnit(snap, camera);
+    // A camera's `spare` moves the layer as it moves everything laid out on the game's own screen, by
+    // all of it; the travel is the camera's `transform`, which is the same on every screen. A layer at
+    // 1 is then where anything else is, and one at 0 keeps its place on the game's own screen.
+    const shift = spareOf(camera, screen);
+    const shareX = shift.x - camera.transform.x * factor.x;
+    const shareY = shift.y - camera.transform.y * factor.y;
+    layerShift.x = seen.transform.x + (perUnit === 0 ? shareX : onPixels(shareX, perUnit));
+    layerShift.y = seen.transform.y + (perUnit === 0 ? shareY : onPixels(shareY, perUnit));
+    return layerShift;
+};
+
 /**
  * Moves a flat drawable by its parallax: by the part of the camera's travel it does not follow, so on
  * screen it goes by more slowly. Written into where it is drawn and touched, never into its placement.
@@ -251,22 +318,9 @@ const applyParallax = (drawable: TDrawable, factor: { x: number; y: number }, ca
     // A layer loose in the scene has no place of its own drawn each frame: it is given the one kept for
     // it, rather than a new one every frame for the collector to pick up.
     const out = drawable.worldTransform ?? prior ?? keptPlace(drawable);
-    // On screen the layer is left behind by its share of the camera's travel, and that share is what
-    // is put on pixels: once, so it only ever steps one way. Placed against the camera as it is
-    // drawn: rounding the layer's offset and the camera each on its own left their difference
-    // stepping back and forth, a cloud going a pixel on and one back as the two roundings took turns.
-    // On the screen's pixels a far layer at a tenth of the camera moves a screen pixel at a time
-    // rather than a whole pixel of the art, which at zoom 3 was a jump of three every forty frames.
-    const seen = cameraAsDrawn(camera, snap, screen)!;
-    const perUnit = pixelsPerUnit(snap, camera);
-    // A camera's `spare` moves the layer as it moves everything laid out on the game's own screen, by
-    // all of it; the travel is the camera's `transform`, which is the same on every screen. A layer at
-    // 1 is then where anything else is, and one at 0 keeps its place on the game's own screen.
-    const shift = spareOf(camera, screen);
-    const shareX = shift.x - camera.transform.x * factor.x;
-    const shareY = shift.y - camera.transform.y * factor.y;
-    out.x = base.x + seen.transform.x + (perUnit === 0 ? shareX : onPixels(shareX, perUnit));
-    out.y = base.y + seen.transform.y + (perUnit === 0 ? shareY : onPixels(shareY, perUnit));
+    const shift = parallaxShift(factor, camera, snap, screen);
+    out.x = base.x + shift.x;
+    out.y = base.y + shift.y;
     out.rotation = base.rotation;
     out.scaleX = base.scaleX;
     out.scaleY = base.scaleY;
@@ -769,7 +823,7 @@ export const collectDrawables = (
     // A hidden box takes everything beneath it, which is the whole reason visibility is a thing a
     // box has: the walk simply stops here. Resolved on the way down rather than stamped on each
     // drawable because this is the only place that still knows the tree.
-    if (!box.visible) {
+    if (!box.visible || (box.ui !== null && uiAway(box))) {
         return;
     }
 
@@ -786,10 +840,23 @@ export const collectDrawables = (
         sceneCamera = unlitCamera;
     }
     const view = pinned ? screenCamera : sceneCamera;
-    let world = worldOfBox(parent, box, depth);
+    let world: TWorld;
+    const follow = box.ui === null ? null : followFrameOf(box);
+    if (follow === null) {
+        world = worldOfBox(parent, box, depth);
+    } else {
+        // Over the world and not where the tree has it: kept for after the walk, the nearest last.
+        if (followersOut !== null && box !== followerWalked) {
+            followersOut.push(box);
+            return;
+        }
+        world = worldOfBox(followWorldOf(follow), box, depth);
+        // Never the one shared by all that follow: another inside it would write over it.
+        if (world === followWorld) world = anchoredWorld(world, depth, 0, 0);
+    }
     // The top box pinned to the screen counts its placement from its point of the screen, and
     // everything under it follows. Below it the screen is not what holds a box.
-    const shift = anchorShiftOf(box, onScreen);
+    const shift = follow === null ? anchorShiftOf(box, onScreen) : null;
     if (shift !== null) {
         world = anchoredWorld(world, depth, shift.x, shift.y);
     }
