@@ -106,7 +106,7 @@ export type TButtonHandle = {
     disabled: boolean;
     /** For a button that stays pressed, whether it is pressed now: the same as `options.selected`. */
     selected: boolean;
-    /** Gives it the focus, shown as the keyboard and a pad show it. */
+    /** Gives it the focus, shown as the keyboard and a pad show it: once it is laid out, if it is not yet. */
     focus(): void;
     /** Calls `listener` each time it is pressed. Returns the function that stops it. */
     onPress(listener: (press: TButtonPress) => void): () => void;
@@ -154,7 +154,10 @@ export type TFocusScopeHandle = {
     readonly box: TBox;
     /** How it behaves: change any field at any time. */
     readonly options: TFocusScopeOptions;
-    /** Gives the focus to its first button (its `defaultFocus`), as the keyboard and a pad show it. */
+    /**
+     * Gives the focus to its first button (its `defaultFocus`), as the keyboard and a pad show it:
+     * once it is laid out, if it is not yet.
+     */
     focusFirst(): void;
     /**
      * Calls `listener` each time `ui-back` is pressed while the focus is in it, or while it is the

@@ -41,7 +41,7 @@ releases are in [changelog/](./changelog/), one file each.
   the keys or a pad. `useFocusScope` keeps the focus to a menu (`wrap`, `defaultFocus`) or makes a
   window over the rest (`modal`: nothing under it takes the pointer or the focus, which goes back
   where it was when it closes), and hears `ui-back`. Buttons tell `press`, `toggle`, `focus` and
-  `blur`, scopes `back`. `focusUi(box)` focuses from code, and `useUiFocus().takingInput` tells a game
+  `blur`, scopes `back`. `focusUi(box)` focuses from code (a button not laid out yet, once it is), and `useUiFocus().takingInput` tells a game
   when the UI has the player. A button's `focusShown` says the focus is on it and shown, for a game
   that draws its own frame. Scene documents write them as `button` and `focus-scope` components.
 - **More of a UI's layout** (`nacatamalon/ui`, experimental): `wrap` puts children that do not fit on

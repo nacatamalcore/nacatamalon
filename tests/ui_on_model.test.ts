@@ -1241,6 +1241,34 @@ describe('the focus on a picture', () => {
         expect(focus.focused).toBeNull();
     });
 
+    it('is gone into once its button has its place, when the game asks before, and not once the player left', () => {
+        for (const leaves of [false, true]) {
+            const at: Record<string, TButtonHandle> = {};
+            const button = (name: string): void => { useSpawn(() => { useUi({ width: 40, height: 10 }); at[name] = useButton(); }, name)(); };
+            let part!: TBox;
+            const g = newGame(() => {
+                useSpawn(() => { useScreenSpace(); button('hud'); })();
+                showOnPanel(createSpriteTexture({ ...SIZE, pointer: true }, () => {
+                    useUi();
+                    useSpawn(() => {
+                        useUi();
+                        part = getActiveBox()!;
+                        button('in');
+                    })();
+                    part.visible = false;
+                }));
+            });
+            g.frame();
+            part.visible = true;
+            if (at.in!.box.ui!.laid) throw new Error('laid out while hidden: the test says nothing');
+            focusUi(at.in!.box);
+            if (leaves) g.click([10, 5]);
+            g.frame();
+            g.frame();
+            expect([at.in!.focused, at.hud!.focused]).toEqual([!leaves, leaves]);
+        }
+    });
+
     it('is left when the game says', () => {
         let focus!: ReturnType<typeof useUiFocus>;
         let p!: ReturnType<typeof panel>;

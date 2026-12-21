@@ -8,6 +8,7 @@ import { createShapes } from '../src/gameobjects/shapes';
 import { listen } from '../src/events/listen';
 import { useDropZone } from '../src/hooks/input/use_drop_zone';
 import { stopScene } from '../src/scene/stop_scene';
+import { setScenePaused } from '../src/scene';
 import { useScreenSpace } from '../src/hooks/camera/use_screen_space';
 import { useCamera2d } from '../src/hooks/camera/use_camera_2d';
 import { useSpawn } from '../src/hooks/spawn/use_spawn';
@@ -2144,5 +2145,187 @@ describe('ui focus, what it must not do', () => {
         g.key('Escape');
         g.frame();
         expect(lower.visible).toBe(true);
+    });
+});
+
+describe('the focus asked before a button has its place', () => {
+    const NAMES = ['a', 'b', 'c'];
+
+    it('comes to it once a scene being built is laid out', () => {
+        const answers: boolean[] = [];
+        const g = game((out) => {
+            useSpawn(Group, 'List')({ names: NAMES, out });
+            answers.push(focusUi(out.b!.box));
+        });
+        g.frame();
+        g.frame();
+        expect(answers).toEqual([false]);
+        expect([g.out.a!.focused, g.out.b!.focused, g.out.b!.focusShown]).toEqual([false, true, true]);
+    });
+
+    it('comes to the first of a group asked while it is built, or the one it starts on', () => {
+        for (const defaultFocus of [undefined, 'c']) {
+            const g = game((out, scopes) => {
+                useSpawn(Group, 'List')({ names: NAMES, out, scope: { defaultFocus }, scopes });
+                scopes.List!.focusFirst();
+            });
+            g.frame();
+            g.frame();
+            expect(NAMES.filter((name) => g.out[name]!.focused)).toEqual([defaultFocus ?? 'a']);
+        }
+    });
+
+    it('comes to one in a part just shown for the first time, away from the one that had it', () => {
+        let part!: TBox;
+        const g = game((out) => {
+            useSpawn(Group, 'List')({ names: ['a'], out });
+            useSpawn(() => {
+                useUi();
+                part = getActiveBox()!;
+                useSpawn(Group, 'Inside')({ names: ['b', 'c'], out });
+            })();
+            part.visible = false;
+        });
+        g.frame();
+        g.out.a!.focus();
+        part.visible = true;
+        focusUi(g.out.c!.box);
+        g.frame();
+        g.frame();
+        expect(NAMES.filter((name) => g.out[name]!.focused)).toEqual(['c']);
+    });
+
+    it('is the one asked for, not the first, in a window that comes with it', () => {
+        const heard: string[] = [];
+        const g = game((out, scopes) => {
+            useSpawn(Group, 'Window')({ names: NAMES, out, scope: { modal: true }, scopes });
+            for (const name of NAMES) out[name]!.onFocus(() => heard.push(name));
+            focusUi(out.b!.box);
+        });
+        for (let i = 0; i < 4; i++) g.frame();
+        expect(heard).toEqual(['b']);
+    });
+
+    it('is not given once it was asked for another, taken away, or its button cannot have it', () => {
+        const ways: Record<string, (g: ReturnType<typeof game>) => void> = {
+            another: ({ out }) => void focusUi(out.a!.box),
+            blur: ({ ui }) => ui().blur(),
+            clicked: ({ point }) => { point('pointermove', 15, 15); point('pointerdown', 15, 15); point('pointerup', 15, 15); },
+            hidden: ({ out }) => { out.b!.box.visible = false; },
+            disabled: ({ out }) => { out.b!.disabled = true; },
+            destroyed: ({ out }) => destroy(out.b!.box),
+        };
+        for (const [way, act] of Object.entries(ways)) {
+            const g = game((out) => {
+                useSpawn(Group, 'List')({ names: NAMES, out });
+                focusUi(out.b!.box);
+            });
+            act(g);
+            g.frame();
+            g.frame();
+            g.out.b!.box.visible = true;
+            g.out.b!.disabled = false;
+            g.frame();
+            g.frame();
+            expect([way, NAMES.filter((name) => g.out[name]!.focused)]).toEqual([way, way === 'another' || way === 'clicked' ? ['a'] : []]);
+        }
+    });
+
+    it('presses what the player saw with the focus, not the one asked for that comes on that frame', () => {
+        let part!: TBox;
+        const presses: string[] = [];
+        const g = game((out) => {
+            useSpawn(Group, 'List')({ names: ['a'], out });
+            useSpawn(() => {
+                useUi();
+                part = getActiveBox()!;
+                useSpawn(Group, 'Inside')({ names: ['c'], out });
+            })();
+            part.visible = false;
+            for (const name of ['a', 'c']) out[name]!.onPress(() => presses.push(name));
+        });
+        g.frame();
+        g.out.a!.focus();
+        part.visible = true;
+        focusUi(g.out.c!.box);
+        g.frame();
+        g.tap('Enter');
+        expect([presses, g.focused()]).toEqual([['a'], 'a']);
+    });
+
+    it('is given up for a direction held down, on any frame of its repeat', () => {
+        for (let wait = 20; wait < 40; wait++) {
+            let part!: TBox;
+            const heard: string[] = [];
+            const g = game((out) => {
+                useSpawn(Group, 'List')({ names: ['a', 'b', 'c', 'x', 'y'], out });
+                useSpawn(() => {
+                    useUi();
+                    part = getActiveBox()!;
+                    useSpawn(Group, 'Inside')({ names: ['d', 'e'], out });
+                })();
+                part.visible = false;
+                out.d!.onFocus(() => heard.push('d'));
+            });
+            g.out.a!.focus();
+            g.key('ArrowDown');
+            for (let i = 0; i < wait; i++) g.frame();
+            const before = g.focused();
+            part.visible = true;
+            focusUi(g.out.d!.box);
+            g.frame();
+            g.frame();
+            g.key('ArrowDown', 'keyup');
+            // It moved on the way it was held, or got what was asked: never both on one frame.
+            expect(g.focused() === 'e' && heard.length > 0 ? `${before} d e` : 'one').toBe('one');
+        }
+    });
+
+    it('is given up by a button disabled while it waited', () => {
+        let part!: TBox;
+        const g = game((out) => {
+            useSpawn(Group, 'List')({ names: ['a'], out });
+            useSpawn(() => {
+                useUi();
+                part = getActiveBox()!;
+                useSpawn(Group, 'Inside')({ names: ['b'], out });
+            })();
+            part.visible = false;
+        });
+        g.out.a!.focus();
+        part.visible = true;
+        focusUi(g.out.b!.box);
+        g.out.b!.disabled = true;
+        g.frame();
+        g.out.b!.disabled = false;
+        g.frame();
+        g.frame();
+        expect(g.focused()).toBe('a');
+    });
+
+    it('is not kept for a group already laid out whose scene is paused', () => {
+        const g = game((out, scopes) => useSpawn(Group, 'List')({ names: NAMES, out, scope: { defaultFocus: 'b' }, scopes }));
+        g.frame();
+        const scene = g.root().parent!;
+        setScenePaused(g.store, scene, true);
+        g.scopes.List!.focusFirst();
+        g.frame();
+        setScenePaused(g.store, scene, false);
+        g.frame();
+        g.frame();
+        expect(g.focused()).toBe(null);
+    });
+
+    it('is never waited for by a button hidden when asked', () => {
+        const g = game((out) => {
+            useSpawn(Group, 'List')({ names: NAMES, out });
+            out.b!.box.visible = false;
+            focusUi(out.b!.box);
+        });
+        g.frame();
+        g.out.b!.box.visible = true;
+        g.frame();
+        g.frame();
+        expect(g.out.b!.focused).toBe(false);
     });
 });

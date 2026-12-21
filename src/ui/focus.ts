@@ -130,6 +130,12 @@ type TFocus = {
      * on the same screen (`on`, `null` the game's), and while the player is still there.
      */
     heir: { boxes: readonly TBox[]; name: string | null; visible: boolean; on: TBox | null } | null;
+    /**
+     * What the game asked the focus for before it had its place on the screen (a scene still being
+     * built, a part of a menu just shown): a button, or the first of a group (`first`). Given once it
+     * is laid out, unless the player or the game moves the focus before.
+     */
+    asked: { box: TBox; first: boolean } | null;
 };
 
 const focusOf = new WeakMap<TRuntimeStore, TFocus>();
@@ -158,6 +164,7 @@ const managerOf = (store: TRuntimeStore): TFocus => {
             repeat: { direction: null, wait: 0 },
             made: 0,
             heir: null,
+            asked: null,
         };
         focusOf.set(store, focus);
     }
@@ -360,6 +367,51 @@ const passOn = (store: TRuntimeStore, focus: TFocus, leaving: TBox | null = null
         setFocus(focus, button, heir.visible);
         return;
     }
+};
+
+/** Whether a button could have the focus but for its place on the screen, or its scene not hearing the player. */
+const isWanted = ({ box, options }: TButton): boolean =>
+    !box.destroyed && box.ui !== null && uiShown(box) && !isSceneStopped(rootOf(box)) && options.disabled !== true && options.focusable !== false;
+
+/** Whether a button is still to have its place on the screen. */
+const isUnplaced = (button: TButton): boolean => isWanted(button) && !button.box.ui!.laid;
+
+/** Whether a button asked for is waited for still: with no place yet, or in a scene the splash or a transition covers. */
+const isOnItsWay = (store: TRuntimeStore, button: TButton): boolean =>
+    isWanted(button) && (!button.box.ui!.laid || !uiListens(store, button.box));
+
+/** The buttons of a group on its own screen. */
+const buttonsIn = (focus: TFocus, within: TBox): TButton[] =>
+    [...focus.buttons.values()].filter((button) => uiWithin(button.box, within) && pictureBoxOf(button.box) === pictureBoxOf(within));
+
+/** The first button of a group: its `defaultFocus`, or the one at the top of those on its own screen. */
+const firstInScope = (store: TRuntimeStore, focus: TFocus, scope: TScope): TButton | null => {
+    const windows = windowsNow(store, focus);
+    const on = pictureBoxOf(scope.box);
+    const named = scope.options.defaultFocus;
+    const byName = named !== undefined ? buttonNamed(store, focus, named, windows, scope.box, on) : null;
+    return byName ?? firstOf(store, candidates(store, focus, scope.box, windows).filter((button) => pictureBoxOf(button.box) === on));
+};
+
+/**
+ * Gives the focus to what the game asked it for, once it can be had: waited for while it is on its way.
+ * Not when the player `acts` on this very frame: what is pressed is what was seen with the focus.
+ */
+const giveAsked = (store: TRuntimeStore, focus: TFocus, acts: boolean): void => {
+    const { asked } = focus;
+    if (asked === null) return;
+    if (acts) {
+        focus.asked = null;
+        return;
+    }
+    const scope = asked.first ? focus.scopes.get(asked.box) : undefined;
+    const button = scope !== undefined ? firstInScope(store, focus, scope) : focus.buttons.get(asked.box) ?? null;
+    if (button !== null ? isOnItsWay(store, button) : scope !== undefined && buttonsIn(focus, asked.box).some((one) => isOnItsWay(store, one))) return;
+    focus.asked = null;
+    if (button === null || !canFocus(store, button, windowsNow(store, focus))) return;
+    // The window it is in has its button: it does not take the focus to its first one.
+    for (const [box, was] of focus.open) if (uiWithin(button.box, box)) was.placed = true;
+    setFocus(focus, button, true);
 };
 
 /** The button the focus starts on: in `window`, one on top, or the first group shown, or the first of all. */
@@ -704,6 +756,7 @@ const hearPointer = (store: TRuntimeStore, focus: TFocus, button: TButton): void
         // Its own press: nothing under it is clicked by it.
         pointer.claimPress(info.pointerId, box);
         // Focused, but not shown: the pointer shows where it is itself.
+        focus.asked = null;
         setFocus(focus, button, false);
     }));
     button.offs.push(pointer.on('move', box, (info: TPointerInfo) => {
@@ -902,6 +955,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
         focus.picture = null;
         focus.open.clear();
         focus.trail = [];
+        focus.asked = null;
         return;
     }
     const actions = store.get('input').actions.handle('any');
@@ -984,6 +1038,26 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
             focus.open.set(box, { button: focus.focused, visible: focus.visible, placed: aside, within: windowHolding(focus, focus.focused, box), picture, aside, from: focus.picture });
         }
     }
+    // The direction: once when pressed, then again and again while it is held.
+    let direction: TUiDirection | null = null;
+    for (const way of DIRECTIONS) {
+        if (actions.justPressed(`ui-${way}`)) {
+            direction = way;
+            focus.repeat = { direction: way, wait: REPEAT_DELAY };
+        }
+    }
+    if (direction === null && focus.repeat.direction !== null) {
+        if (actions.isDown(`ui-${focus.repeat.direction}`)) {
+            focus.repeat.wait -= elapsed;
+            if (focus.repeat.wait <= 0) {
+                direction = focus.repeat.direction;
+                focus.repeat.wait += REPEAT_EVERY;
+            }
+        } else {
+            focus.repeat.direction = null;
+        }
+    }
+    giveAsked(store, focus, direction !== null || UI_ACTIONS.some((action) => actions.justPressed(action.name)));
     // The window on top takes the focus once, as soon as it has a button laid out to take it. The
     // one on top now: a listener of a focus given back above may have opened another.
     const placing = windowsNow(store, focus);
@@ -1011,26 +1085,8 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
         setFocus(focus, null, false);
     }
 
-    // The direction: once when pressed, then again and again while it is held.
-    let direction: TUiDirection | null = null;
-    for (const way of DIRECTIONS) {
-        if (actions.justPressed(`ui-${way}`)) {
-            direction = way;
-            focus.repeat = { direction: way, wait: REPEAT_DELAY };
-        }
-    }
-    if (direction === null && focus.repeat.direction !== null) {
-        if (actions.isDown(`ui-${focus.repeat.direction}`)) {
-            focus.repeat.wait -= elapsed;
-            if (focus.repeat.wait <= 0) {
-                direction = focus.repeat.direction;
-                focus.repeat.wait += REPEAT_EVERY;
-            }
-        } else {
-            focus.repeat.direction = null;
-        }
-    }
     if (direction !== null) {
+        focus.asked = null;
         // The window on top now: a listener of a focus given this frame may have opened another.
         const current = windowsNow(store, focus);
         // Taken by the UI when a button has the focus to move, before anyone is told (a listener may
@@ -1054,6 +1110,7 @@ export const stepUiFocus = (store: TRuntimeStore, unscaled: number): void => {
 
     // Accept: presses the button with the focus, on the frame it goes down.
     if (actions.justPressed('ui-accept')) {
+        focus.asked = null;
         const button = focus.focused;
         if (button === null) {
             const first = startButton(store, focus, windowsNow(store, focus));
@@ -1281,11 +1338,8 @@ const handleOfScope = (store: TRuntimeStore, scope: TScope): TFocusScopeHandle =
     options: scope.options,
     focusFirst: () => {
         const focus = managerOf(store);
-        const windows = windowsNow(store, focus);
-        const named = scope.options.defaultFocus;
-        const byName = named !== undefined ? buttonNamed(store, focus, named, windows, scope.box, pictureBoxOf(scope.box)) : null;
-        const on = pictureBoxOf(scope.box);
-        const found = byName ?? firstOf(store, candidates(store, focus, scope.box, windows).filter((button) => pictureBoxOf(button.box) === on));
+        const found = firstInScope(store, focus, scope);
+        focus.asked = found === null && buttonsIn(focus, scope.box).some(isUnplaced) ? { box: scope.box, first: true } : null;
         if (found !== null) setFocus(focus, found, true);
     },
     onBack: (listener) => listen(scope.back, listener as () => void),
@@ -1293,14 +1347,20 @@ const handleOfScope = (store: TRuntimeStore, scope: TScope): TFocusScopeHandle =
 
 /**
  * Gives the focus to the button `box` is, shown as the keyboard and a pad show it. Answers whether it
- * could: not when it is no button, cannot be pressed now, or is outside the window on top.
+ * could: not when it is no button, cannot be pressed now, or is outside the window on top. One shown and
+ * not laid out yet gets it once it is, and the answer is no meanwhile.
  *
  * @internal
  */
 export const focusButton = (store: TRuntimeStore, box: TBox): boolean => {
     const focus = focusOf.get(store);
     const button = focus?.buttons.get(box);
-    if (focus === undefined || button === undefined || !canFocus(store, button, windowsNow(store, focus))) return false;
+    if (focus === undefined || button === undefined) return false;
+    focus.asked = null;
+    if (!canFocus(store, button, windowsNow(store, focus))) {
+        if (isUnplaced(button)) focus.asked = { box, first: false };
+        return false;
+    }
     // Asked while a move is told, it waits its turn; otherwise a blur listener may have kept it from coming.
     if (focus.telling) {
         setFocus(focus, button, true);
@@ -1319,6 +1379,7 @@ export const blurButton = (store: TRuntimeStore): void => {
     const focus = focusOf.get(store);
     if (focus === undefined) return;
     focus.heir = null;
+    focus.asked = null;
     focus.picture = null;
     // Nor does a window that goes, or one still to take it, bring it back into a picture.
     for (const was of focus.open.values()) {
