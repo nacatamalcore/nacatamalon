@@ -81,7 +81,8 @@ export type TRuleCondition =
  *   what came with the report.
  * - `report`: this box tells whoever listens, as a behaviour does with `useReport`: what another
  *   rule, or the code that placed it, can wait for.
- * - `scene`: the game goes to another scene.
+ * - `scene`: the game goes to another scene, opened with `props` if given (which level, which door), as
+ *   `useScene().change` gives them.
  * - `wait`: so many seconds of game time before the next step.
  *
  * @category Rules
@@ -97,7 +98,7 @@ export type TRuleStep =
     | { do: 'sound'; box: TRuleBox; sound: string }
     | { do: 'store'; store: string; field: string; add?: number; set?: string | number | boolean }
     | { do: 'report'; report: string }
-    | { do: 'scene'; scene: string }
+    | { do: 'scene'; scene: string; props?: TScriptProps }
     | { do: 'wait'; seconds: number };
 
 /**

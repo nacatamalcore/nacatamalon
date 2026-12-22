@@ -99,8 +99,11 @@ export const parseStep = (raw: unknown): TRuleStep | null => {
         }
         case 'report':
             return text(step.report) ? { do: 'report', report: step.report } : null;
-        case 'scene':
-            return text(step.scene) ? { do: 'scene', scene: step.scene } : null;
+        case 'scene': {
+            if (!text(step.scene)) return null;
+            const props = parseParams(step.props);
+            return { do: 'scene', scene: step.scene, ...(props ? { props } : {}) };
+        }
         case 'wait':
             return typeof step.seconds === 'number' && Number.isFinite(step.seconds) && step.seconds >= 0 ? { do: 'wait', seconds: step.seconds } : null;
         default:

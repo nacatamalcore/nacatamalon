@@ -255,7 +255,7 @@ export const useRuleRunner = (self: TBox, _game: TRuntimeStore): TRuleRunner => 
                 return null;
             case 'scene':
                 if (todo.scene === '') return 'it names no scene yet';
-                scene.change(todo.scene);
+                scene.change(todo.scene, todo.props === undefined ? undefined : { props: todo.props });
                 return null;
             default: {
                 const why = `it does '${String((todo as { do?: unknown }).do)}', which this engine does not know`;

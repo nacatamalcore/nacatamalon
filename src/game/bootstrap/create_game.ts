@@ -176,8 +176,8 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
         events.emit('destroy', undefined);
     };
     
-    // Each key is the scene's name.
-    return (scenes: Readonly<Record<string, TSceneFn>>, initialScene?: string): TGameInstance => {
+    // Each key is the scene's name. `initialProps` is what the first scene is opened with.
+    return (scenes: Readonly<Record<string, TSceneFn>>, initialScene?: string, initialProps?: object): TGameInstance => {
         // TypeScript already rejects an array, but from plain JavaScript `[MainScene]` would register
         // a scene called '0'. The API used to take an array, so this is the likeliest mistake.
         if (Array.isArray(scenes)) {
@@ -359,9 +359,9 @@ export const createGame = (target: TGameTarget, game_options: TGameOptions) => {
             if (initial !== undefined) {
                 try {
                     if (withSplash) {
-                        withSplash.startWithSplash(runtime, initial, screen.canvas);
+                        withSplash.startWithSplash(runtime, initial, screen.canvas, initialProps);
                     } else {
-                        startScene(runtime, initial);
+                        startScene(runtime, initial, initialProps);
                     }
                 } catch (error) {
                     // No game after all: its systems go with it, and nothing waits behind a splash.

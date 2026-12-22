@@ -7,6 +7,10 @@ releases are in [changelog/](./changelog/), one file each.
 
 ### Added
 
+- **A scene document takes props**: `change('Level1', { props: { level: 3 } })` lays them over the settings of
+  the behaviours on the scene's top box, that time it is opened, and a restart gives them again. A
+  rule's `scene` step takes them too: `{ do: 'scene', scene: 'Level1', props: { level: 3 } }`. The first scene takes
+  them after its name: `createGame('#app')(scenes, 'Level1', { level: 3 })`.
 - **UI that lays itself out** (`nacatamalon/ui`, experimental): `useUi(style)` makes a box part of a
   UI, and the boxes with `ui` under it are laid out in a column or a row, like a small flexbox:
   sizes in pixels, `'50%'` or `'auto'`, limits, `padding`, `gap`, `justifyContent`, `alignItems`,

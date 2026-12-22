@@ -86,6 +86,7 @@ import { loadPluginEntry } from '../../loaders/plugin/asset_types';
 import type { TRuntimeStore } from '../../store';
 import type { TSprite } from '../../gameobjects/sprite/types/t_sprite';
 import type { TScene } from '../types/t_scene';
+import type { TScriptProps } from '../../scripts/types/t_script';
 
 /**
  * Asks for everything the manifest names, and nothing else.
@@ -1351,6 +1352,10 @@ export const sourceOfScene = (body: object): string | undefined => sources.get(b
  * createGame('#app', { width: 320, height: 240 })({ Level1: sceneFromDoc(doc) });
  * ```
  *
+ * It takes props as a scene written by hand does, `change('Level1', { props: { level: 3 } })`: they are laid
+ * over the settings of the behaviours on the scene's own top box, this time it is opened, as a pack's
+ * are on the thing it places. The document stays as it is, and a restart gives them again.
+ *
  * @param doc The document, as `parseSceneDoc` gave it back.
  * @param src Where it came from, named in any warning it causes later.
  * @param options How its behaviours are treated: see {@link TSceneFromDocOptions}.
@@ -1360,7 +1365,7 @@ export const sourceOfScene = (body: object): string | undefined => sources.get(b
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
-export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFromDocOptions = {}): (() => TScene) => madeFrom(src, () => {
+export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFromDocOptions = {}): ((props?: object) => TScene) => madeFrom(src, (props: object = {}) => {
     const store = getActiveGame();
     if (store === null) {
         throw new Error('[NacatamalOn] sceneFromDoc: the body it returns is a scene body, and only the engine may run it.');
@@ -1380,7 +1385,7 @@ export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFrom
         // Everything the scene needs fetched, before anything that will want it exists.
         loadAssets(doc.assets, src);
         // Built in a scene being played, there may be another of it there: its pictures are its own.
-        let { root } = doc;
+        let root = openedWith(doc.root, props);
         if (active !== null && active.parent !== null && drawsPictures(root)) {
             root = structuredClone(root);
             ownPictures(root, store);
@@ -1401,6 +1406,19 @@ export const sceneFromDoc = (doc: TSceneDoc, src = doc.name, options: TSceneFrom
 
     return createScene();
 });
+
+/** The top box of a document with what its scene is opened with laid over its behaviours' settings. */
+const openedWith = (root: TBoxNode, props: object): TBoxNode => {
+    const given: TScriptProps = {};
+    for (const [key, value] of Object.entries(props)) {
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') given[key] = value;
+    }
+    if (Object.keys(given).length === 0) return root;
+    return {
+        ...root,
+        components: root.components.map((component) => (component.type === 'script' ? { ...component, props: { ...component.props, ...given } } : component)),
+    };
+};
 
 /** Whether a node, or anything under it, draws a picture of its own. */
 const drawsPictures = (node: TBoxNode): boolean =>

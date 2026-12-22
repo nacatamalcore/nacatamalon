@@ -44,7 +44,7 @@ const gameReady = (store: TRuntimeStore): boolean => {
  *
  * @internal
  */
-export const startWithSplash = (store: TRuntimeStore, initial: string, canvas: HTMLCanvasElement): void => {
+export const startWithSplash = (store: TRuntimeStore, initial: string, canvas: HTMLCanvasElement, props?: object): void => {
     let splash: TBox | null = null;
     const splashScene = createSplashScene(canvas, {
         ready: () => gameReady(store),
@@ -67,7 +67,7 @@ export const startWithSplash = (store: TRuntimeStore, initial: string, canvas: H
     splash = startScene(store, SPLASH_SCENE);
     setSplash(store, splash);
     try {
-        startScene(store, initial);
+        startScene(store, initial, props);
     } catch (error) {
         // No game after all: nothing for the splash to wait for, nor to keep listening for.
         stopScene(store, splash);
