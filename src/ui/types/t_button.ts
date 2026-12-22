@@ -5,7 +5,6 @@ import type { TColorOption } from '../../color';
  * A way the focus moves between buttons: what `ui-up`, `ui-down`, `ui-left` and `ui-right` ask for.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -17,7 +16,6 @@ export type TUiDirection = 'up' | 'down' | 'left' | 'right';
  * handle's `options`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -66,7 +64,6 @@ export type TButtonOptions = {
  * What a button was pressed by: the pointer (a click or a tap) or an action (`ui-accept`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -81,7 +78,6 @@ export type TButtonPress = {
  * A button: a box with `ui` that takes the focus, a click and `ui-accept`. See `useButton`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -120,7 +116,6 @@ export type TButtonHandle = {
  * A group of buttons the focus keeps to (`useFocusScope`): a menu, a window.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -145,7 +140,6 @@ export type TFocusScopeOptions = {
  * A group of buttons the focus keeps to. See `useFocusScope`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -170,7 +164,6 @@ export type TFocusScopeHandle = {
  * The focus of a game's UI, as `useUiFocus` gives it: read at any time, in an update too.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

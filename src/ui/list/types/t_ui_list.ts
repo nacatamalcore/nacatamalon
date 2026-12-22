@@ -5,7 +5,6 @@ import type { TBox } from '../../../box/types/t_box';
  * apart.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -28,7 +27,6 @@ export type TUiListOptions = {
  * One item of a list as its box sees it: always as it is now.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -47,7 +45,6 @@ export type TUiListRow<T = unknown> = {
  * What a list tells when a button in one of its rows is pressed: the row, and the button's box.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -57,7 +54,6 @@ export type TUiListPress<T = unknown> = TUiListRow<T> & { readonly button: TBox 
  * A list shown by a box, as `useUiList` gives it.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

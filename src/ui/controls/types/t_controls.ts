@@ -6,7 +6,6 @@ import type { TBox } from '../../../box/types/t_box';
  * its `startAngle`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -16,7 +15,6 @@ export type TUiFillDirection = 'ltr' | 'rtl' | 'up' | 'down' | 'clockwise' | 'co
  * How a progress bar is: how full and which way it fills. Change them at any time on its handle.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -46,7 +44,6 @@ export type TProgressOptions = {
  * A progress bar (`useProgress`): its options, and how full it is.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -61,7 +58,6 @@ export type TProgressHandle = {
  * How a slider is: between what, by what steps and which way. Change them at any time on its handle.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -88,7 +84,6 @@ export type TSliderOptions = {
  * The box tells the report `change` too, with `{ value }`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -105,7 +100,6 @@ export type TSliderHandle = {
  * How a selector is: what it chooses from and which it shows. Change them at any time on its handle.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -133,7 +127,6 @@ export type TSelectorOptions = {
  * the report `change` too, with `{ index, value }`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

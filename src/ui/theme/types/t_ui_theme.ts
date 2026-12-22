@@ -8,7 +8,6 @@ import type { TMotionEase } from '../../../motion/types/t_motion_doc';
  * from its `colors`, a number from its `sizes`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -20,7 +19,6 @@ export type TUiToken<T> = T | `$${string}`;
  * `opacity`, `tint`) and its focus frame. None of it moves anything else.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -68,7 +66,6 @@ export type TUiLook = {
  * One sound of a UI: a file, or an effect made from a preset (`{ sfx: { preset: 'coin' } }`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -79,7 +76,6 @@ export type TUiSound = string | { sfx: TSfxOptions; volume?: number } | { src: s
  * pressed, and a window (`useFocusScope({ modal: true })`) opens and closes.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -99,7 +95,6 @@ export type TUiSounds = {
  * while the focus is shown), `hover`, `pressed`, `disabled`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -154,7 +149,6 @@ export type TUiThemeStyle = TUiLook & {
  * names it (`useUi({ style: 'primary' })`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -185,7 +179,6 @@ export type TUiThemeDoc = {
  * path (`useUi({ theme: 'themes/dark.theme' })`) or a game sets for all its UIs (`useUiTheme().set`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -203,7 +196,6 @@ export type TUiTheme = {
  * The theme of every UI of a game (`useUiTheme`): the one it has now, and what gives it another.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

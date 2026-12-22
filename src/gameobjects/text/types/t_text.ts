@@ -82,21 +82,21 @@ export type TText = {
     /**
      * How much of it is shown, `0` to `1`, in the order it is read: a dialogue that appears letter by
      * letter. It is laid out with all its words all the same, so nothing moves as it comes. Omitted
-     * is all of it. Experimental.
+     * is all of it.
      */
     reveal?: number;
     /**
      * How many of its characters are shown, the first ones, over `reveal`: spaces count as the
-     * letters do, and a drawing as one. Omitted is all of them. Experimental.
+     * letters do, and a drawing as one. Omitted is all of them.
      */
     revealLetters?: number;
     /**
      * Whether the marks in what it says are read (`[color=gold]`, `[icon=coin]`…). See
-     * `TTextOptions.rich`. Experimental.
+     * `TTextOptions.rich`.
      */
     rich?: boolean;
     /**
-     * The sheet the drawings among its words come from. See `TTextOptions.icons`. Experimental.
+     * The sheet the drawings among its words come from. See `TTextOptions.icons`.
      */
     icons?: TLoadedAtlas;
     /**

@@ -12,8 +12,6 @@ import type { TUiFocusHandle } from './types/t_button';
  * this frame (the Escape that closed the pause menu does not open it again). `blur()` takes the focus
  * away: a player who leaves a machine whose screen (`createSpriteTexture`) the keys were in.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @returns The game's UI focus, read through as it is now.
  *
  * @example
@@ -32,7 +30,6 @@ import type { TUiFocusHandle } from './types/t_button';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

@@ -1086,7 +1086,6 @@ export type TMaskComponent = {
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1101,7 +1100,6 @@ export type TUiComponent = { type: 'ui'; id: string } & TUiStyle;
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1116,7 +1114,6 @@ export type TButtonComponent = { type: 'button'; id: string } & TButtonOptions;
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1131,7 +1128,6 @@ export type TFocusScopeComponent = { type: 'focus-scope'; id: string } & TFocusS
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1146,7 +1142,6 @@ export type TUiBindComponent = { type: 'bind'; id: string } & TUiBindOptions;
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1183,7 +1178,6 @@ export type TUiListComponent = { type: 'list'; id: string } & TUiListOptions;
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1197,7 +1191,6 @@ export type TProgressComponent = { type: 'progress'; id: string } & TProgressOpt
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -1211,7 +1204,6 @@ export type TSliderComponent = { type: 'slider'; id: string } & TSliderOptions;
  * ```
  *
  * @category Scenes
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

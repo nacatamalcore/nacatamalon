@@ -99,8 +99,6 @@ const styleOf = (raw: Record<string, unknown>): TUiThemeStyle => {
  * nothing is left out, and nothing in it is required. What a game loading one with `useUiTheme().set`
  * or `useUi({ theme })` needs none of: this is for a tool that reads one itself.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param raw What the file holds, parsed as JSON.
  * @returns The theme's document.
  *
@@ -113,7 +111,6 @@ const styleOf = (raw: Record<string, unknown>): TUiThemeStyle => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -160,8 +157,6 @@ export const parseUiThemeDoc = (raw: unknown): TUiThemeDoc => {
 /**
  * Writes a UI theme as the text of a `.theme` file: what `parseUiThemeDoc` reads back.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param doc The theme's document.
  * @returns The file's text.
  *
@@ -174,7 +169,6 @@ export const parseUiThemeDoc = (raw: unknown): TUiThemeDoc => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

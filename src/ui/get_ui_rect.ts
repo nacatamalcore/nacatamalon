@@ -25,7 +25,6 @@ import type { TUiRect } from './types/t_ui';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

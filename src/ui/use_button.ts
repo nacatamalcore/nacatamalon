@@ -24,8 +24,6 @@ import type { TButtonHandle, TButtonOptions } from './types/t_button';
  * stick; Enter, Space and A; Escape and B), added to the game's actions when it has none with those
  * names: rebind them as any other action.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options How it behaves: change them at any time on the handle's `options`.
  * @returns The button: whether it has the focus, is pressed or hovered, and what it tells.
  *
@@ -42,7 +40,6 @@ import type { TButtonHandle, TButtonOptions } from './types/t_button';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

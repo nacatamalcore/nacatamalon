@@ -446,8 +446,6 @@ export const previewUiList = (game: TRuntimeStore, box: TBox, after: TBox, items
  *
  * Sorting and filtering are the game's: keep the list in the store as it is to be shown.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options The store, its field that holds the list, and what tells its items apart.
  * @param Row What makes the box of one item.
  * @returns The rows shown now, and who to tell of a press.
@@ -475,7 +473,6 @@ export const previewUiList = (game: TRuntimeStore, box: TBox, after: TBox, items
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

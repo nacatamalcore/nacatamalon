@@ -23,8 +23,6 @@ import type { TUi, TUiStyle } from './types/t_ui';
  * `ui.style.gap = 8`), a text's words, a picture's size, a child added, removed or hidden, the room
  * it is given. Calling it again on the same box changes its style.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param style How it is laid out and lays its children out. Left out, a column that is as big as
  *   what is in it.
  * @returns Its part in the UI: its `style`, and what the layout made of it.
@@ -50,7 +48,6 @@ import type { TUi, TUiStyle } from './types/t_ui';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

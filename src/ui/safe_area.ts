@@ -49,7 +49,6 @@ export const safeInsetsOf = (store: TRuntimeStore): TSafeInsets => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

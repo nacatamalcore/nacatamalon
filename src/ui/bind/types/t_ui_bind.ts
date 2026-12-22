@@ -5,7 +5,6 @@
  * or the key of a loaded one; a number is a frame of its sheet; nothing written hides it).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -17,7 +16,6 @@ export type TUiBindTarget = 'text' | 'visible' | 'disabled' | 'selected' | 'valu
  * `01:35`), between a prefix and a suffix. What is not a number is written as it is.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -49,7 +47,6 @@ export type TUiBindFormat = {
  * taken as it is, and any other is yes when it is not `0`, empty or none.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -60,7 +57,6 @@ export type TUiBindWhen = { op: '==' | '!=' | '<' | '<=' | '>' | '>='; value: nu
  * store is found by its name, and the field by its path in it (`'player.hp'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

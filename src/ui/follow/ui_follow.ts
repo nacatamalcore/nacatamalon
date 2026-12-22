@@ -966,8 +966,6 @@ export const dropUiFollowOf = (store: TRuntimeStore, box: TBox): void => {
  * In 2D too, through the scene's 2D camera. Where more than one camera draws the scene, it follows
  * through the scene's own.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options What it follows and how: change them at any time on the handle's `options`.
  * @returns Whether it is shown, how far it is, and what stops it.
  *
@@ -984,7 +982,6 @@ export const dropUiFollowOf = (store: TRuntimeStore, box: TBox): void => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

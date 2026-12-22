@@ -25,7 +25,6 @@ import { scrollBoxTo } from './layout_ui';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

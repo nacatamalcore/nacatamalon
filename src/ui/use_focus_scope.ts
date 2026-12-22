@@ -16,8 +16,6 @@ import type { TFocusScopeHandle, TFocusScopeOptions } from './types/t_button';
  * `ui-back` (Escape, or B on a pad) is told to the window on top, or to the group the focus is in:
  * `onBack`, and the report `back` that a rule hears.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options How it behaves: change them at any time on the handle's `options`.
  * @returns The group: give the focus to its first button, hear `ui-back`.
  *
@@ -35,7 +33,6 @@ import type { TFocusScopeHandle, TFocusScopeOptions } from './types/t_button';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

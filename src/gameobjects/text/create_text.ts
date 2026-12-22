@@ -73,7 +73,7 @@ const iconsByKey = (store: TRuntimeStore, key: string): TLoadedAtlas => {
  * - A lowercase letter the font does not have is drawn as its capital, since most arcade fonts only
  *   have capitals.
  * - `rich: true` reads marks in what it says, for a word of another colour, letters that shake or a
- *   drawing among the words: see `TTextOptions.rich`. Experimental.
+ *   drawing among the words: see `TTextOptions.rich`.
  * - `textKey: 'menu.play'` says what that key says in the language the game is in: see
  *   `nacatamalon/language`. Experimental.
  *

@@ -606,8 +606,6 @@ const begin = (name: string): { store: TRuntimeStore; box: TBox } => {
  * 'clockwise'` or `'counterclockwise'`), it fills a slice of the circle as large as its whole sweep fits there, or a
  * ring `thickness` thick: a cooldown, or a half gauge with `startAngle: -90` and `sweep: 180`.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options How full and which way it fills: change them at any time on the handle.
  * @returns The bar.
  *
@@ -628,7 +626,6 @@ const begin = (name: string): { store: TRuntimeStore; box: TBox } => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -645,8 +642,6 @@ export const useProgress = (options: TProgressOptions = {}): TProgressHandle => 
  * Bound to a store with `to: 'value'`, it follows the field and writes into it when the player moves
  * it: the one binding that goes both ways.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options Between what, by what steps: change them at any time on the handle.
  * @returns The slider.
  *
@@ -662,7 +657,6 @@ export const useProgress = (options: TProgressOptions = {}): TProgressHandle => 
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -676,8 +670,6 @@ export const useSlider = (options: TSliderOptions = {}): TSliderHandle => {
  * choices with `ui-left` and `ui-right`, and to the next when pressed. It shows its choice on its
  * first text, and tells `change` with its index and choice. Bound to a store with `to: 'value'`, it
  * follows the field, an index, and writes into it when the player changes it.
- *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
  *
  * @param options What it chooses from: change them at any time on the handle.
  * @returns The selector.
@@ -697,7 +689,6 @@ export const useSlider = (options: TSliderOptions = {}): TSliderHandle => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

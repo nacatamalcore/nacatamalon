@@ -12,8 +12,6 @@ import { focusButton } from './focus';
  * part of the menu it is in was just shown for the first time), it answers `false` and the button
  * gets the focus as soon as it is laid out, unless the player or the game moves it before.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param box The button's box.
  * @returns Whether it has the focus now: `false` too for one that gets it once it is laid out.
  *
@@ -30,7 +28,6 @@ import { focusButton } from './focus';
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

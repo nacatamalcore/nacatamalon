@@ -20,10 +20,6 @@
  * - `offsetX`, `scale`, `rotation`, `opacity` and `tint` in a style draw a box moved, grown, turned
  *   or faded without laying anything out again: what states and animations move.
  *
- * Experimental: the UI is new, and what is here can change from one version to the next before it is
- * kept as it is.
- *
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

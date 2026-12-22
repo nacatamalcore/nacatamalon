@@ -5,7 +5,6 @@ import type { TBox } from '../../../box/types/t_box';
  * (`'center'`), or where its box is (`'origin'`: the feet of most characters).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -16,7 +15,6 @@ export type TUiFollowAt = 'top' | 'center' | 'origin';
  * from the camera, half as big at twice that.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -34,7 +32,6 @@ export type TUiFollowScale = {
  * is optional: left out, it follows the box it is in, over its top.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -99,7 +96,6 @@ export type TUiFollowOptions = {
  * A UI that follows something in the world. See `useUiFollow`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

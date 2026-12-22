@@ -29,7 +29,7 @@ export type TTextOptions = T2dOptions & {
      */
     style?: TTextStyle;
     /**
-     * Reads marks in what it says (experimental). Each works on what is between it and the one that
+     * Reads marks in what it says. Each works on what is between it and the one that
      * closes it, and they can go one inside another:
      *
      * - `[color=gold]…[/color]`: any colour, or one of its UI theme's by name.
@@ -51,7 +51,7 @@ export type TTextOptions = T2dOptions & {
     /**
      * The sheet its `[icon=…]` and `[action=…]` marks draw from, from `useLoadAtlas`, or the key it was
      * loaded under. A drawing is found by its frame's name, or by the name of a run, its first frame.
-     * Those not in it are looked for in its UI theme's. Only for a text with `rich` (experimental).
+     * Those not in it are looked for in its UI theme's. Only for a text with `rich`.
      */
     icons?: TLoadedAtlas | string;
     /**

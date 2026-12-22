@@ -474,8 +474,6 @@ const writeField = (bind: TBind, value: unknown): boolean => {
  *
  * What it writes is the game's: a scene only shown (an editor's) is left as it was written.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param options The store, the field, and what it writes.
  * @returns What stops it.
  *
@@ -492,7 +490,6 @@ const writeField = (bind: TBind, value: unknown): boolean => {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

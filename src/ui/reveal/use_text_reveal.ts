@@ -11,7 +11,6 @@ import type { TText } from '../../gameobjects/text/types/t_text';
  * How a text is revealed by `useTextReveal`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -27,7 +26,6 @@ export type TTextRevealOptions = {
  * is all shown.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -48,8 +46,6 @@ export type TTextRevealHandle = {
  * of it has come the box tells the report `revealed`, and `onDone` is called. On the scene's time: a
  * paused scene holds it.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param text The text.
  * @param options How fast, and whether it starts at once.
  * @returns What starts it again, hurries it and says it is done.
@@ -68,7 +64,6 @@ export type TTextRevealHandle = {
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

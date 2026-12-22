@@ -359,7 +359,7 @@ export type TGameOptions = {
     /**
      * The `.theme` file every UI of the game looks as, unless it names its own: what `useUiTheme().set`
      * gives, from the first frame (`'themes/main.theme'`), or `'nacatamalon:default'`, the engine's
-     * own. Experimental, as `nacatamalon/ui` is.
+     * own.
      */
     uiTheme?: string;
     /**

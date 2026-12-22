@@ -31,8 +31,6 @@ type TWritableTheme = { -readonly [K in keyof TUiTheme]: TUiTheme[K] };
  * other is taken by a box that names it (`useUi({ style: 'primary' })`), and can start from another
  * (`basedOn`).
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param doc What it says, as a `.theme` file would.
  * @returns The theme.
  *
@@ -60,7 +58,6 @@ type TWritableTheme = { -readonly [K in keyof TUiTheme]: TUiTheme[K] };
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -70,13 +67,10 @@ export const createUiTheme = (doc: TUiThemeDoc): TUiTheme => ({ type: 'ui-theme'
  * Changes what a theme says. Every UI using it looks again on the next frame, through its states'
  * `transition`. A theme from a file loaded again by an editor comes here too.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @param theme The theme.
  * @param doc What it says now.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -166,8 +160,6 @@ export const giveUiTheme = (store: TRuntimeStore, theme: TUiTheme | string | nul
  * `'nacatamalon:default'` is the engine's own: flat panels and buttons with a thin border, a frame
  * for the focus, a bar and a slider to match.
  *
- * Experimental: what is here can change from one version to the next before it is kept as it is.
- *
  * @returns The game's UI theme.
  *
  * @example
@@ -187,7 +179,6 @@ export const giveUiTheme = (store: TRuntimeStore, theme: TUiTheme | string | nul
  * ```
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */

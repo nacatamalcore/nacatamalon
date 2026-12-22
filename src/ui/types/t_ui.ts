@@ -7,7 +7,6 @@ import type { TMotionEase } from '../../motion/types/t_motion_doc';
  * content and children need.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -18,7 +17,6 @@ export type TUiLength = number | `${number}%` | 'auto';
  * is `'auto'` the whole room.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -28,7 +26,6 @@ export type TUiAlign = 'start' | 'center' | 'end' | 'stretch';
  * Where the children go along the direction, with the room left over.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -40,7 +37,6 @@ export type TUiJustify = 'start' | 'center' | 'end' | 'space-between' | 'space-a
  * (`'stretch'`), or spread out.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -51,7 +47,6 @@ export type TUiAlignContent = 'start' | 'center' | 'end' | 'stretch' | 'space-be
  * `[top, right, bottom, left]`. Less than none pulls it over its neighbours.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -62,7 +57,6 @@ export type TUiMargin = number | readonly [number, number] | readonly [number, n
  * parent's size (`'50%'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -73,7 +67,6 @@ export type TUiOffset = number | `${number}%`;
  * `[top, right, bottom, left]`.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -86,7 +79,6 @@ export type TUiPadding = number | readonly [number, number] | readonly [number, 
  * The names are the ones CSS uses, but this is not CSS: only these fields, with these defaults.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -335,7 +327,6 @@ export type TUiStyle = {
  * `getSafeInsets` gives.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -347,7 +338,6 @@ export type TUiInsets = { top: number; right: number; bottom: number; left: numb
  * cut where they are left over (`'cover'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -358,7 +348,6 @@ export type TUiFit = 'none' | 'fill' | 'contain' | 'cover';
  * (`'whole'`), for pixel art.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -369,7 +358,6 @@ export type TUiFitScale = 'any' | 'whole';
  * what it holds while it is shown (`'auto'`), or in room kept for it always (`'keep'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -380,7 +368,6 @@ export type TUiScrollbarSpace = 'over' | 'auto' | 'keep';
  * picture (`'picture'`), or scrolls the box along its way and drags the picture across (`'across'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -390,7 +377,6 @@ export type TUiPictureDrag = 'picture' | 'across';
  * Which way a box that scrolls scrolls: across (`'x'`), down (`'y'`), or both.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -401,7 +387,6 @@ export type TUiScrollAxis = 'x' | 'y' | 'both';
  * always (`'always'`), or never (`'none'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -412,7 +397,6 @@ export type TUiScrollbar = 'auto' | 'always' | 'none';
  * (`'clip'`), or cut and moved inside it (`'scroll'`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -422,7 +406,6 @@ export type TUiOverflow = 'visible' | 'clip' | 'scroll';
  * Where a box's layout put it: a rectangle in game pixels.
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
@@ -437,7 +420,6 @@ export type TUiRect = { x: number; y: number; width: number; height: number };
  * size and its room inside. All of them are `0` until it is first laid out (`laid`).
  *
  * @category UI
- * @experimental
  * @since 1.0.0
  * @author Francisco Pereira Alvarado
  */
