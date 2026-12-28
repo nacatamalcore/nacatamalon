@@ -10,3 +10,6 @@ docs/api
 .local
 # Generated on build (bun run build:llms)
 llms-full.txt
+
+# Local renderer benchmark, not published
+bench/
