@@ -215,9 +215,14 @@ export const FEWEST_TOGETHER = 4;
  * The sizes a run drawn together comes in: the smallest that holds it is used, because the card is
  * pointed at a whole block of that many slots, and on some cards that costs as much as its size.
  *
+ * **None may reach 50.** On Windows the browser draws WebGL2 through D3D11 (ANGLE), and there a block
+ * that is one list of 50 or more is read another way (a structured buffer). D3D's compiler fails on
+ * this shader read that way, seconds after the first draw, and the browser takes the whole context:
+ * a blank game, with nothing thrown for `batchedProgramOf` to catch. Measured: 49 draws, 50 does not.
+ *
  * @internal
  */
-export const BATCH_SIZES = [4, 16, 64, 256] as const;
+export const BATCH_SIZES = [4, 16, 48] as const;
 
 /**
  * The program for a run of `size` models, or `null` when the card cannot build one. Built the first

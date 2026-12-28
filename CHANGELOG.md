@@ -3,6 +3,14 @@
 What changed in the current release of `nacatamalon`, and what is waiting for the next one. Earlier
 releases are in [changelog/](./changelog/), one file each.
 
+## Unreleased
+
+### Fixed
+
+- **WebGL2 on Windows no longer goes blank with many models alike**: a scene with 17 or more of the
+  same model side by side lost the graphics context a few seconds in, where the browser draws through
+  Direct3D 11. Runs of models alike are now drawn up to 48 at a time, a size its compiler takes.
+
 ## 0.9.0 — 2026-12-22
 
 ### Added

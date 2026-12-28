@@ -126,7 +126,7 @@ describe('models drawn together on WebGPU', () => {
 });
 
 describe('models drawn together on WebGL2', () => {
-    const setup = (batchSize = 256) => {
+    const setup = (batchSize: number = BATCH_SIZES.at(-1)!) => {
         const calls: Array<[string, ...unknown[]]> = [];
         let made = 0;
         const gl = new Proxy({}, {
@@ -199,10 +199,10 @@ describe('models drawn together on WebGL2', () => {
     });
 
     it('starts a new run once one holds as many as a block can', () => {
-        const { gl, meshes, draw, draws } = setup(64);
+        const { gl, meshes, draw, draws } = setup(48);
         for (let i = 0; i < 70; i++) draw(model(cube, i));
         endMeshRun(gl, meshes);
-        expect(draws()).toEqual([64, 6]);
+        expect(draws()).toEqual([48, 22]);
     });
 
     it('starts another run at a model with another shape', () => {
@@ -232,7 +232,11 @@ describe('models drawn together on WebGL2', () => {
 
     it('comes in sizes that fit the smallest block a card promises', () => {
         // 16 KiB, the least a card may hold, is 64 slots.
-        expect(BATCH_SIZES.filter((size) => size <= 64).at(-1)).toBe(64);
+        expect(Math.max(...BATCH_SIZES)).toBeLessThanOrEqual(64);
+    });
+
+    it('comes in no size of 50 or more, which loses the context on Windows (D3D11)', () => {
+        expect(Math.max(...BATCH_SIZES)).toBeLessThan(50);
     });
 });
 
