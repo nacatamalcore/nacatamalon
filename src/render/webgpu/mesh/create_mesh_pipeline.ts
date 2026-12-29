@@ -9,6 +9,8 @@ import { instancedShaderFor } from './instanced_shader';
 import { newMeshBatch } from './mesh_batch';
 import { describeMeshPipeline, makeMeshPipeline, MESH_BONES, MESH_COLORS, MESH_CORNERS, MESH_DETAIL, MESH_INSTANCES } from './pipeline_state';
 import type { TInstancedMeshPipelines, TMeshPipeline, TSidedMeshPipelines } from './types/t_mesh_pipeline';
+import { newKeptSights } from '../../shared/kept_sight';
+import { newSentSlots } from '../../shared/sent_slots';
 import { TEXTURE_WRAPS, wrapKey } from '../../shared/texture_wrap';
 import type { TTextureWrap } from '../../../materials/types/t_material';
 
@@ -247,6 +249,7 @@ export const createMeshPipeline = (
         capacity: INITIAL_MESHES,
         bindGroups: [] as GPUBindGroup[],
         slotsGroup: null,
+        sent: newSentSlots(INITIAL_MESHES),
     };
 
     const textureGroups = (texture: GPUTexture) => ({
@@ -313,5 +316,6 @@ export const createMeshPipeline = (
         whiteBindGroups: textureGroups(whiteTexture),
         lights,
         meshes,
+        sights: newKeptSights(),
     };
 };

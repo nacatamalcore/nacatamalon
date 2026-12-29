@@ -1,3 +1,4 @@
+import type { TSentRun } from '../../../shared/sent_run';
 import type { TSpriteRun } from './t_sprite_run';
 import type { TFlatMaterials } from '../../material/flat_materials';
 
@@ -68,11 +69,12 @@ export type TSpritePipeline = {
      */
     instances: GPUBuffer;
     /**
-     * The CPU copy of `instances`, `SPRITE_FLOATS` per sprite, reused every frame so drawing allocates nothing.
+     * The CPU copies of `instances`, `SPRITE_FLOATS` per sprite: the one being written and what the card
+     * was sent before, reused every frame so drawing allocates nothing.
      */
-    instanceData: Float32Array;
+    sent: TSentRun;
     /**
-     * How many sprites `instances` and `instanceData` can hold right now.
+     * How many sprites `instances` and `sent` can hold right now.
      */
     capacity: number;
     /**

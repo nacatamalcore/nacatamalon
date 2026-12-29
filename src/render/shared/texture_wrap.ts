@@ -16,6 +16,9 @@ export const textureWrapOf = (material: Pick<TDrawMaterial, 'wrap'>): { u: TText
     return typeof wrap === 'string' ? { u: wrap, v: wrap } : { u: wrap.u, v: wrap.v };
 };
 
+/** The wrap a model's occlusion picture was given, or the colour picture's. */
+export const occlusionWrap = (material: Pick<TDrawMaterial, 'wrap' | 'occlusion'>): TDrawMaterial['wrap'] => material.occlusion?.wrap ?? material.wrap;
+
 /**
  * What a model's occlusion picture does past its edge: its own, or the colour picture's when it
  * says nothing.
@@ -25,7 +28,7 @@ export const textureWrapOf = (material: Pick<TDrawMaterial, 'wrap'>): { u: TText
  * @author Francisco Pereira Alvarado
  */
 export const occlusionWrapOf = (material: Pick<TDrawMaterial, 'wrap' | 'occlusion'>): { u: TTextureWrap; v: TTextureWrap } =>
-    textureWrapOf({ wrap: material.occlusion?.wrap ?? material.wrap });
+    textureWrapOf({ wrap: occlusionWrap(material) });
 
 /**
  * Every thing a model's picture can do past its edge, for a backend making one sampler for each.
@@ -41,3 +44,29 @@ export const TEXTURE_WRAPS: readonly TTextureWrap[] = ['repeat', 'clamp', 'mirro
  * @internal
  */
 export const wrapKey = (filter: 'nearest' | 'linear', u: TTextureWrap, v: TTextureWrap): string => `${filter} ${u} ${v}`;
+
+/** The names already made, by filter and by edge: a scene asks for the same few for every model. */
+const keys = { nearest: new Map<TTextureWrap, Map<TTextureWrap, string>>(), linear: new Map<TTextureWrap, Map<TTextureWrap, string>>() };
+
+/**
+ * The name for a material's picture, as `wrapKey` of `textureWrapOf` gives it, making nothing once it
+ * has been made: it is asked for every model of every frame.
+ *
+ * @internal
+ */
+export const wrapKeyOf = (filter: 'nearest' | 'linear', given: TDrawMaterial['wrap']): string => {
+    const wrap = given ?? 'repeat';
+    const u = typeof wrap === 'string' ? wrap : wrap.u;
+    const v = typeof wrap === 'string' ? wrap : wrap.v;
+    let across = keys[filter].get(u);
+    if (across === undefined) {
+        across = new Map();
+        keys[filter].set(u, across);
+    }
+    let key = across.get(v);
+    if (key === undefined) {
+        key = wrapKey(filter, u, v);
+        across.set(v, key);
+    }
+    return key;
+};

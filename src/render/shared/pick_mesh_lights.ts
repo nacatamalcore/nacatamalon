@@ -18,9 +18,9 @@ const PER_NUMBER = 4;
 /** Ahead of every lamp, however strong: a sun reaches everything, so it is always among the eight. */
 const SUN = 1e9;
 
-/** One per light that reaches, kept from one model to the next so picking makes nothing new. */
-const pool: Array<{ index: number; score: number }> = [];
-const chosen: Array<{ index: number; score: number }> = [];
+/** The place and the score of each light that reaches, kept from one model to the next so picking makes nothing new. */
+let chosen = new Uint32Array(32);
+let scores = new Float64Array(32);
 
 /** What is handed back, read straight away by the one caller, and written again by the next. */
 const packed: [number, number] = [0, 0];
@@ -35,7 +35,7 @@ const distanceToBox = (
     const dx = Math.max(minX - x, 0, x - maxX);
     const dy = Math.max(minY - y, 0, y - maxY);
     const dz = Math.max(minZ - z, 0, z - maxZ);
-    return Math.hypot(dx, dy, dz);
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
 };
 
 /**
@@ -76,7 +76,11 @@ export const pickMeshLights = (lights: readonly TDrawLight[], model: Mat4, bound
     let maxY = 0;
     let maxZ = 0;
 
-    chosen.length = 0;
+    if (chosen.length < lights.length) {
+        chosen = new Uint32Array(lights.length * 2);
+        scores = new Float64Array(lights.length * 2);
+    }
+    let count = 0;
     for (let index = 0; index < lights.length; index++) {
         const light = lights[index]!;
         const strength = Math.max(light.color.r, light.color.g, light.color.b) * light.intensity;
@@ -127,22 +131,33 @@ export const pickMeshLights = (lights: readonly TDrawLight[], model: Mat4, bound
             }
             score = strength * (1 - distance / range);
         }
-        const k = chosen.length;
-        const pick = pool[k] ?? (pool[k] = { index: 0, score: 0 });
-        pick.index = index;
-        pick.score = score;
-        chosen.push(pick);
+        chosen[count] = index;
+        scores[count] = score;
+        count++;
     }
 
-    // Taken in the scene's order, so they are in it already unless some had to be left out.
-    if (chosen.length > MAX_LIGHTS) {
-        chosen.sort((a, b) => b.score - a.score || a.index - b.index);
-        chosen.length = MAX_LIGHTS;
-        chosen.sort((a, b) => a.index - b.index);
+    // Taken in the scene's order, so they are in it already: with too many, the one that reaches it least
+    // is left out until they fit, the later of two that reach it the same.
+    while (count > MAX_LIGHTS) {
+        let least = 0;
+        for (let k = 1; k < count; k++) {
+            if (scores[k]! <= scores[least]!) least = k;
+        }
+        count--;
+        for (let k = least; k < count; k++) {
+            chosen[k] = chosen[k + 1]!;
+            scores[k] = scores[k + 1]!;
+        }
     }
 
-    for (let k = 0; k < chosen.length; k++) {
-        packed[Math.floor(k / PER_NUMBER) as 0 | 1] += (chosen[k]!.index + 1) * 2 ** (BITS * (k % PER_NUMBER));
+    let first = 0;
+    let second = 0;
+    for (let k = 0; k < count; k++) {
+        const place = (chosen[k]! + 1) * 2 ** (BITS * (k % PER_NUMBER));
+        if (k < PER_NUMBER) first += place;
+        else second += place;
     }
+    packed[0] = first;
+    packed[1] = second;
     return packed;
 };

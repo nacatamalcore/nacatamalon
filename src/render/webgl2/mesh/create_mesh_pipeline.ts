@@ -6,6 +6,8 @@ import { MESH_FRAGMENT_GLSL, MESH_VERTEX_GLSL, meshFragmentGlsl, meshVertexGlsl 
 import { SKINNED_VERTEX_GLSL, skinnedVertexGlsl } from './skinned_shader';
 import { instancedVertexGlsl } from './instanced_shader';
 import { createJointTextures } from './joint_texture';
+import { newKeptSights } from '../../shared/kept_sight';
+import { newSentSlots } from '../../shared/sent_slots';
 import { TEXTURE_WRAPS, wrapKey } from '../../shared/texture_wrap';
 import type { TMeshPipeline } from './types/t_mesh_pipeline';
 import { MESH_EMISSIVE_UNIT, MESH_OCCLUSION_UNIT, MESH_JOINTS_UNIT, MESH_LIGHTS_BINDING, MESH_SHADOW_UNIT, MESH_TEXTURE_UNIT, MESH_UNIFORMS_BINDING } from '../bindings';
@@ -194,6 +196,8 @@ export const createMeshPipeline = (gl: WebGL2RenderingContext, samplers: { neare
         uniformData: new Float32Array(slotBytes / 4 * FIRST_SLOTS),
         slotBytes,
         slotsHeld: FIRST_SLOTS,
+        sent: newSentSlots(FIRST_SLOTS),
+        sights: newKeptSights(),
         slotsOnCard: FIRST_SLOTS,
         slots: new Int32Array(FIRST_SLOTS),
         lightData: new Float32Array(LIGHT_UNIFORM_FLOATS),

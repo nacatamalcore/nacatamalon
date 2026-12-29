@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import * as webgpuInstances from '../src/render/webgpu/sprite/write_sprite_instance';
 import * as webgl2Instances from '../src/render/webgl2/sprite/write_sprite_instances';
 import type { TSpritePipeline as TWebGPUSpritePipeline } from '../src/render/webgpu/sprite/types/t_sprite_pipeline';
@@ -33,7 +34,7 @@ const webgpuPipeline = (): TWebGPUSpritePipeline => ({
     quad: {} as GPUBuffer,
     bindGroup: {} as GPUBindGroup,
     instances: nothing() as GPUBuffer,
-    instanceData: new Float32Array(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
+    sent: newSentRun(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
     capacity: webgpuInstances.INITIAL_SPRITE_CAPACITY,
     samplers: { nearest: {} as GPUSampler, linear: {} as GPUSampler },
     defaultSmooth: false,
@@ -79,7 +80,7 @@ describe('a scene that never asks for an effect', () => {
         const gpu = webgpuPipeline();
         webgpuInstances.writeSpriteInstances(fakeDevice, gpu, [sprite], [-1]);
 
-        const written = Array.from(gpu.instanceData.slice(0, webgpuInstances.SPRITE_FLOATS));
+        const written = Array.from(gpu.sent.data.slice(0, webgpuInstances.SPRITE_FLOATS));
 
         // Place and size first, then the turn and the scale, then the colour, then the corner of the
         // sheet it reads. Spelled out, because the whole point is to notice a field moving.
@@ -99,7 +100,7 @@ describe('a scene that never asks for an effect', () => {
 
         expect(webgl2Instances.SPRITE_FLOATS).toBe(webgpuInstances.SPRITE_FLOATS);
         expect(Array.from(gl.instanceData.slice(0, webgl2Instances.SPRITE_FLOATS)))
-            .toEqual(Array.from(gpu.instanceData.slice(0, webgpuInstances.SPRITE_FLOATS)));
+            .toEqual(Array.from(gpu.sent.data.slice(0, webgpuInstances.SPRITE_FLOATS)));
     });
 
     it('leaves a screenful of them in one draw, carrying no material and no settings', () => {

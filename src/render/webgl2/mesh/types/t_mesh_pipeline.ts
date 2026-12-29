@@ -1,4 +1,6 @@
 import type { TJointTextures } from '../joint_texture';
+import type { TKeptSights } from '../../../shared/kept_sight';
+import type { TSentSlots } from '../../../shared/sent_slots';
 import type { IBuffer } from '../../../interface';
 
 /**
@@ -80,6 +82,10 @@ export type TMeshPipeline = {
     slotBytes: number;
     /** How many slots `uniformData` has room for. */
     slotsHeld: number;
+    /** Which of them the card does not have yet as `uniformData` says, and what each was written for. */
+    sent: TSentSlots;
+    /** Which models were on the screen the last time, and seen from where. */
+    sights: TKeptSights;
     /**
      * How many slots the block on the card has room for, past the `batchSize` more it always keeps
      * so a run starting at the last slot still has a whole block to point at.

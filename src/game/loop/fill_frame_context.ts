@@ -1,3 +1,4 @@
+import { startPlaces } from '../../render/shared/kept_placement';
 import { layoutUi } from '../../ui/layout_ui';
 import { fitUiRings } from '../../ui/focus';
 import { collectLighting2d } from './helper/collect_lights_2d';
@@ -67,6 +68,7 @@ import type { TColor } from '../../color';
 import { isTransparentMesh } from '../../render/shared/is_transparent_mesh';
 import { computeView } from '../../render/shared/compute_mvp_3d';
 import * as mat from '../../math/mat4';
+import { groupAlike, startGroups } from './helper/group_alike';
 import { gameBehindSplash, isBehindSplash, splashOf } from '../../splash/behind_splash';
 
 /**
@@ -1050,6 +1052,11 @@ const gatherTree = (
     // Which kinds this scene has, in one look: each step below walks the whole list for its own kind,
     // and a scene of thousands of sprites has none of them to step.
     const kinds = kindsIn(drawables, start);
+    // The models drawn alike together, where nothing asks which box each drawing is of.
+    if ((kinds & KIND_MESH) !== 0 && boxes === null) {
+        const seenBy = viewport?.camera3d ?? root.camera3d;
+        groupAlike(drawables, cameraIndex, start, levels, seenBy !== null && followsFlat(seenBy));
+    }
     const view = (kinds & KIND_DEPTH) !== 0 ? views3d.length : -1;
     let lighting: TSceneLighting | null = null;
     // Its own style, the world's when it is a view of one, its scene's when it is a picture with a
@@ -1480,6 +1487,8 @@ export const fillFrameContext = (store: TRuntimeStore, ctx: TFrameContext, delta
     onlyLooking = looking;
     ctx.delta = delta;
     startTextFrame();
+    startPlaces();
+    startGroups();
     gameStyle = store.get('config').style ?? null;
     // The style the game is seen in now: the topmost scene's own that has one, or the game's. First,
     // because a scene's style can bring its own resolution, and everything below measures the screen.

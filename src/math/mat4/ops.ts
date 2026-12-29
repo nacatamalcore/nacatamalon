@@ -50,8 +50,9 @@ export const normalMatrix = (m: Mat4, dst?: Mat4): Mat4 => {
     const x1 = h * c - i * b, y1 = i * a - g * c, z1 = g * b - h * a;
     const x2 = b * f - c * e, y2 = c * d - a * f, z2 = a * e - b * d;
     const det = a * x0 + b * y0 + c * z0;
-    const l0 = Math.hypot(a, b, c), l1 = Math.hypot(d, e, f), l2 = Math.hypot(g, h, i);
-    if (!(Math.abs(det) > l0 * l1 * l2 * 1e-6)) {
+    // `Math.hypot` makes memory at every call: only for the rare flat one, whose numbers it gives.
+    if (!(Math.abs(det) > Math.sqrt(a * a + b * b + c * c) * Math.sqrt(d * d + e * e + f * f) * Math.sqrt(g * g + h * h + i * i) * 1e-6)) {
+        const l0 = Math.hypot(a, b, c), l1 = Math.hypot(d, e, f), l2 = Math.hypot(g, h, i);
         const k0 = l0 || 1, k1 = l1 || 1, k2 = l2 || 1;
         out[0] = a / k0; out[1] = b / k0; out[2] = c / k0;
         out[4] = d / k1; out[5] = e / k1; out[6] = f / k1;

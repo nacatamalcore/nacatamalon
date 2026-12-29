@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import * as webgpuInstances from '../src/render/webgpu/sprite/write_sprite_instance';
 import * as webgl2Instances from '../src/render/webgl2/sprite/write_sprite_instances';
 import { fillFrameContext } from '../src/game/loop/fill_frame_context';
@@ -128,7 +129,7 @@ describe('the edges on whole pixels', () => {
         const drawables = (frame(store).drawables ?? []) as TDrawSprite[];
         const gpu = webgpuPipeline();
         webgpuInstances.writeSpriteInstances(nothing() as GPUDevice, gpu, drawables, drawables.map(() => -1));
-        const data = gpu.instanceData;
+        const data = gpu.sent.data;
         expect([data[0]! - data[15]! * data[2]! * data[5]!, data[1]! - data[16]! * data[3]! * data[6]!]).toEqual([7, 7]);
     });
 
@@ -218,7 +219,7 @@ describe('the edges on whole pixels', () => {
         const drawables = (frame(store).drawables ?? []) as TDrawSprite[];
         const gpu = webgpuPipeline();
         webgpuInstances.writeSpriteInstances(nothing() as GPUDevice, gpu, drawables, drawables.map(() => -1));
-        const data = gpu.instanceData;
+        const data = gpu.sent.data;
         const x = data[0]! - data[15]! * data[2]! * data[5]!;
         expect(Math.abs(x - Math.round(x))).toBeLessThan(1e-9);
     });
@@ -312,7 +313,7 @@ const webgpuPipeline = (): TWebGPUSpritePipeline => ({
     quad: {} as GPUBuffer,
     bindGroup: {} as GPUBindGroup,
     instances: nothing() as GPUBuffer,
-    instanceData: new Float32Array(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
+    sent: newSentRun(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
     capacity: webgpuInstances.INITIAL_SPRITE_CAPACITY,
     samplers: { nearest: {} as GPUSampler, linear: {} as GPUSampler },
     defaultSmooth: false,
@@ -361,8 +362,8 @@ describe('both backends', () => {
             // x less anchor × width × scale, and the same down.
             return [data[o]! - data[o + 15]! * data[o + 2]! * data[o + 5]!, data[o + 1]! - data[o + 16]! * data[o + 3]! * data[o + 6]!];
         });
-        expect(corners(gl.instanceData)).toEqual(corners(gpu.instanceData));
-        for (const [x, y] of corners(gpu.instanceData)) {
+        expect(corners(gl.instanceData)).toEqual(corners(gpu.sent.data));
+        for (const [x, y] of corners(gpu.sent.data)) {
             expect([Number.isInteger(x), Number.isInteger(y)]).toEqual([true, true]);
         }
     });

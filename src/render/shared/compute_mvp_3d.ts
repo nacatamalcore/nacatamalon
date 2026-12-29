@@ -8,14 +8,9 @@ import type { TTransform3d } from '../../gameobjects/types/t_transform_3d';
 import type { TDrawCamera3d } from '../interface/draw/t_draw_camera_3d';
 
 /**
- * Where a turn is worked out on its way into something bigger.
- *
- * Two and not one because a view and a model are both being composed in the same frame, and one
- * shared between them would have the second overwrite what the first was still reading. They never
- * nest, which is what makes two enough.
+ * Where a view's turn is worked out on its way into something bigger.
  */
 const viewTurn = mat.create();
-const modelTurn = mat.create();
 
 /**
  * Turning a placement into a matrix: the one place it happens, so a camera and a model placed the
@@ -76,14 +71,19 @@ export const normalMatrixOf = (model: Mat4, dst?: Mat4): Mat4 => mat.normalMatri
 export const computeModelMatrix = (transform: TTransform3d, dst?: Mat4): Mat4 => {
     const out = dst ?? mat.create();
     const pivot = transform.pivot ?? null;
-    mat.identity(out);
-    if (pivot === null) {
-        mat.translate(out, { x: transform.x, y: transform.y, z: transform.z }, out);
-    } else {
-        mat.translate(out, { x: transform.x + pivot.x, y: transform.y + pivot.y, z: transform.z + pivot.z }, out);
+    // Written out rather than multiplied: moving a turn only fills its last column, and sizing it
+    // only multiplies each of the other three. The same numbers to the last bit, with no matrix and
+    // no object made on the way, for something done for every model that moves.
+    rotationMatrix(transform, out);
+    out[12] = pivot === null ? transform.x : transform.x + pivot.x;
+    out[13] = pivot === null ? transform.y : transform.y + pivot.y;
+    out[14] = pivot === null ? transform.z : transform.z + pivot.z;
+    const { scaleX, scaleY, scaleZ } = transform;
+    for (let row = 0; row < 3; row++) {
+        out[row] *= scaleX;
+        out[4 + row] *= scaleY;
+        out[8 + row] *= scaleZ;
     }
-    mat.multiply(out, rotationMatrix(transform, modelTurn), out);
-    mat.scale(out, { x: transform.scaleX, y: transform.scaleY, z: transform.scaleZ }, out);
     if (pivot !== null) {
         mat.translate(out, { x: -pivot.x, y: -pivot.y, z: -pivot.z }, out);
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import { createScene } from '../src/scene/create_scene';
 import { createSprite } from '../src/gameobjects/sprite/create_sprite';
 import { createText } from '../src/gameobjects/text/create_text';
@@ -130,7 +131,7 @@ describe('how its maps are read', () => {
         // A card's worth of nothing: the batches are what is being asked about, not the drawing.
         const device = { queue: { writeBuffer: () => {} }, createBuffer: () => ({ destroy: () => {} }) } as unknown as GPUDevice;
         const sprites = {
-            capacity: 16, instanceData: new Float32Array(16 * 32), runs: [], runCount: 0, whiteBindGroup: {},
+            capacity: 16, sent: newSentRun(16 * 32), runs: [], runCount: 0, whiteBindGroup: {},
             whiteTexture: { createView: () => ({}) } as unknown as GPUTexture,
             defaultSmooth: false, textureBindGroups: new WeakMap(),
     runsByPass: [], instances: {},

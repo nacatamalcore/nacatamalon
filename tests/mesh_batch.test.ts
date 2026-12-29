@@ -6,6 +6,8 @@ import { meshShaderFor } from '../src/render/webgpu/mesh/mesh_shader';
 import { drawMesh as drawGl, endMeshRun, newMeshRun, BATCH_SIZES } from '../src/render/webgl2/mesh/draw_meshes';
 import { meshFragmentGlsl, meshVertexGlsl } from '../src/render/webgl2/mesh/mesh_shader';
 import { fillCameraSpace, newCameraSpace } from '../src/render/shared/compute_mvp_3d';
+import { newKeptSights } from '../src/render/shared/kept_sight';
+import { newSentSlots } from '../src/render/shared/sent_slots';
 import type { TDrawMesh } from '../src/render/interface';
 import type { TMeshPipeline as TGpuMeshes } from '../src/render/webgpu/mesh/types/t_mesh_pipeline';
 import type { TMeshPipeline as TGlMeshes } from '../src/render/webgl2/mesh/types/t_mesh_pipeline';
@@ -69,7 +71,8 @@ describe('models drawn together on WebGPU', () => {
             drawState: newPassState(),
             layouts: {},
             lights: { bindGroups: [{ label: 'lights' }] },
-            meshes: { buffer: {}, data: new Float32Array(64 * 64), capacity: 64, bindGroups: [], slotsGroup: null },
+            meshes: { buffer: {}, data: new Float32Array(64 * 64), capacity: 64, bindGroups: [], slotsGroup: null, sent: newSentSlots(64) },
+            sights: newKeptSights(),
             whiteBindGroups: { nearest: { label: 'white' }, linear: { label: 'white, smooth' } },
             defaultSmooth: false,
             materials: {},

@@ -1,3 +1,4 @@
+import { noteCorners } from './solid_corners';
 import type { TGeometrySource } from './types/t_geometry_source';
 import { createRecord } from '../gameobjects/create_record';
 import { computeDetail } from './build/compute_tangents';
@@ -113,6 +114,7 @@ export const uploadGeometry = (
     source: TGeometrySource | null = null,
 ): TGeometry => {
     const renderer = store.get('screen').renderer;
+    const painted = colorsFor(vertices.length / GEOMETRY_STRIDE, colors);
     const geometry = createRecord('geometry', {
         key,
         status: 'ready' as const,
@@ -129,10 +131,11 @@ export const uploadGeometry = (
         vertexBuffer: renderer.createBuffer(vertices, 'vertex'),
         indexBuffer: renderer.createBuffer(indices, 'index'),
         skinBuffer: skin === undefined || skin === null ? null : renderer.createBuffer(skin, 'vertex'),
-        colorBuffer: renderer.createBuffer(colorsFor(vertices.length / GEOMETRY_STRIDE, colors), 'vertex'),
+        colorBuffer: renderer.createBuffer(painted, 'vertex'),
         detailBuffer: renderer.createBuffer(detail ?? computeDetail(vertices, indices), 'vertex'),
     });
 
+    noteCorners(geometry, painted);
     store.get('assets').geometries.set(key, geometry);
     return geometry;
 };

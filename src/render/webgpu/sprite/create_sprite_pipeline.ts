@@ -1,3 +1,4 @@
+import { newSentRun } from '../../shared/sent_run';
 import { SPRITE_BATCH_DISTANCE_FIELD_SHADER, SPRITE_BATCH_SHADER } from './batch_shader';
 import { SPRITE_TEXTURE_SLOTS } from '../../shared/sprite_batch';
 import { buildSpriteDistanceFieldMaterialShader, buildSpriteMaterialShader } from '../material/sprite_material_shader';
@@ -181,10 +182,10 @@ export const createSpritePipeline = (
 
     // Room for a first batch of sprites. `writeSpriteInstances` doubles it when a frame needs more.
     const capacity = INITIAL_SPRITE_CAPACITY;
-    const instanceData = new Float32Array(capacity * SPRITE_FLOATS);
+    const sent = newSentRun(capacity * SPRITE_FLOATS);
     const instances = device.createBuffer({
         label: 'sprite instances',
-        size: instanceData.byteLength,
+        size: sent.data.byteLength,
         usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
 
@@ -213,7 +214,7 @@ export const createSpritePipeline = (
         quad: quadBuffer,
         bindGroup,
         instances,
-        instanceData,
+        sent,
         capacity,
         samplers,
         defaultSmooth,

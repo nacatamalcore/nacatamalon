@@ -1,9 +1,11 @@
 import { fillLightUniforms, fillMeshUniforms, MESH_UNIFORM_FLOATS } from '../../shared';
-import { meshInView } from '../../shared/mesh_in_view';
+import { lightsIdOf, meshStillInView, noteViews } from '../../shared/kept_sight';
+import { meshInView, wayJustJudged } from '../../shared/mesh_in_view';
+import { newSentSlots, noteWhole, writeMeshSlot } from '../../shared/sent_slots';
 import { cullOf } from '../../shared/cull_of';
 import { isTransparentMesh } from '../../shared/is_transparent_mesh';
 import { INSTANCE_BYTES, INSTANCE_LOCATION, instancesOf } from '../../shared/mesh_instances';
-import { occlusionWrapOf, textureWrapOf, wrapKey } from '../../shared/texture_wrap';
+import { occlusionWrap, textureWrapOf, wrapKey, wrapKeyOf } from '../../shared/texture_wrap';
 import { toGlBuffer } from '../resources';
 import { toGlTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
@@ -366,7 +368,7 @@ const bindUnitSampler = (gl: WebGL2RenderingContext, run: TMeshRun, unit: number
 
 /**
  * Works out the numbers of every model of a pass the pass will draw, each into a slot of its own,
- * and sends them in one write before anything of the pass is drawn: a model then only points at its
+ * and sends those that changed before anything of the pass is drawn: a model then only points at its
  * slot (`drawMesh`). One left out by its view is given no slot (-1 in `meshes.slots`), and the pass
  * skips it as it used to, by the same test.
  *
@@ -389,6 +391,8 @@ export const prepareMeshSlots = (
         while (room < drawables.length) room *= 2;
         meshes.slots = new Int32Array(room);
     }
+    noteViews(meshes.sights, views3d, spaces, judges);
+    const asleep = meshes.sights.asleep > 0;
     const stride = meshes.slotBytes / 4;
     let count = 0;
     for (let i = 0; i < drawables.length; i++) {
@@ -401,7 +405,8 @@ export const prepareMeshSlots = (
         // what one camera leaves out another can see.
         const index = viewIndex[i] ?? -1;
         const space = spaces[index] ?? flat;
-        if (!meshInView(item, judges[index] ?? flat.viewProjection, space)) {
+        const judge = judges[index] ?? flat.viewProjection;
+        if (!(asleep ? meshInView(item, judge, space) : meshStillInView(meshes.sights, item, index, judge, space))) {
             meshes.slots[i] = -1;
             continue;
         }
@@ -410,14 +415,26 @@ export const prepareMeshSlots = (
             grown.set(meshes.uniformData);
             meshes.uniformData = grown;
             meshes.slotsHeld *= 2;
+            const { stamps, lights } = meshes.sent;
+            meshes.sent.stamps = new Float64Array(meshes.slotsHeld);
+            meshes.sent.stamps.set(stamps);
+            meshes.sent.lights = new Float64Array(meshes.slotsHeld);
+            meshes.sent.lights.set(lights);
         }
         // The depth range is already dealt with: this card's runs from -1 to 1 where the other's runs
         // from 0 to 1, and the fix is a multiplication from the left, so it was folded into the
         // camera once for the whole pass instead of being applied to every model's matrix in turn.
-        fillMeshUniforms(meshes.uniformData, count * stride, item, space, views3d[index]?.lights ?? []);
+        if (asleep) {
+            fillMeshUniforms(meshes.uniformData, count * stride, item, space, views3d[index]?.lights ?? [], wayJustJudged());
+        } else {
+            writeMeshSlot(meshes.sent, meshes.sights, meshes.uniformData, count, count * stride, item, space, views3d[index]?.lights ?? [], lightsIdOf(meshes.sights, index));
+        }
         meshes.slots[i] = count++;
     }
-    if (count === 0) {
+    if (asleep) {
+        noteWhole(meshes.sent, count);
+    }
+    if (count === 0 || (meshes.sent.from.length === 0 && meshes.slotsOnCard >= meshes.slotsHeld)) {
         return;
     }
     gl.bindBuffer(gl.UNIFORM_BUFFER, meshes.uniforms);
@@ -425,8 +442,18 @@ export const prepareMeshSlots = (
         // And a whole block more, so a run that starts at the last slot has one to point at.
         gl.bufferData(gl.UNIFORM_BUFFER, (meshes.slotsHeld + meshes.batchSize) * meshes.slotBytes, gl.DYNAMIC_DRAW);
         meshes.slotsOnCard = meshes.slotsHeld;
+        // The card gave a new one, with nothing in it: all of this pass's are sent, and any past them
+        // is written whole when it is used again.
+        meshes.sent = newSentSlots(meshes.slotsHeld);
+        noteWhole(meshes.sent, count);
     }
-    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, meshes.uniformData, 0, (count - 1) * stride + MESH_UNIFORM_FLOATS);
+    const { from, to } = meshes.sent;
+    for (let i = 0; i < from.length; i++) {
+        const first = from[i]!;
+        gl.bufferSubData(gl.UNIFORM_BUFFER, first * meshes.slotBytes, meshes.uniformData, first * stride, (to[i]! - first - 1) * stride + MESH_UNIFORM_FLOATS);
+    }
+    from.length = 0;
+    to.length = 0;
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
 };
 
@@ -523,8 +550,7 @@ export const drawMesh = (
     const texture = (ready ? toGlTexture(mesh.material.texture!.gpu!) : null) ?? meshes.whiteTexture;
     // Read the way it asked: its filter, and what it does past its edge each way.
     const filter = (mesh.material.smooth ?? meshes.defaultSmooth) ? 'linear' : 'nearest';
-    const { u, v } = textureWrapOf(mesh.material);
-    const sampler = meshes.wrapSamplers.get(wrapKey(filter, u, v))!;
+    const sampler = meshes.wrapSamplers.get(wrapKeyOf(filter, mesh.material.wrap))!;
     // The picture its glow comes through, read the same way. White when there is none or it has
     // not arrived; in that second case the glow was already written as black with the uniforms, so
     // the white never spreads it over the whole model.
@@ -535,8 +561,7 @@ export const drawMesh = (
     // which is wide open. Its own edges, which a model file may give it apart from the colour's; the
     // same filter.
     const creaseTexture = creaseReady ? toGlTexture(crease.gpu!) : meshes.whiteTexture;
-    const shutWrap = occlusionWrapOf(mesh.material);
-    const creaseSampler = meshes.wrapSamplers.get(wrapKey(filter, shutWrap.u, shutWrap.v))!;
+    const creaseSampler = meshes.wrapSamplers.get(wrapKeyOf(filter, occlusionWrap(mesh.material)))!;
     // The map, or one step of depth when there is none. Always one of the two: a comparing sampler
     // with nothing bound is undefined on this card rather than blank.
     const shadow = shadowMap ?? meshes.blankShadow;

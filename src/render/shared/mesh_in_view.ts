@@ -15,6 +15,23 @@ const modelScratch = mat.create();
 const uprightScratch = mat.create();
 const clipScratch = mat.create();
 
+/** Whether `clipScratch` holds the way onto the screen of the last model judged, by its own view. */
+let judgedByItsView = false;
+
+/**
+ * The projection over the view over the placement of the model `meshInView` has just judged, which is
+ * the first thing it is drawn with (`fillMeshUniforms`): the same product of the same two matrices,
+ * already worked out. `null` when it was not (a model that is always drawn has no need to be judged),
+ * or when it was judged by another camera than its view's.
+ *
+ * Good until the next call of `meshInView`: ask for it straight after.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const wayJustJudged = (): Mat4 | null => (judgedByItsView ? clipScratch : null);
+
 /**
  * A box as a middle and half sizes, which is how one is carried by a matrix.
  */
@@ -95,6 +112,7 @@ const coverPose = (joints: Float32Array, out: TBox): void => {
  * @author Francisco Pereira Alvarado
  */
 export const meshInView = (mesh: TDrawMesh, viewProjection: Mat4, space: TCameraSpace | null = null): boolean => {
+    judgedByItsView = false;
     if (mesh.alwaysDrawn === true) {
         return true;
     }
@@ -142,6 +160,7 @@ export const meshInView = (mesh: TDrawMesh, viewProjection: Mat4, space: TCamera
     let model = mesh.worldMatrix ?? computeModelMatrix(mesh.transform, modelScratch);
     if (space?.flat === true) model = mat.scale(model, UPRIGHT, uprightScratch);
     const m = mat.multiply(viewProjection, model, clipScratch);
+    judgedByItsView = space !== null && viewProjection === space.viewProjection;
 
     // How far past each side edge a corner can be and still be pulled onto the screen: half a cell
     // of its grid, which is a cell's whole width in the -1 to 1 the screen spans.
@@ -199,6 +218,7 @@ export const customInView = (item: TDrawCustom, viewProjection: Mat4): boolean =
     box.ex = (bounds.max.x - bounds.min.x) / 2;
     box.ey = (bounds.max.y - bounds.min.y) / 2;
     box.ez = flat ? 0 : (bounds.max.z - bounds.min.z) / 2;
+    judgedByItsView = false;
     return boxInClip(mat.multiply(viewProjection, item.world, clipScratch), box);
 };
 

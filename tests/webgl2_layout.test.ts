@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import * as webgpuInstances from '../src/render/webgpu/sprite/write_sprite_instance';
 import * as webgl2Instances from '../src/render/webgl2/sprite/write_sprite_instances';
 import * as webgpuUniforms from '../src/render/webgpu/frame/write_frame_uniforms';
@@ -40,7 +41,7 @@ const webgpuPipeline = (): TWebGPUSpritePipeline => ({
     quad: {} as GPUBuffer,
     bindGroup: {} as GPUBindGroup,
     instances: nothing() as GPUBuffer,
-    instanceData: new Float32Array(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
+    sent: newSentRun(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
     capacity: webgpuInstances.INITIAL_SPRITE_CAPACITY,
     samplers: { nearest: {} as GPUSampler, linear: {} as GPUSampler },
     defaultSmooth: false,
@@ -100,7 +101,7 @@ const writeBoth = (drawables: TDrawSprite[], cameraIndex: number[], stencils: TD
     return {
         gpuCount,
         glCount,
-        gpu: Array.from(gpuPipeline.instanceData.subarray(0, gpuCount * webgpuInstances.SPRITE_FLOATS)),
+        gpu: Array.from(gpuPipeline.sent.data.subarray(0, gpuCount * webgpuInstances.SPRITE_FLOATS)),
         gl: Array.from(glPipeline.instanceData.subarray(0, glCount * webgl2Instances.SPRITE_FLOATS)),
         gpuRuns: gpuPipeline.runs.slice(0, gpuPipeline.runCount).map(({ start, count }) => ({ start, count })),
         glRuns: glPipeline.runs.slice(0, glPipeline.runCount).map(({ start, count }) => ({ start, count })),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { cullingMatricesFor, meshInView } from '../src/render/shared/mesh_in_view';
-import { fillCameraSpace, newCameraSpace } from '../src/render/shared/compute_mvp_3d';
+import * as mat from '../src/math/mat4';
+import { cullingMatricesFor, meshInView, wayJustJudged } from '../src/render/shared/mesh_in_view';
+import { computeModelMatrix, fillCameraSpace, newCameraSpace } from '../src/render/shared/compute_mvp_3d';
 import { toGlClip } from '../src/render/webgl2/mesh/depth_range';
 import { createScene } from '../src/scene/create_scene';
 import { createMesh } from '../src/gameobjects/mesh/create_mesh';
@@ -207,5 +208,45 @@ describe('a bending model seen more than once a frame', () => {
         // The next frame's pose is measured afresh.
         rig.posedOn = 2;
         expect(meshInView(fighter, view)).toBe(false);
+    });
+});
+
+describe('the way onto the screen of the model just judged', () => {
+    const eye = fillCameraSpace(newCameraSpace(), camera(), W, H);
+    const wayOf = (model: TDrawMesh, space = eye) => {
+        const stands = computeModelMatrix(model.transform);
+        return mat.multiply(space.viewProjection, space.flat ? mat.scale(stands, { x: 1, y: -1, z: 1 }) : stands);
+    };
+
+    it('is what drawing it would work out, for each in turn and the same one moved', () => {
+        const model = cube(1, 2, 3);
+        for (const now of [model, cube(-2, 0, 1), model]) {
+            now.transform.x += 1;
+            meshInView(now, eye.viewProjection, eye);
+            expect(wayJustJudged()).toEqual(wayOf(now));
+        }
+    });
+
+    it('is the upright one in a world seen through the 2D camera', () => {
+        const flat = fillCameraSpace(newCameraSpace(), camera({ projection: 'orthographic', flat: { x: 0, y: 0, rotation: 0, zoom: 1 } } as Partial<TDrawCamera3d>), W, H);
+        expect(flat.flat).toBe(true);
+        meshInView(cube(20, 30, 0), flat.viewProjection, flat);
+        expect(wayJustJudged()).toEqual(wayOf(cube(20, 30, 0), flat));
+    });
+
+    it('is not given for one judged by another camera, by a light, or by nothing', () => {
+        const ways = [
+            () => meshInView(cube(0, 0, 0), viewOf(camera({ fov: 30 })), eye),
+            () => meshInView(cube(0, 0, 0), eye.viewProjection),
+            () => meshInView(cube(0, 0, 0, { alwaysDrawn: true }), eye.viewProjection, eye),
+            () => meshInView(cube(0, 0, 0, { material: waving }), eye.viewProjection, eye),
+        ];
+        for (const judge of ways) {
+            // One before that did leave its own: never taken for this one's.
+            meshInView(cube(1, 0, 0), eye.viewProjection, eye);
+            expect(wayJustJudged()).not.toBeNull();
+            expect(judge()).toBe(true);
+            expect(wayJustJudged()).toBeNull();
+        }
     });
 });

@@ -25,6 +25,7 @@ import { findShadowSources, lightSpaceMatrix, reportCastersOutside, SPARE_SHADOW
 import { NO_EYE } from '../../shared/eye';
 import { cameraSpacesFor, fillCameraSpace, newCameraSpace } from '../../shared/compute_mvp_3d';
 import { cullingMatricesFor, meshInView } from '../../shared/mesh_in_view';
+import { meshStillInView, noteViews, startSights } from '../../shared/kept_sight';
 import { drawMesh, flushMeshSlots, reserveMeshSlots, writeMeshLights } from '../mesh/draw_meshes';
 import { flushMeshBatch } from '../mesh/mesh_batch';
 import { forgetPassState } from './pass_state';
@@ -230,6 +231,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
     gpu.filterDepth?.beginFrame(deepFilters);
 
     let spritePassCount = 0;
+    startSights(gpu.meshes.sights);
     for (let p = 0; p < ctx.passes.length; p++) {
         const pass = ctx.passes[p];
         // The pass a person looks at is sent into a picture instead, and the chain takes it from
@@ -318,6 +320,8 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         const spaces = cameraSpacesFor(views3d, width, height);
         fillCameraSpace(flatSpace, null, width, height);
         const judges = cullingMatricesFor(views3d, spaces, width, height);
+        noteViews(gpu.meshes.sights, views3d, spaces, judges);
+        const asleep = gpu.meshes.sights.asleep > 0;
         // Only a pass with something masked in it carries these, and only then is anything set.
         const stencil = drawn.stencil ?? null;
         if (stencil !== null) {
@@ -387,8 +391,6 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         let run = 0;
         let layerSlot = 0;
         let meshSlot = 0;
-        // The models' slots filled and not yet sent: sent in one write before the pass is submitted.
-        let sentSlots = 0;
         let spritesReady = false;
         // The halo of a filter laid with depth may wait until the solid models straight after it are
         // drawn: see `deepLayerOrder`. The layers waiting, in the order they are laid, with the
@@ -436,8 +438,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 const through = cuts[nextCut++]!.through;
                 gpu.post!.runPart(encoder, chain!, ran, through, ctx.time, ctx.progress, ctx.phase, ratio);
                 ran = through + 1;
-                flushMeshSlots(gpu.device, gpu.meshes, sentSlots, meshSlot);
-                sentSlots = meshSlot;
+                flushMeshSlots(gpu.device, gpu.meshes, meshSlot);
                 gpu.device.queue.submit([encoder.finish()]);
                 encoder = gpu.device.createCommandEncoder();
                 gpuPass = beginPass(true);
@@ -474,10 +475,12 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                 const view = viewIndex[i] ?? -1;
                 // Nothing of it on this view's screen: skipped before it costs a thing. Per view,
                 // because what one camera leaves out another can see.
-                if (!meshInView(item, judges[view] ?? flatSpace.viewProjection, spaces[view] ?? flatSpace)) {
+                const judge = judges[view] ?? flatSpace.viewProjection;
+                const space = spaces[view] ?? flatSpace;
+                if (!(asleep ? meshInView(item, judge, space) : meshStillInView(gpu.meshes.sights, item, view, judge, space))) {
                     continue;
                 }
-                if (drawMesh(gpu.device, gpuPass, gpu.meshes, item, spaces[view] ?? flatSpace, views3d[view]?.lights ?? [], view, meshSlot, width, height, ctx.time)) {
+                if (drawMesh(gpu.device, gpuPass, gpu.meshes, item, space, views3d[view]?.lights ?? [], view, meshSlot, width, height, ctx.time)) {
                     meshSlot++;
                 }
                 // Its pipeline left none of the sprite state set.
@@ -550,7 +553,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
         void spriteCount;
 
         gpuPass.end();
-        flushMeshSlots(gpu.device, gpu.meshes, sentSlots, meshSlot);
+        flushMeshSlots(gpu.device, gpu.meshes, meshSlot);
 
         // Recorded before this pass is sent, so it reads the picture this pass drew. Each effect
         // writes its parameters into a slot of its own, so two of them inside one submit cannot run

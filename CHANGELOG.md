@@ -5,6 +5,27 @@ releases are in [changelog/](./changelog/), one file each.
 
 ## Unreleased
 
+### Changed
+
+- **Models that keep still cost less**: where a model is and which way its surfaces face are worked out
+  again only when it, or a box above it, has moved, and how it lands on the screen once a frame
+  rather than twice. With 10,000 still models the processor's part of a frame is about a fifth
+  shorter. Nothing to turn on, and it draws the same.
+- **The card is sent only what changed**: a model that keeps still, seen by a camera that does too, is not
+  judged on or off the screen again, nor its numbers written or sent again, unless nearly everything else moves.
+  On WebGPU sprites that have not changed are not sent again either. With 20,000 models off the screen a
+  frame takes about a quarter less of the processor. Nothing to tell the engine: it compares the numbers
+  it draws with, so moving something is still just writing to it.
+- **Models make far less memory every frame**: which lights reach each one, how its pictures are read and
+  which way it faces are worked out without making anything new. 10,000 models make about 0.6 MB a frame
+  instead of 2 to 4, so there is less to clean up while a game runs. The numbers are the same to the last bit.
+- **Models drawn alike go together even when made by turns**: a tree, a rock, a tree used to be a draw
+  each, and now all the trees are one and all the rocks another. 5,000 models of 8 shapes take 36 draws
+  instead of some 5,000. Nothing to turn on: glass, `zIndex`, masks and models that touch keep their
+  order. Only solid models are moved, and one with a texture counts when no pixel of it is see-through:
+  painted with `createPixelTexture`, a file saved without an alpha, or a PNG of up to 256 by 256 that
+  has one and does not use it. Save a bigger one without its alpha.
+
 ### Fixed
 
 - **WebGL2 on Windows no longer goes blank with many models alike**: a scene with 17 or more of the

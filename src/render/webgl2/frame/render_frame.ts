@@ -23,6 +23,7 @@ import type { TDrawStencil } from '../../interface/draw/t_draw_stencil';
 import { createShadowMap } from '../shadow/shadow_map';
 import { createShadowPipeline } from '../shadow/shadow_pipeline';
 import { computeModelMatrix } from '../../shared/compute_mvp_3d';
+import { startSights } from '../../shared/kept_sight';
 import { cullingMatricesFor, meshInView } from '../../shared/mesh_in_view';
 import { findShadowSources, lightSpaceMatrix, reportCastersOutside, SPARE_SHADOW_FRAMES } from '../../shared/light_space';
 import { NO_EYE } from '../../shared/eye';
@@ -214,6 +215,8 @@ export const renderFrame = (state: TWebGL2State, ctx: TFrameContext): void => {
     if (chain !== null || ctx.passes.some((pass) => pass.filter !== undefined)) {
         state.post ??= createPostPipelines(gl, state.transparent);
     }
+
+    startSights(state.meshes.sights);
 
     // Drawn before anything that reads them, once for the whole frame, a map for each view that
     // casts. Empty is the ordinary answer and costs one walk of the passes: no map is made, no pass

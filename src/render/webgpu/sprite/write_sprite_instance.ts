@@ -17,6 +17,7 @@ import type { TSpritePipeline } from './types/t_sprite_pipeline';
 import type { TSpriteRun } from './types/t_sprite_run';
 import type { TDrawShader } from '../../interface/draw/t_draw_material';
 import type { TUniformValues } from '../../../materials/types/t_uniforms';
+import { beginSentRun, newSentRun, sendRun } from '../../shared/sent_run';
 import { worldOf } from '../../shared/world_of';
 import { pivotPlace } from '../../shared/pivot_place';
 
@@ -125,7 +126,7 @@ const growInstances = (device: GPUDevice, sprites: TSpritePipeline, count: numbe
         size: capacity * SPRITE_FLOATS * 4,
         usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
-    sprites.instanceData = new Float32Array(capacity * SPRITE_FLOATS);
+    sprites.sent = newSentRun(capacity * SPRITE_FLOATS);
     sprites.capacity = capacity;
 };
 
@@ -221,7 +222,7 @@ export const writeSpriteInstances = (
         growInstances(device, sprites, drawables.length);
     }
 
-    const data = sprites.instanceData;
+    const data = beginSentRun(sprites.sent);
     let count = 0;
     sprites.runCount = 0;
     // True when the last thing looked at was not a sprite, so the next one starts a new batch even
@@ -338,8 +339,8 @@ export const writeSpriteInstances = (
     }
     retireRuns(sprites, sprites.runs, sprites.runCount);
     if (count > 0) {
-        // For a typed array, offset and size are counted in elements, not bytes.
-        device.queue.writeBuffer(sprites.instances, 0, data, 0, count * SPRITE_FLOATS);
+        // Only what changed. For a typed array, offset and size are counted in elements, not bytes.
+        sendRun(sprites.sent, count * SPRITE_FLOATS, (from, at, length) => device.queue.writeBuffer(sprites.instances, at * 4, from, at, length));
     }
 
     return count;

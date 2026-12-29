@@ -1,3 +1,4 @@
+import { noteCorners } from './solid_corners';
 import { getActiveBox, getActiveGame } from '../store';
 import { freeGeometryBuffers } from './free_geometry';
 import { nanoId } from '../utils';
@@ -439,6 +440,7 @@ export const updateGeometry = (geometry: TGeometry, data: TGeometryData): void =
         held.indexType = indexType;
     }
 
+    noteCorners(geometry, colors);
     held.built = built;
     geometry.indexType = indexType;
     geometry.vertexCount = built.vertices.length / GEOMETRY_STRIDE;

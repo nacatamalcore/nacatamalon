@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import * as webgpuInstances from '../src/render/webgpu/sprite/write_sprite_instance';
 import * as webgl2Instances from '../src/render/webgl2/sprite/write_sprite_instances';
 import type { TSpritePipeline as TWebGPUSpritePipeline } from '../src/render/webgpu/sprite/types/t_sprite_pipeline';
@@ -26,7 +27,7 @@ const webgpuPipeline = (): TWebGPUSpritePipeline => ({
     quad: {} as GPUBuffer,
     bindGroup: {} as GPUBindGroup,
     instances: nothing() as GPUBuffer,
-    instanceData: new Float32Array(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
+    sent: newSentRun(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
     capacity: webgpuInstances.INITIAL_SPRITE_CAPACITY,
     samplers: { nearest: {} as GPUSampler, linear: {} as GPUSampler },
     defaultSmooth: false,
@@ -87,7 +88,7 @@ describe('a scene with no emitters in it', () => {
         const written = webgpuInstances.writeSpriteInstances(fakeDevice, gpu, [sprite(), sprite()], [-1, -1]);
 
         expect(written).toBe(2);
-        expect(Array.from(gpu.instanceData.slice(0, 4))).toEqual([1, 2, 8, 8]);
+        expect(Array.from(gpu.sent.data.slice(0, 4))).toEqual([1, 2, 8, 8]);
     });
 
     it('leaves a screenful of them in one draw', () => {

@@ -1,6 +1,6 @@
 import * as mat from '../../../math/mat4';
 import { composeTransform2d } from '../../../render/shared/compose_transform_2d';
-import { computeModelMatrix } from '../../../render/shared/compute_mvp_3d';
+import { placeIn } from '../../../render/shared/kept_placement';
 import { placeCollider2d, placeCollider3d } from '../../../gameobjects/particles/collide';
 import type { TBox } from '../../../box';
 import { anchorShiftOf } from '../../../box/anchor_screen';
@@ -59,11 +59,6 @@ type TWorld = { flat: TTransform2d; matrix: Float32Array } | null;
 const levels: Array<{ flat: TTransform2d; matrix: Float32Array }> = [];
 
 /**
- * Where a box's or a drawable's own placement is built before it is put inside its parent's.
- */
-const localScratch = mat.create();
-
-/**
  * The placement a box passes down: its own, put inside whatever its parent passed down.
  *
  * A fresh object per box that has one, which is as often as a box is a place rather than a list.
@@ -85,7 +80,7 @@ const worldOfBox = (parent: TWorld, box: TBox, depth: number): TWorld => {
     const here = levels[depth];
 
     if (parent === null) {
-        computeModelMatrix(place, here.matrix);
+        placeIn(null, place, here.matrix);
         // Copied rather than pointed at. Pointing at the box's own placement would put an object
         // the game owns where this walk writes, and the next box at this level would compose into
         // it: an author's transform silently overwritten by the frame that was reading it.
@@ -97,8 +92,7 @@ const worldOfBox = (parent: TWorld, box: TBox, depth: number): TWorld => {
         return here;
     }
 
-    computeModelMatrix(place, localScratch);
-    mat.multiply(parent.matrix, localScratch, here.matrix);
+    placeIn(parent.matrix, place, here.matrix);
     here.flat = composeTransform2d(parent.flat, place, here.flat);
     return here;
 };
@@ -232,15 +226,9 @@ const placeDrawable = (drawable: TDrawable, world: TWorld): void => {
         // behind per model per frame, and a collection pause reads as a stutter rather than as
         // slowness.
         const into = drawable.worldMatrix ?? mat.create();
-        if (world === null) {
-            // Its own placement, and written all the same: a game reads this to know where a model
-            // is, and the renderer would work it out from the placement anyway. Nothing above it
-            // moves it, so it is never left behind where it used to be.
-            computeModelMatrix(drawable.transform, into);
-        } else {
-            computeModelMatrix(drawable.transform, localScratch);
-            mat.multiply(world.matrix, localScratch, into);
-        }
+        // Its own placement when nothing above moves it, and written all the same: a game reads this
+        // to know where a model is. Worked out again only if it, or what is above it, has moved.
+        placeIn(world === null ? null : world.matrix, drawable.transform, into);
         drawable.worldMatrix = into;
         return;
     }

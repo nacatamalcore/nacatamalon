@@ -3,13 +3,16 @@ import { cullOf } from '../../shared/cull_of';
 import { isTransparentMesh } from '../../shared/is_transparent_mesh';
 import { addingTwinOf } from './pipeline_state';
 import { instancesOf } from '../../shared/mesh_instances';
-import { occlusionWrapOf, textureWrapOf, wrapKey } from '../../shared/texture_wrap';
+import { occlusionWrap, wrapKeyOf } from '../../shared/texture_wrap';
 import { toGpuBuffer } from '../resources';
 import { groupSetElsewhere, setGroupOnce, setIndexOnce, setPipelineOnce, setVertexOnce } from '../frame/pass_state';
 import { toGpuTexture } from '../texture';
 import { isAway } from '../../../loaders/texture/is_away';
 import { LIGHT_STRIDE, meshSlotsUsage, MESH_STRIDE } from './create_mesh_pipeline';
 import { flushMeshBatch, slotGroupOf } from './mesh_batch';
+import { wayJustJudged } from '../../shared/mesh_in_view';
+import { newSentSlots, noteWhole, writeMeshSlot } from '../../shared/sent_slots';
+import { lightsIdOf } from '../../shared/kept_sight';
 import type { TCameraSpace } from '../../shared/compute_mvp_3d';
 import type { TDrawLight, TDrawMesh, TDrawView3d } from '../../interface';
 import { shadowOf } from '../../shared/fill_light_uniforms';
@@ -42,11 +45,10 @@ export const textureBindGroup = (device: GPUDevice, meshes: TMeshPipeline, mesh:
     const color = picture ?? meshes.whiteTexture;
     const lit = glow ?? meshes.whiteTexture;
     const shut = crease ?? meshes.whiteTexture;
-    const { u, v } = textureWrapOf(mesh.material);
-    const shutWrap = occlusionWrapOf(mesh.material);
-    const shutKey = wrapKey(filter, shutWrap.u, shutWrap.v);
+    const ownKey = wrapKeyOf(filter, mesh.material.wrap);
+    const shutKey = wrapKeyOf(filter, occlusionWrap(mesh.material));
     // Both ways of reading: the colour's and the occlusion's, which may differ past the edge.
-    const key = `${wrapKey(filter, u, v)}|${shutKey}`;
+    const key = ownKey === shutKey ? ownKey : `${ownKey}|${shutKey}`;
     let byGlow = meshes.textureBindGroups.get(color);
     if (byGlow === undefined) {
         byGlow = new WeakMap();
@@ -67,7 +69,7 @@ export const textureBindGroup = (device: GPUDevice, meshes: TMeshPipeline, mesh:
         group = device.createBindGroup({
             layout: meshes.layouts.texture,
             entries: [
-                { binding: 0, resource: meshes.wrapSamplers.get(wrapKey(filter, u, v))! },
+                { binding: 0, resource: meshes.wrapSamplers.get(ownKey)! },
                 { binding: 1, resource: color.createView() },
                 { binding: 2, resource: lit.createView() },
                 { binding: 3, resource: shut.createView() },
@@ -184,22 +186,32 @@ export const writeMeshLights = (
 export const reserveMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, needed: number): void => {
     if (needed > meshes.meshes.capacity) {
         grow(device, meshes.meshes, needed, MESH_STRIDE, 'mesh uniforms', meshSlotsUsage());
+        // A buffer just made has none of them.
+        meshes.meshes.sent = newSentSlots(meshes.meshes.capacity);
     }
 };
 
 /**
- * Sends the models' numbers filled since the last send, slots `from` to `to`, in one write. Called
+ * Sends the models' numbers that changed since the last send, and nothing when none did. Called
  * before the pass that reads them is submitted: the queue runs a write before any submit made after
  * it, so the card reads exactly what a write per model would have left there.
  *
+ * @param used - How many slots the pass has used so far.
+ *
  * @internal
  */
-export const flushMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, from: number, to: number): void => {
-    if (to <= from) {
-        return;
+export const flushMeshSlots = (device: GPUDevice, meshes: TMeshPipeline, used: number): void => {
+    if (meshes.sights.asleep > 0) {
+        noteWhole(meshes.meshes.sent, used);
     }
+    const { from, to } = meshes.meshes.sent;
     const floats = MESH_STRIDE / 4;
-    device.queue.writeBuffer(meshes.meshes.buffer, from * MESH_STRIDE, meshes.meshes.data, from * floats, (to - from - 1) * floats + MESH_UNIFORM_FLOATS);
+    for (let i = 0; i < from.length; i++) {
+        const first = from[i]!;
+        device.queue.writeBuffer(meshes.meshes.buffer, first * MESH_STRIDE, meshes.meshes.data, first * floats, (to[i]! - first - 1) * floats + MESH_UNIFORM_FLOATS);
+    }
+    from.length = 0;
+    to.length = 0;
 };
 
 /**
@@ -270,9 +282,14 @@ export const drawMesh = (
     const at = slot * MESH_STRIDE / 4;
     // Written at an offset rather than through a slice of it: a slice is an object, and one per
     // model per frame is the last thing this path was still making.
-    // Only filled here: the pass sends every slot it filled in one write (`flushMeshSlots`), before
-    // it is submitted. A write per model was the most expensive thing a scene of many models did.
-    fillMeshUniforms(meshes.meshes.data, at, mesh, space, lights);
+    // Only filled here, and only what changed: the pass sends the slots that did together
+    // (`flushMeshSlots`), before it is submitted. A write per model was the most expensive thing a
+    // scene of many models did.
+    if (meshes.sights.asleep > 0) {
+        fillMeshUniforms(meshes.meshes.data, at, mesh, space, lights, wayJustJudged());
+    } else {
+        writeMeshSlot(meshes.meshes.sent, meshes.sights, meshes.meshes.data, slot, at, mesh, space, lights, lightsIdOf(meshes.sights, viewSlot));
+    }
 
     // Drawn as many: the run of its instances, which is the last thing its pipeline reads.
     const many = drawnAsMany;

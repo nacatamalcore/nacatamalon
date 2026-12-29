@@ -151,7 +151,11 @@ export type TMeshPipeline = {
          * once the buffer it points at grew and went.
          */
         slotsGroup: GPUBindGroup | null;
+        /** Which of them the card does not have yet as `data` says, and what each was written for. */
+        sent: TSentSlots;
     };
+    /** Which models were on the screen the last time, and seen from where. */
+    sights: TKeptSights;
     /**
      * What the pass models are being drawn in already has set, so a model like the one before it
      * does not set it all again. See `TPassState`.
@@ -160,5 +164,7 @@ export type TMeshPipeline = {
 };
 
 import type { TPassState } from '../../frame/pass_state';
+import type { TKeptSights } from '../../../shared/kept_sight';
+import type { TSentSlots } from '../../../shared/sent_slots';
 import type { TMeshMaterials } from '../../material/mesh_materials';
 import type { TMeshBatch } from '../mesh_batch';

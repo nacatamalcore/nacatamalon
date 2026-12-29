@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { newSentRun } from '../src/render/shared/sent_run';
 import * as webgpuInstances from '../src/render/webgpu/sprite/write_sprite_instance';
 import * as webgl2Instances from '../src/render/webgl2/sprite/write_sprite_instances';
 import type { TSpritePipeline as TWebGPUSpritePipeline } from '../src/render/webgpu/sprite/types/t_sprite_pipeline';
@@ -44,7 +45,7 @@ const webgpuPipeline = (): TWebGPUSpritePipeline => ({
     quad: {} as GPUBuffer,
     bindGroup: {} as GPUBindGroup,
     instances: nothing() as GPUBuffer,
-    instanceData: new Float32Array(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
+    sent: newSentRun(webgpuInstances.INITIAL_SPRITE_CAPACITY * webgpuInstances.SPRITE_FLOATS),
     capacity: webgpuInstances.INITIAL_SPRITE_CAPACITY,
     samplers: { nearest: {} as GPUSampler, linear: {} as GPUSampler },
     defaultSmooth: false,

@@ -1,3 +1,4 @@
+import { isSolid, isSolidTexture, noteSolid } from '../../loaders/texture/solid_texture';
 import { getActiveBox, getActiveGame } from '../../store';
 import { markMadeTexture } from '../../loaders';
 import { trackLoad, whenLoaded } from '../../loaders/track_load';
@@ -190,6 +191,7 @@ export function createPixelTexture(
         if (existing !== undefined && existing.width === width && existing.height === height && existing.gpu !== null && isMipmapped(existing) === mipmaps) {
             painted.set(existing, { pixels, store });
             renderer.updateDataTexture(existing.gpu, data, width, height);
+            noteSolid(existing, isSolid(data));
             return existing;
         }
         if (existing !== undefined) {
@@ -208,6 +210,7 @@ export function createPixelTexture(
         if (mipmaps) {
             markMipmapped(texture);
         }
+        noteSolid(texture, isSolid(data));
         adopt(store, texture, pixels, key, options.key === undefined ? box : null);
         return texture;
     }
@@ -243,6 +246,7 @@ export function createPixelTexture(
         texture.width = pixels.width;
         texture.height = pixels.height;
         texture.gpu = renderer.createDataTexture(pixels.data, pixels.width, pixels.height, mipmaps);
+        noteSolid(texture, isSolid(pixels.data));
         texture.status = 'ready';
         painted.set(texture, { pixels, store });
         bumpVersion(texture);
@@ -329,4 +333,6 @@ export const updatePixelTexture = (texture: TTexture, region?: TPixelRegion): vo
         cut = { x: left, y: top, width: right - left, height: bottom - top };
     }
     store.get('screen').renderer.updateDataTexture(texture.gpu, pixels.data, pixels.width, pixels.height, cut);
+    // What was not sent is as it was: a part painted solid does not say the rest is.
+    noteSolid(texture, cut === undefined ? isSolid(pixels.data) : isSolidTexture(texture) && isSolid(pixels.data, pixels.width, cut));
 };
