@@ -74,7 +74,7 @@ const docOf = (decl: ts.Node): { text: string; tags: Map<string, string[]> } => 
     if (!blocks) return { text: '', tags };
     const lines = blocks[blocks.length - 1]
         .replace(/^\/\*\*|\*\/$/g, '')
-        .split('\n')
+        .split(/\r?\n/)
         .map((line) => line.replace(/^\s*\* ?/, ''));
     const body: string[] = [];
     // The tag a line continues, once the first tag has started: everything after belongs to one.
