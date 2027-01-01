@@ -5,8 +5,9 @@ import { cullOf } from '../../shared/cull_of';
 import { SHADOW_DEPTH_BIAS, SHADOW_SLOPE_BIAS } from '../../shared/light_space';
 import { SHADOW_FORMAT } from './shadow_map';
 import { NO_EYE } from '../../shared/eye';
-import { SHADOW_CUT_INSTANCED_WGSL, SHADOW_CUT_SKINNED_WGSL, SHADOW_CUT_WGSL, SHADOW_INSTANCED_WGSL, SHADOW_SKINNED_WGSL, SHADOW_WGSL } from './shadow_shader';
+import { SHADOW_CUT_INSTANCED_WGSL, SHADOW_CUT_SKINNED_WGSL, SHADOW_CUT_WGSL, SHADOW_INSTANCED_WGSL, SHADOW_SKINNED_WGSL, SHADOW_TOGETHER_WGSL, SHADOW_WGSL } from './shadow_shader';
 import { textureBindGroup } from '../mesh/draw_meshes';
+import { FEWEST_TOGETHER } from '../mesh/mesh_batch';
 import { toGpuBuffer } from '../resources';
 import type { TDrawMaterial, TDrawMesh } from '../../interface';
 import type { TMeshPipeline } from '../mesh/types/t_mesh_pipeline';
@@ -32,6 +33,31 @@ const SKIN_CORNERS: GPUVertexBufferLayout = {
         { shaderLocation: 3, offset: 0, format: 'float32x4' },
         { shaderLocation: 4, offset: 16, format: 'float32x4' },
     ],
+};
+
+/**
+ * What the casters' slots are: read one at a time as a uniform block by a caster drawn alone, all at
+ * once as a list by a run drawn together, and written from the CPU.
+ */
+const slotsUsage = (): number => GPUBufferUsage.UNIFORM | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+
+/**
+ * A run of casters alike being gathered to be drawn in one go: the same shape, and the same side
+ * thrown away, in slots side by side. A shadow has no colour, so nothing else can tell two apart. The
+ * twin of the models' (`TMeshBatch`), and drawn the same way: nothing is set on the pass while it
+ * gathers, and one shorter than `FEWEST_TOGETHER` is drawn one caster after another.
+ */
+type TCasterRun = {
+    /** The pass it is drawn in, or `null` when there is no run. */
+    pass: GPURenderPassEncoder | null;
+    /** Its first slot, which is its first instance. */
+    first: number;
+    count: number;
+    indexCount: number;
+    cull: 'back' | 'front' | 'none';
+    corners: GPUBuffer | null;
+    points: GPUBuffer | null;
+    indexFormat: GPUIndexFormat;
 };
 
 /**
@@ -109,6 +135,27 @@ export const createShadowPipeline = (device: GPUDevice) => {
                 skinnedPipeline: device.createRenderPipeline(describe(`shadow skinned, cull ${cull}`, bending, bendingLayout, [MESH_CORNERS, SKIN_CORNERS], cull)),
             };
             sides.set(cull, made);
+        }
+        return made;
+    };
+
+    // What draws a run of casters alike in one go, by the side thrown away: made the first time a run
+    // long enough is drawn. It reads every slot as one list.
+    const slotsLayout = device.createBindGroupLayout({
+        label: 'shadow slots layout',
+        entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } }],
+    });
+    let togetherModule: GPUShaderModule | null = null;
+    const togetherSides = new Map<GPUCullMode, GPURenderPipeline>();
+    const togetherPipeline = (cull: GPUCullMode): GPURenderPipeline => {
+        let made = togetherSides.get(cull);
+        if (made === undefined) {
+            togetherModule ??= device.createShaderModule({ label: 'shadow together', code: SHADOW_TOGETHER_WGSL });
+            made = device.createRenderPipeline(describe(
+                `shadow together, cull ${cull}`, togetherModule,
+                device.createPipelineLayout({ bindGroupLayouts: [slotsLayout] }), [MESH_CORNERS], cull,
+            ));
+            togetherSides.set(cull, made);
         }
         return made;
     };
@@ -226,10 +273,12 @@ export const createShadowPipeline = (device: GPUDevice) => {
     let buffer = device.createBuffer({
         label: 'shadow uniforms',
         size: capacity * SLOT,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        usage: slotsUsage(),
     });
     let groups: GPUBindGroup[] = [];
     let cutGroups: GPUBindGroup[] = [];
+    // The group that reads every slot as one list, made again after the buffer grew.
+    let slotsGroup: GPUBindGroup | null = null;
     // The 40 numbers each caster needs (the last eight only read when it is cut out: how, and where
     // the camera stands for a colour hook), each in its slot, as the card holds them: filled as the
     // casters are drawn and sent in one write (`flush`). A write per caster was most of what a scene
@@ -256,11 +305,42 @@ export const createShadowPipeline = (device: GPUDevice) => {
         return cutGroups[slot];
     };
 
+    const run: TCasterRun = { pass: null, first: 0, count: 0, indexCount: 0, cull: 'back', corners: null, points: null, indexFormat: 'uint16' };
+
+    /**
+     * Draws the run gathered, if there is one, and leaves none.
+     */
+    const drawRun = (): void => {
+        const { pass, count } = run;
+        run.pass = null;
+        run.count = 0;
+        if (pass === null || count === 0) {
+            return;
+        }
+        const alone = count < FEWEST_TOGETHER;
+        setPipelineOnce(state, pass, alone ? (run.cull === 'back' ? pipeline : sided(run.cull).pipeline) : togetherPipeline(run.cull));
+        setVertexOnce(state, pass, 0, run.corners!);
+        setIndexOnce(state, pass, run.points!, run.indexFormat);
+        if (alone) {
+            for (let k = 0; k < count; k++) {
+                setGroupOnce(state, pass, 0, groupFor(run.first + k));
+                pass.drawIndexed(run.indexCount);
+            }
+            return;
+        }
+        slotsGroup ??= device.createBindGroup({ label: 'shadow slots', layout: slotsLayout, entries: [{ binding: 0, resource: { buffer } }] });
+        setGroupOnce(state, pass, 0, slotsGroup);
+        pass.drawIndexed(run.indexCount, count, 0, 0, run.first);
+    };
+
     return {
         /**
          * Makes room for this frame's casters, before a single one is written.
          */
         beginFrame: (casters: number): void => {
+            // A run left by a frame that stopped half way (it threw) belonged to a pass that is gone.
+            run.pass = null;
+            run.count = 0;
             if (casters <= capacity) {
                 return;
             }
@@ -271,16 +351,21 @@ export const createShadowPipeline = (device: GPUDevice) => {
             buffer = device.createBuffer({
                 label: 'shadow uniforms',
                 size: capacity * SLOT,
-                usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+                usage: slotsUsage(),
             });
             slots = new Float32Array(capacity * SLOT / 4);
             // The groups that are gone were pointing at the buffer that just went.
             groups = [];
             cutGroups = [];
+            slotsGroup = null;
         },
 
         /**
          * Draws one caster into the map, and says whether it drew.
+         *
+         * One with nothing of its own but where it stands is not drawn at once: it joins the run of
+         * casters alike before it, or opens one (`TCasterRun`). Whoever draws anything else into the
+         * map, or ends its pass, draws the run first (`endRun`).
          *
          * A shape with nothing on the card is skipped rather than drawn as something else, exactly
          * as it is in the pass that lights the scene.
@@ -353,6 +438,7 @@ export const createShadowPipeline = (device: GPUDevice) => {
                 return false;
             }
             if (shadow !== null && shadow !== 'pending' && hookedOne !== null) {
+                drawRun();
                 setPipelineOnce(state, pass, hookedOne);
                 setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
                 setGroupOnce(state, pass, 1, cuts ? textureBindGroup(device, meshes, mesh) : nothing);
@@ -378,6 +464,7 @@ export const createShadowPipeline = (device: GPUDevice) => {
             if (many !== null) {
                 // Its shape as its file made it, each instance where it stands: cut by its picture
                 // alone when its material cuts.
+                drawRun();
                 setPipelineOnce(state, pass, instancedPipeline(cull, cuts ? meshes.layouts.texture : null));
                 setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
                 setVertexOnce(state, pass, 0, toGpuBuffer(geometry.vertexBuffer));
@@ -391,8 +478,32 @@ export const createShadowPipeline = (device: GPUDevice) => {
                 return true;
             }
 
+            // Whole, and with no bones: nothing of its own but its slot, so it is drawn with the ones
+            // alike beside it. Not in a frame with more slots than a list the card can read at once,
+            // which only half a million casters reach.
+            if (!cuts && !bends && capacity * SLOT <= device.limits.maxStorageBufferBindingSize) {
+                const corners = toGpuBuffer(geometry.vertexBuffer);
+                const points = toGpuBuffer(geometry.indexBuffer);
+                if (run.pass === pass && run.first + run.count === slot && run.cull === cull && run.corners === corners
+                    && run.points === points && run.indexFormat === geometry.indexType && run.indexCount === geometry.indexCount) {
+                    run.count++;
+                    return true;
+                }
+                drawRun();
+                run.pass = pass;
+                run.first = slot;
+                run.count = 1;
+                run.indexCount = geometry.indexCount;
+                run.cull = cull;
+                run.corners = corners;
+                run.points = points;
+                run.indexFormat = geometry.indexType;
+                return true;
+            }
+
             // Cut by its picture alone: a material with no hooks, or one whose shadow shader the card
             // refused.
+            drawRun();
             const set = cuts ? cutPipelines(meshes.layouts.texture, cull) : cull === 'back' ? { pipeline, skinnedPipeline } : sided(cull);
             setPipelineOnce(state, pass, bends ? set.skinnedPipeline : set.pipeline);
             setGroupOnce(state, pass, 0, cuts ? cutGroupFor(slot) : groupFor(slot));
@@ -426,6 +537,12 @@ export const createShadowPipeline = (device: GPUDevice) => {
             pass.drawIndexed(geometry.indexCount);
             return true;
         },
+
+        /**
+         * Draws the casters still gathered: before a plugin's kind draws into the map, and before its
+         * pass ends.
+         */
+        endRun: drawRun,
 
         /**
          * Sends the numbers of the first `count` casters, the ones drawn this frame, in one write.

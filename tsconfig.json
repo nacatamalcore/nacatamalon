@@ -6,7 +6,8 @@
         "strict": true,
         "skipLibCheck": true,
         "noEmit": true,
-        "types": ["@webgpu/types", "bun"]
+        "types": ["@webgpu/types", "bun"],
+        "paths": { "@engine/*": ["./*"] }
     },
     "include": ["src", "tests"]
 }

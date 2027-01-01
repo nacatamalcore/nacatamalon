@@ -21,6 +21,31 @@ void main() {
 `;
 
 /**
+ * The same, for a run of up to `size` casters alike drawn in one go: each is an instance of the draw,
+ * and its own matrix is the one with its number in the list.
+ *
+ * A list of plain numbers and not a block: a block that is one list of 50 or more is what loses the
+ * context on Windows (see `BATCH_SIZES` in webgl2/mesh/draw_meshes.ts). With 48, the list and the
+ * light's matrix take 196 of the 256 places every card gives a corner stage.
+ *
+ * Its twin in WGSL is `SHADOW_TOGETHER_WGSL`.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const shadowTogetherVertexGlsl = (size: number): string => /* glsl */ `#version 300 es
+layout(location = 0) in vec3 aPosition;
+
+uniform mat4 uLightViewProj;
+uniform mat4 uModels[${size}];
+
+void main() {
+    gl_Position = uLightViewProj * uModels[gl_InstanceID] * vec4(aPosition, 1.0);
+}
+`;
+
+/**
  * The same, for a model that bends around its bones.
  *
  * The bones arrive as a picture of numbers, four dots apiece, read by position and never sampled,

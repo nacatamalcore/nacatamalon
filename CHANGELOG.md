@@ -25,6 +25,11 @@ releases are in [changelog/](./changelog/), one file each.
   order. Only solid models are moved, and one with a texture counts when no pixel of it is see-through:
   painted with `createPixelTexture`, a file saved without an alpha, or a PNG of up to 256 by 256 that
   has one and does not use it. Save a bigger one without its alpha.
+- **Shadows of models alike are drawn together**: what casts went into the shadow map one by one, and now
+  a run of the same shape goes in one draw on WebGPU and up to 48 at a time on WebGL2. 169 cubes under a
+  sun take 3 draws a frame instead of 171, and 9 instead of 174 on WebGL2. A shadow has no colour, so
+  cubes of different colours and materials go together too. Nothing to turn on, and it draws the same. Models
+  with bones, cut out of their texture (`alphaCutoff`) or moved by their own shader still cast one by one.
 
 ### Fixed
 

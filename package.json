@@ -178,6 +178,7 @@
         "docs": "typedoc",
         "test": "bun test",
         "test:watch": "bun test --watch",
+        "captures": "bun tests/captures/run.ts",
         "typecheck": "tsc --noEmit",
         "clean": "rm -rf dist",
         "build": "bun run clean && bun run build:js && bun run build:strip && bun run build:types && bun run build:llms",
@@ -199,7 +200,8 @@
         "rollup": "^4.65.1",
         "rollup-plugin-dts": "^6.5.1",
         "typedoc": "^0.28.19",
-        "typescript": "~6.0.2"
+        "typescript": "~6.0.2",
+        "webgpu": "^0.6.2"
     },
     "dependencies": {
         "box3d.js": "^0.1.1",

@@ -40,3 +40,50 @@ jobs:
       # llms.txt's games against it, on this repo's TypeScript and on 5.4.
       - name: Package
         run: bun run check:package
+
+  # What the engine draws, on both backends, in software so it does not depend on a card: WebGPU on
+  # Dawn and Mesa with no browser, WebGL2 in the runner's Chrome. A pull request is also compared with
+  # the engine it starts from, drawn here too, so there are no pictures to keep: one that is meant to
+  # change what is drawn fails here, and its pictures (the artifact) show what changed.
+  captures:
+    name: Captures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .local/base
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Software Vulkan
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install the engine before
+        if: github.event_name == 'pull_request'
+        run: bun install --frozen-lockfile
+        working-directory: .local/base
+
+      - name: Both backends
+        if: github.event_name != 'pull_request'
+        run: bun run captures
+
+      - name: Both backends, and against the engine before
+        if: github.event_name == 'pull_request'
+        run: bun run captures --against .local/base
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: captures
+          path: .local/captures
+          include-hidden-files: true

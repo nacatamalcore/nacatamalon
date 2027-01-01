@@ -37,6 +37,31 @@ fn vs(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
 `;
 
 /**
+ * The same, for a run of casters alike drawn in one go: each is an instance of the draw, and reads
+ * the light's matrix and its own from its slot, out of the whole list. The slots are the ones a caster
+ * drawn alone reads as a uniform block, so both say the same numbers; `rest` is what is left of the
+ * 256 bytes each takes.
+ *
+ * @internal
+ * @since 1.0.0
+ * @author Francisco Pereira Alvarado
+ */
+export const SHADOW_TOGETHER_WGSL = /* wgsl */ `
+struct Caster {
+    lightViewProj: mat4x4<f32>,
+    model: mat4x4<f32>,
+    rest: array<vec4<f32>, 8>,
+};
+
+@group(0) @binding(0) var<storage, read> casters: array<Caster>;
+
+@vertex
+fn vs(@location(0) position: vec3<f32>, @builtin(instance_index) slot: u32) -> @builtin(position) vec4<f32> {
+    return casters[slot].lightViewProj * casters[slot].model * vec4<f32>(position, 1.0);
+}
+`;
+
+/**
  * The same, for a model that bends around its bones.
  *
  * A character casts **the pose it is in**, not the pose it was exported in, and that takes saying

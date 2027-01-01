@@ -4,18 +4,26 @@ import { MESH_JOINTS_UNIT } from '../bindings';
 import { SHADOW_DEPTH_BIAS, SHADOW_SLOPE_BIAS, SHADOW_MAP_SIZE } from '../../shared/light_space';
 import {
     SHADOW_CUT_FRAGMENT_GLSL, SHADOW_CUT_INSTANCED_VERTEX_GLSL, SHADOW_CUT_SKINNED_VERTEX_GLSL, SHADOW_CUT_VERTEX_GLSL, SHADOW_FRAGMENT_GLSL,
-    SHADOW_INSTANCED_VERTEX_GLSL, SHADOW_SKINNED_VERTEX_GLSL, SHADOW_VERTEX_GLSL,
+    SHADOW_INSTANCED_VERTEX_GLSL, SHADOW_SKINNED_VERTEX_GLSL, SHADOW_VERTEX_GLSL, shadowTogetherVertexGlsl,
 } from './shadow_shader';
 import { instancesOf } from '../../shared/mesh_instances';
 import { NO_EYE } from '../../shared/eye';
 import { textureWrapOf, wrapKey } from '../../shared/texture_wrap';
 import { toGlTexture } from '../texture';
 import { toGlClip } from '../mesh/depth_range';
-import { bindMaterialMaps, vertexArrayFor } from '../mesh/draw_meshes';
+import { bindMaterialMaps, FEWEST_TOGETHER, vertexArrayFor } from '../mesh/draw_meshes';
 import type { TDrawMesh } from '../../interface';
 import type { TMeshPipeline } from '../mesh/types/t_mesh_pipeline';
 import type { TShadowMap } from './shadow_map';
 import type { TEye } from '../../shared/eye';
+
+/**
+ * The most casters drawn in one go: the same limit as the models' (see `BATCH_SIZES`), and what fits
+ * in the numbers every card gives a corner stage.
+ *
+ * @internal
+ */
+export const MOST_CASTERS_TOGETHER = 48;
 
 /**
  * One compiled program and the three places numbers go into it.
@@ -88,6 +96,80 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
     let cullNow: 'back' | 'front' | 'none' = 'back';
     let vaoNow: WebGLVertexArrayObject | null = null;
 
+    // The run of casters alike being gathered to be drawn in one go: the same shape and the same side
+    // thrown away, each with its own matrix in `models`. A shadow has no colour, so nothing else can
+    // tell two apart. Nothing is set on the card while it gathers.
+    const run = { count: 0, vao: null as WebGLVertexArrayObject | null, cull: 'back' as 'back' | 'front' | 'none', indexCount: 0, indexType: 0 };
+    const models = new Float32Array(MOST_CASTERS_TOGETHER * 16);
+    // `null` until a run long enough is drawn, and `false` on a card that could not build it, where
+    // every caster is drawn alone from then on.
+    let together: TShadowProgram | false | null = null;
+    const togetherProgram = (): TShadowProgram | null => {
+        if (together === null) {
+            try {
+                const program = compileProgram(gl, shadowTogetherVertexGlsl(MOST_CASTERS_TOGETHER), SHADOW_FRAGMENT_GLSL, 'shadow together');
+                together = { ...locate(program), model: gl.getUniformLocation(program, 'uModels') };
+            } catch (error) {
+                console.warn('[NacatamalOn] WebGL2: shadows alike are drawn one by one on this card.', error);
+                together = false;
+            }
+        }
+        return together === false ? null : together;
+    };
+
+    const setCull = (cull: 'back' | 'front' | 'none'): void => {
+        if (cull === cullNow) {
+            return;
+        }
+        if (cull === 'none') {
+            gl.disable(gl.CULL_FACE);
+        } else {
+            if (cullNow === 'none') {
+                gl.enable(gl.CULL_FACE);
+            }
+            gl.cullFace(cull === 'front' ? gl.FRONT : gl.BACK);
+        }
+        cullNow = cull;
+    };
+    const setVertexArray = (vao: WebGLVertexArrayObject): void => {
+        if (vaoNow !== vao) {
+            gl.bindVertexArray(vao);
+            vaoNow = vao;
+        }
+    };
+    const setProgram = (shader: { program: WebGLProgram; lightViewProj: WebGLUniformLocation | null }): void => {
+        gl.useProgram(shader.program);
+        if (sentFor.get(shader.program) !== mapNumber) {
+            gl.uniformMatrix4fv(shader.lightViewProj, false, lightClip);
+            sentFor.set(shader.program, mapNumber);
+        }
+    };
+
+    /**
+     * Draws the run gathered, if there is one, and leaves none: fewer than `FEWEST_TOGETHER` one
+     * after another, and more in one go.
+     */
+    const drawRun = (): void => {
+        const count = run.count;
+        if (count === 0) {
+            return;
+        }
+        run.count = 0;
+        const shared = count < FEWEST_TOGETHER ? null : togetherProgram();
+        setCull(run.cull);
+        setProgram(shared ?? plain);
+        setVertexArray(run.vao!);
+        if (shared !== null) {
+            gl.uniformMatrix4fv(shared.model, false, models, 0, count * 16);
+            gl.drawElementsInstanced(gl.TRIANGLES, run.indexCount, run.indexType, 0, count);
+            return;
+        }
+        for (let k = 0; k < count; k++) {
+            gl.uniformMatrix4fv(plain.model, false, models, k * 16, 16);
+            gl.drawElements(gl.TRIANGLES, run.indexCount, run.indexType, 0);
+        }
+    };
+
     return {
         /**
          * Points everything at the map and clears it, ready for casters.
@@ -102,6 +184,8 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
             mapNumber++;
             cullNow = 'back';
             vaoNow = null;
+            // A run left by a frame that stopped half way (it threw) belonged to that frame.
+            run.count = 0;
 
             gl.bindFramebuffer(gl.FRAMEBUFFER, map.framebuffer);
             gl.viewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -121,6 +205,9 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
 
         /**
          * Draws one caster into the map, and says whether it drew.
+         *
+         * One with nothing of its own but where it stands is not drawn at once: it joins the run of
+         * casters alike before it, or opens one, drawn by `rest` or `end` if nothing draws it before.
          *
          * `time`, `width` and `height` are what a material's corner hook is told, as in the pass that
          * lights the scene.
@@ -144,17 +231,7 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
             // The side its material throws away, here as in the pass that lights the scene: a leaf
             // drawn on both sides casts from both.
             const cull = cullOf(mesh);
-            if (cull !== cullNow) {
-                if (cull === 'none') {
-                    gl.disable(gl.CULL_FACE);
-                } else {
-                    if (cullNow === 'none') {
-                        gl.enable(gl.CULL_FACE);
-                    }
-                    gl.cullFace(cull === 'front' ? gl.FRONT : gl.BACK);
-                }
-                cullNow = cull;
-            }
+            const indexType = mesh.geometry.indexType === 'uint32' ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
 
             const bends = instances === null && mesh.skeleton !== null && mesh.geometry.skinBuffer !== null;
             const surface = mesh.material;
@@ -167,15 +244,27 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
                 ? meshes.materials.get(surface, bends, cull, instances !== null)
                 : null;
             const hooked = effect !== null && !effect.failed ? meshes.materials.shadow(surface, bends, cuts, instances !== null) : null;
+            // Whole, and with no bones: drawn with the ones alike beside it.
+            if (hooked === null && !cuts && !bends && instances === null) {
+                if (run.count === MOST_CASTERS_TOGETHER || run.vao !== vao || run.cull !== cull
+                    || run.indexCount !== mesh.geometry.indexCount || run.indexType !== indexType) {
+                    drawRun();
+                    run.vao = vao;
+                    run.cull = cull;
+                    run.indexCount = mesh.geometry.indexCount;
+                    run.indexType = indexType;
+                }
+                models.set(model, run.count * 16);
+                run.count++;
+                return true;
+            }
+            drawRun();
+            setCull(cull);
             // Cut by its picture alone: a material with no hooks, or one whose shadow the card refused.
             const cutters = cuts && hooked === null && instances === null ? cutPrograms() : null;
             const shader = hooked
                 ?? (instances !== null ? instancedProgram(cuts) : cutters !== null ? (bends ? cutters.bending : cutters.plain) : bends ? bending : plain);
-            gl.useProgram(shader.program);
-            if (sentFor.get(shader.program) !== mapNumber) {
-                gl.uniformMatrix4fv(shader.lightViewProj, false, lightClip);
-                sentFor.set(shader.program, mapNumber);
-            }
+            setProgram(shader);
             gl.uniformMatrix4fv(shader.model, false, model);
             if (hooked !== null) {
                 meshes.materials.bind(effect!, surface.uniforms ?? {}, null, time, width, height, surface.uvTransform);
@@ -214,11 +303,7 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
                 }
             }
 
-            if (vaoNow !== vao) {
-                gl.bindVertexArray(vao);
-                vaoNow = vao;
-            }
-            const indexType = mesh.geometry.indexType === 'uint32' ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+            setVertexArray(vao);
             if (instances !== null) {
                 gl.drawElementsInstanced(gl.TRIANGLES, mesh.geometry.indexCount, indexType, 0, instances.count);
             } else {
@@ -228,10 +313,11 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
         },
 
         /**
-         * Lets go of the vertex array the casters left bound, as each caster used to: before a
-         * plugin's kind draws into the map, and when the map is done.
+         * Draws the casters still gathered and lets go of the vertex array they left bound, as each
+         * caster used to: before a plugin's kind draws into the map, and when the map is done.
          */
         rest: (): void => {
+            drawRun();
             if (vaoNow !== null) {
                 gl.bindVertexArray(null);
                 vaoNow = null;
@@ -247,6 +333,7 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
          * does.
          */
         end: (): void => {
+            drawRun();
             if (vaoNow !== null) {
                 gl.bindVertexArray(null);
                 vaoNow = null;
@@ -270,6 +357,7 @@ export const createShadowPipeline = (gl: WebGL2RenderingContext) => {
                 gl.deleteProgram(cutting.plain.program);
                 gl.deleteProgram(cutting.bending.program);
             }
+            if (together !== null && together !== false) gl.deleteProgram(together.program);
             if (many.plain !== null) gl.deleteProgram(many.plain.program);
             if (many.cut !== null) gl.deleteProgram(many.cut.program);
         },

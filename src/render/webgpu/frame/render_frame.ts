@@ -198,6 +198,7 @@ export const renderFrame = (gpu: TWebGPUState, ctx: TFrameContext): void => {
                     casterSlot++;
                 }
             }
+            pipeline.endRun();
             // And whatever a plugin's kind casts into it.
             if (casting.length > 0) {
                 drawCustomShadows(casting, shadowPass, s);
