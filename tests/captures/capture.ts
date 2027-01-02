@@ -2,7 +2,7 @@ import { createTestGame, startTestScene, takeDownTestGames } from '@engine/tests
 import { createWebGPURenderer } from '@engine/src/render/webgpu/webgpu_renderer';
 import { createWebGL2Renderer } from '@engine/src/render/webgl2/webgl2_renderer';
 import { fillFrameContext } from '@engine/src/game/loop/fill_frame_context';
-import { SCENES } from './scenes';
+import { eachFrame, SCENES } from './scenes';
 import type { TFrameContext } from '@engine/src/render';
 
 /**
@@ -67,7 +67,8 @@ export const capture = async (backend: 'webgpu' | 'webgl2', name: string, canvas
         watch();
         watching = true;
     }
-    const { body, msaa = 1 } = SCENES[name]!;
+    // One that moves is read after each of these frames, and its pictures go one under another.
+    const { body, msaa = 1, seenAt = [FRAMES] } = SCENES[name]!;
     const errors: string[] = [];
     const { error, warn } = console;
     console.error = (...args: unknown[]) => { errors.push(args.map(String).join(' ')); };
@@ -82,9 +83,14 @@ export const capture = async (backend: 'webgpu' | 'webgl2', name: string, canvas
         const renderer = await (backend === 'webgpu' ? createWebGPURenderer : createWebGL2Renderer)(canvas, { msaa });
         const { store } = createTestGame({ width: WIDTH, height: HEIGHT, msaa, background: { r: 0.08, g: 0.08, b: 0.12, a: 1 } }, canvas);
         store.setState('screen', { renderer });
+        eachFrame.move = null;
         startTestScene(store, 'Capture', body);
         const target = renderer.createRenderTexture(WIDTH, HEIGHT);
-        for (let i = 0; i < FRAMES; i++) {
+        const data = new Uint8Array(WIDTH * HEIGHT * 4 * seenAt.length);
+        let drawn = 0;
+        let taken = 0;
+        for (let i = 1; taken < seenAt.length; i++) {
+            (eachFrame.move as ((frame: number) => void) | null)?.(i);
             const ctx = { passes: [{}], time: 1, delta: 1 / 60, progress: 0, phase: 0 } as unknown as TFrameContext;
             fillFrameContext(store, ctx, 1 / 60);
             // The screen's pass into a picture that can be read, with everything else of it as it is.
@@ -94,10 +100,13 @@ export const capture = async (backend: 'webgpu' | 'webgl2', name: string, canvas
             // Said by the card on its own time: a pipeline that is ready, and a mistake.
             await sleep(5);
             while (compiling > 0) await sleep(5);
+            if (i === seenAt[taken]) {
+                drawn = draws;
+                data.set(new Uint8Array((await renderer.readTexture(target)).data), WIDTH * HEIGHT * 4 * taken);
+                taken++;
+            }
         }
-        const drawn = draws;
-        const read = await renderer.readTexture(target);
-        const result = { width: read.width, height: read.height, data: new Uint8Array(read.data), draws: drawn, errors };
+        const result = { width: WIDTH, height: HEIGHT * seenAt.length, data, draws: drawn, errors };
         takeDownTestGames();
         renderer.destroy();
         return result;

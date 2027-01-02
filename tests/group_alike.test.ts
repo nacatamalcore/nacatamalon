@@ -117,6 +117,32 @@ describe('models drawn alike are put together', () => {
     });
 });
 
+describe('a few odd ones do not keep the rest from being grouped', () => {
+    const grid = (odd: (i: number) => TAny) => Array.from({ length: 1000 }, (_, i) => model(i % 2 ? cube : tall, { x: (i % 32) * 3, z: Math.floor(i / 32) * 3, ...odd(i) }));
+    const sized = (scale: number) => ({ scaleX: scale, scaleY: scale, scaleZ: scale });
+
+    for (const [name, odd] of Object.entries<(i: number) => TAny>({
+        'one sized to nothing': (i) => (i === 7 ? sized(0) : {}),
+        'a tenth sized to nothing': (i) => (i % 10 === 0 ? sized(0) : {}),
+        'a tenth nearly gone': (i) => (i % 10 === 0 ? sized(0.001) : {}),
+        'a few huge ones out of the way': (i) => (i < 5 ? { y: -9000, ...sized(1000) } : {}),
+        'one further than cells are told apart': (i) => (i === 7 ? { x: 1e18 } : {}),
+        'one as far the other way': (i) => (i === 7 ? { z: -1e30 } : {}),
+    })) {
+        test(name, () => {
+            const models = grid(odd);
+            const order = orderOf(models);
+            expect(runsOf(models, order)).toBeLessThan(8);
+            expectKept(models, order);
+        });
+    }
+
+    test('all sized to nothing', () => {
+        const models = grid(() => sized(0));
+        expect(runsOf(models, orderOf(models))).toBeLessThan(8);
+    });
+});
+
 test('those whose shape changes are grouped anew', () => {
     // Of one size, so nothing else says so.
     const other = boxShape();

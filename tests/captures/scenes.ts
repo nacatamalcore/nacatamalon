@@ -1,7 +1,7 @@
 import {
-    createMaterial, createMesh, createMeshInstances, createPolygon, createScene, createSprite, getColor,
+    createMaterial, createMesh, createMeshInstances, createPolygon, createScene, createSprite, createView, destroy, getColor,
     useCamera3d, useConeGeometry, useCubeGeometry, useCylinderGeometry, useDirectionalLight, useIcoSphereGeometry, useLines, useMask, useOverlay,
-    usePlaneGeometry, useScreenSpace, useSelf, useSphereGeometry, useSpawn, useSpotLight, useTransform,
+    usePlaneGeometry, usePointLight, useScreenSpace, useSelf, useSphereGeometry, useSpawn, useSpotLight, useTransform,
 } from '@engine/src/index';
 import { createPixels, createPixelTexture, fillCircle, fillRect } from '@engine/src/doors/pixels';
 import { bloom, blur, colorAdjust, dither, dropShadow, glow, mosaic, outline, useFilter, usePostProcess, wave } from '@engine/src/doors/effects';
@@ -9,13 +9,22 @@ import type { TSceneFn } from '@engine/src/scene';
 
 /**
  * What the captures draw: one small scene for each thing both backends do on their own (shadows,
- * masks, filters, the cuts of the effects, the order of 2D and 3D). Nothing is loaded and nothing
- * moves, so a scene draws the same picture every time on the same card.
+ * masks, filters, the cuts of the effects, the order of 2D and 3D), and the ones that move, for what is
+ * kept from one frame to the next. Nothing is loaded and what moves goes by the number of the frame, so
+ * a scene draws the same pictures every time on the same card.
  *
  * A scene that came with a change draws on the engine before it too, or there is nothing to compare:
  * only what the public API already had is used here.
  */
-export type TCaptureScene = { body: TSceneFn; msaa?: 1 | 4 };
+export type TCaptureScene = {
+    body: TSceneFn;
+    msaa?: 1 | 4;
+    /** The frames looked at, from 1 and in order, for one that moves. */
+    seenAt?: readonly number[];
+};
+
+/** What the scene being captured does before each frame, which its body leaves here when it moves. */
+export const eachFrame: { move: ((frame: number) => void) | null } = { move: null };
 
 const COLORS = ['#ff6b1a', '#ffd23f', '#3bceac', '#0ead69', '#4d9de0', '#7768ae', '#e15554', '#f4a7bb'];
 
@@ -227,6 +236,89 @@ const Order: TSceneFn = () => {
 };
 
 /**
+ * A wood that keeps still while one thing after another changes in it, each in its own way, and is
+ * looked at straight after: what was kept of the frame before must not be drawn.
+ */
+const StillThenNot: TSceneFn = () => {
+    const camera = useCamera3d({ projection: 'perspective', fov: 50, near: 0.1, far: 200, transform: { y: 12, z: 14, rotationX: -Math.atan2(12, 14) } });
+    Sun();
+    Floor();
+    const lamp = usePointLight({ transform: { x: -4, y: 2, z: 3 }, color: '#ffb060', intensity: 3, range: 6 });
+    const shapes = [useCubeGeometry(), useConeGeometry({ radius: 0.5, height: 1.2 }), useSphereGeometry({ radius: 0.5 })];
+    const put = (i: number) => createMesh({ geometry: shapes[i % 3]!, tint: getColor(COLORS[i % 8]!), transform: standing(i, 12, 1.4) });
+    const wood = Array.from({ length: 96 }, (_, i) => put(i));
+    const cart = useSpawn(() => {
+        useTransform({ x: 0, y: 2, z: 6 });
+        for (let i = 0; i < 5; i++) createMesh({ geometry: shapes[i % 3]!, tint: getColor(COLORS[i]!), transform: { x: i * 1.1 - 2.2 } });
+    })();
+    // In the same pass as the models: a pass with no sprites has the next one send all of its own.
+    const dots = Array.from({ length: 200 }, (_, i) => createSprite({ width: 5, height: 5, tint: COLORS[i % 8]!, transform: { x: 8 + (i % 50) * 6.2, y: 185 + Math.floor(i / 50) * 9 }, zIndex: 5 }));
+    const more = useSpawn(() => { for (let i = 96; i < 108; i++) put(i); });
+    eachFrame.move = (frame) => {
+        if (frame === 8) wood[40]!.transform.y += 2;
+        // So little that it is drawn in the same place of the order, where what was kept of it is.
+        if (frame === 10) wood[44]!.transform.y += 0.15;
+        if (frame === 11) dots[120]!.transform.y -= 14;
+        if (frame === 12) cart.transform!.x = 3;
+        if (frame === 16) wood[41]!.material.tint = getColor('#ffffff');
+        if (frame === 20) { wood[10]!.visible = false; destroy(wood[50]!); }
+        if (frame === 24) { lamp.transform.x = 5; wood[10]!.visible = true; }
+        if (frame === 28) more();
+        if (frame === 32) wood[60]!.geometry = shapes[1]!;
+        if (frame === 36) camera.transform.x = 2;
+        if (frame > 40) for (const [i, one] of wood.entries()) one.transform.rotationY! += 0.05 * (i % 4);
+        if (frame > 60 && frame <= 64) camera.transform.x -= 0.5;
+    };
+    return createScene();
+};
+
+/**
+ * Shapes by turns that slide into one another with their tops at one height, sink into the floor, and
+ * shrink to nothing and back: which of two at one depth is seen is the order they are drawn in.
+ */
+const Touching: TSceneFn = () => {
+    Above(10, 9);
+    Sun();
+    Floor();
+    const cube = useCubeGeometry();
+    const shapes = [cube, useCylinderGeometry({ radius: 0.5, height: 1 }), cube];
+    const both = createMaterial({ shader: 'mesh3d', cull: 'none', tint: getColor('#ffd23f') });
+    const made = Array.from({ length: 120 }, (_, i) => createMesh({
+        geometry: shapes[i % 3]!, ...(i % 3 === 2 ? { material: both } : { tint: getColor(COLORS[i % 7]!) }),
+        transform: { x: (i % 15) * 1.25 - 8.75, y: 0.5, z: Math.floor(i / 15) * 1.3 - 4.5 },
+    }));
+    const from = made.map(({ transform }) => transform.x);
+    eachFrame.move = (frame) => {
+        made.forEach(({ transform }, i) => {
+            transform.x = from[i]! + Math.sin(frame * 0.08 + Math.floor(i / 15)) * 0.6 * (i % 2);
+            if (i % 11 === 0) transform.scaleX = transform.scaleY = transform.scaleZ = Math.max(0, Math.cos(frame * 0.1 + i));
+        });
+    };
+    return createScene();
+};
+
+/** One world seen by two cameras, one still and one going round, under sprites that start and stop. */
+const TwoViews: TSceneFn = () => {
+    Above();
+    Sun();
+    Floor();
+    const shapes = [useCubeGeometry(), useConeGeometry({ radius: 0.5, height: 1.2 })];
+    const made = Array.from({ length: 80 }, (_, i) => createMesh({ geometry: shapes[i % 2]!, tint: getColor(COLORS[i % 8]!), transform: standing(i, 10, 1.5) }));
+    let turning: ReturnType<typeof useCamera3d> | null = null;
+    createView({ x: 10, y: 10, width: 120, height: 80 }, () => { useCamera3d({ projection: 'perspective', fov: 60, near: 0.1, far: 200, transform: { y: 6, z: 12, rotationX: -0.45 } }); });
+    createView({ x: 190, y: 10, width: 120, height: 80 }, () => { turning = useCamera3d({ projection: 'perspective', fov: 60, near: 0.1, far: 200, transform: { y: 6, z: 12, rotationX: -0.45 } }); });
+    const dots = Array.from({ length: 200 }, (_, i) => createSprite({ width: 5, height: 5, tint: COLORS[i % 8]!, transform: { x: 8 + (i % 50) * 6.2, y: 185 + Math.floor(i / 50) * 9 }, zIndex: 5 }));
+    eachFrame.move = (frame) => {
+        if (frame > 6 && frame < 24) turning!.transform.x += 0.3;
+        if (frame === 14) made[35]!.transform.y += 3;
+        if (frame === 18) dots[120]!.transform.y -= 14;
+        if (frame >= 22) for (let i = 0; i < 50; i++) dots[i]!.transform.y = 180 + Math.sin(i * 0.3 + frame * 0.2) * 6;
+        if (frame === 30) destroy(dots[60]!);
+    };
+    return createScene();
+};
+
+/**
  * Every scene captured, by the name its pictures are saved under.
  */
 export const SCENES: Record<string, TCaptureScene> = {
@@ -240,4 +332,7 @@ export const SCENES: Record<string, TCaptureScene> = {
     'filters-3d': { body: DeepFilters },
     effects: { body: Effects },
     order: { body: Order },
+    'moving-still': { body: StillThenNot, seenAt: [7, 8, 9, 10, 11, 12, 16, 20, 24, 28, 32, 36, 37, 50, 64, 70] },
+    'moving-touching': { body: Touching, seenAt: [4, 5, 12, 20, 28, 36, 52, 68] },
+    'moving-views': { body: TwoViews, seenAt: [6, 7, 14, 15, 18, 22, 30, 36] },
 };

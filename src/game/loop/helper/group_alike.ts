@@ -28,6 +28,8 @@ const MOST_CELLS = 27;
 const SQUARE = 1e-5;
 /** How wide a cell is, over half the usual size: a model is in few cells, and a cell holds few. */
 const CELL = 5;
+/** The furthest cell there is: past it a model is looked at from everywhere, before cells stop being told apart. */
+const LAST_CELL = 2 ** 31;
 /** How many models too big for the grid there may be before the stretch is left as it is. */
 const MOST_BIG = 64;
 /** How many turns of all the groups there may be for each model before the stretch is left as it is. */
@@ -343,10 +345,17 @@ const turnAfter = (turn: number, at: number, other: number, own: number): number
  * one of another group in it, so they can be drawn in any order. False when it would cost too much.
  */
 const giveTurns = (count: number): boolean => {
-    // By the usual size, which a few huge ones do not pull up: a floor is in no cell.
-    let many = 0;
-    for (let i = 0; i < count; i++) many += 1 / Math.max(sizes[i]!, 1e-6);
-    const cell = Math.max((count / many) * CELL, 1e-6);
+    // By the usual size, which neither a few huge ones pull up (a floor is in no cell) nor a few tiny
+    // ones down: the middle of them by how many times one is another. One sized to nothing says nothing.
+    let sized = 0;
+    let logs = 0;
+    for (let i = 0; i < count; i++) {
+        if (sizes[i]! > 0) {
+            sized++;
+            logs += Math.log(sizes[i]!);
+        }
+    }
+    const cell = Math.max(sized === 0 ? 1 : Math.exp(logs / sized) * CELL, 1e-6);
     let mask = 1024;
     while (mask < count * 2) mask *= 2;
     mask--;
@@ -367,7 +376,8 @@ const giveTurns = (count: number): boolean => {
         const y1 = Math.floor((boxes[o + 1]! + boxes[o + 4]! + reach) / cell);
         const z0 = Math.floor((boxes[o + 2]! - boxes[o + 5]! - reach) / cell);
         const z1 = Math.floor((boxes[o + 2]! + boxes[o + 5]! + reach) / cell);
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MOST_CELLS) {
+        const near = x0 > -LAST_CELL && x1 < LAST_CELL && y0 > -LAST_CELL && y1 < LAST_CELL && z0 > -LAST_CELL && z1 < LAST_CELL;
+        if (!near || (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MOST_CELLS) {
             if (big.length === MOST_BIG) return false;
             looks -= i;
             if (looks < 0) return false;
